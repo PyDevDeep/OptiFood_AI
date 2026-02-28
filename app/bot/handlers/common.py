@@ -12,30 +12,29 @@ router = Router()
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, session: AsyncSession):
-    """
-    Обробник команди /start.
-    Перевіряє, чи є юзер в базі, і якщо ні — реєструє його.
-    """
-    # Гарантуємо, що відправник існує (для приватних повідомлень це завжди так)
-    assert message.from_user is not None, "Message must have a sender (from_user)"
+    # 1. Перевірка відправника (замість assert)
+    user_tg = message.from_user
+    if not user_tg:
+        # Якщо повідомлення чомусь без юзера (наприклад, з каналу), просто ігноруємо
+        return
 
-    # 1. Шукаємо користувача за його telegram_id
-    result = await session.execute(
-        select(User).where(User.telegram_id == message.from_user.id)
-    )
+    # 2. Шукаємо користувача
+    result = await session.execute(select(User).where(User.telegram_id == user_tg.id))
     user = result.scalar_one_or_none()
 
-    # 2. Якщо це новий користувач — додаємо його в таблицю
+    # 3. Реєстрація нового користувача
     if not user:
-        user = User(
-            telegram_id=message.from_user.id,
-        )
+        user = User(telegram_id=user_tg.id)
         session.add(user)
-        await session.commit()  # Зберігаємо зміни фізично в БД
+        try:
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            await message.answer("Виникла помилка при реєстрації. Спробуйте пізніше.")
+            return
 
     text = (
         "👋 <b>Привіт! Я твій OptiFood AI помічник.</b>\n\n"
-        "🍏 Надішли мені фото етикетки, фото страви або просто напиши текстом, що ти з'їв "
-        "(наприклад: <i>2 яйця і 150г гречки</i>)."
+        "🍏 Надішли мені фото етикетки або просто напиши, що ти з'їв."
     )
     await message.answer(text)

@@ -1,51 +1,205 @@
 import io
 
 from aiogram import Bot, F, Router
-from aiogram.types import Message
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, Message
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bot.keyboards.inline import get_weight_keyboard
+from app.bot.states.food import FoodLogState
 from app.core.skills.barcode import detect_barcode
+from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
+from app.infrastructure.database.models import Meal, MealItem, Product, User
 
-# Створюємо роутер для обробки їжі
 router = Router()
 
 
 @router.message(F.photo)
-async def handle_food_photo(message: Message, bot: Bot):
-    """
-    Обробник для фотографій.
-    Level 1: Спроба знайти штрих-код без використання AI.
-    """
-    # Гарантуємо, що фото існує (адже ми відфільтрували через F.photo)
-    assert message.photo is not None, "Message must contain a photo"
+async def handle_food_photo(message: Message, bot: Bot, state: FSMContext):
+    # Безпечна перевірка замість assert
+    if not message.photo:
+        return
 
-    # Telegram створює масив фотографій різних розмірів. Останній елемент [-1] — це оригінал (найкраща якість)
     photo = message.photo[-1]
-
-    # Показуємо користувачу статус "друкує...", щоб він розумів, що бот працює
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
-    # Завантажуємо фото в оперативну пам'ять (BytesIO), щоб не засмічувати жорсткий диск
     file_in_memory = io.BytesIO()
-
-    # Завантажуємо файл через бота
     await bot.download(photo, destination=file_in_memory)
-
-    # Отримуємо сирі байти зображення
     image_bytes = file_in_memory.getvalue()
 
-    # Викликаємо наш "скіл" розпізнавання штрих-кодів
     barcode = detect_barcode(image_bytes)
 
-    # Перевіряємо результат
     if barcode:
-        text = (
-            f"🔍 <b>Знайдено штрих-код:</b> <code>{barcode}</code>\n\n"
-            "<i>(Наступним кроком ми навчимо бота шукати цей код у базі даних!)</i>"
+        status_msg = await message.reply(
+            f"🔍 <b>Штрих-код:</b> <code>{barcode}</code>\nШукаю інформацію..."
         )
-        await message.reply(text)
+        product_info = await fetch_from_openfoodfacts(barcode)
+
+        if product_info:
+            product_info["barcode"] = barcode
+            await state.update_data(product=product_info)
+
+            weight = product_info["default_weight"]
+
+            text = (
+                f"🍏 <b>{product_info['name']}</b> ({product_info['brand']})\n\n"
+                f"📊 <b>На 100г:</b>\n"
+                f"🔥 {product_info['calories_per_100g']} ккал | 🥩 {product_info['protein_per_100g']}г | 🧈 {product_info['fat_per_100g']}г | 🍞 {product_info['carbs_per_100g']}г\n\n"
+                f"👇 <b>Обери вагу, яку ти з'їв:</b>"
+            )
+
+            await state.set_state(FoodLogState.waiting_for_weight)
+            await status_msg.edit_text(text, reply_markup=get_weight_keyboard(weight))
+        else:
+            await status_msg.edit_text(
+                f"🔍 <b>Штрих-код:</b> <code>{barcode}</code>\nНе знайдено в базі."
+            )
     else:
-        text = (
-            "Штрих-код не знайдено 🤷‍♂️\n\n"
-            "<i>(Тут пізніше включиться OCR та AI для розпізнавання етикетки або страви).</i>"
+        await message.reply("Штрих-код не знайдено 🤷‍♂️")
+
+
+@router.callback_query(F.data.startswith("weight_"))
+async def process_weight_button(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession
+):
+    if not callback.data or not isinstance(callback.message, Message):
+        return
+
+    # 1. Перевіряємо наявність даних у стані ОДРАЗУ при натисканні на кнопку
+    data = await state.get_data()
+    if not data.get("product"):
+        await callback.message.edit_reply_markup(
+            reply_markup=None
+        )  # Прибираємо неактуальні кнопки
+        await callback.message.reply(
+            "❌ Сесія застаріла або дані втрачено. Будь ласка, надішліть фото ще раз."
         )
-        await message.reply(text)
+        await callback.answer()
+        await state.clear()
+        return
+
+    action = callback.data.replace("weight_", "")
+
+    if action == "custom":
+        await callback.message.edit_reply_markup(reply_markup=None)
+        await callback.message.reply(
+            "✍️ Напиши вагу в грамах (тільки цифру, наприклад: 45):"
+        )
+        await callback.answer()
+        return
+
+    weight_grams = float(action)
+    await save_meal_and_finish(
+        callback.message, callback.from_user.id, state, session, weight_grams
+    )
+    await callback.answer()
+
+
+@router.message(FoodLogState.waiting_for_weight)
+async def process_custom_weight(
+    message: Message, state: FSMContext, session: AsyncSession
+):
+    if not message.text or not message.from_user:
+        return
+
+    try:
+        weight_grams = float(message.text.replace(",", ".").strip())
+        # Передаємо ID реального користувача
+        await save_meal_and_finish(
+            message, message.from_user.id, state, session, weight_grams
+        )
+    except ValueError:
+        await message.reply("❌ Будь ласка, введи коректне число (наприклад: 50).")
+
+
+# Оновлена сигнатура: тепер приймає user_id: int
+async def save_meal_and_finish(
+    message: Message,
+    user_id: int,
+    state: FSMContext,
+    session: AsyncSession,
+    weight: float,
+):
+    data = await state.get_data()
+    product = data.get("product")
+
+    # Безпечна обробка відсутності продукту в FSM (наприклад, якщо сервер перезавантажився)
+    if not product:
+        await message.reply(
+            "❌ Сесія застаріла або дані втрачено. Будь ласка, надішліть фото ще раз."
+        )
+        await state.clear()
+        return
+
+    multiplier = weight / 100.0
+    cal_portion = round(product["calories_per_100g"] * multiplier, 1)
+    prot_portion = round(product["protein_per_100g"] * multiplier, 1)
+    fat_portion = round(product["fat_per_100g"] * multiplier, 1)
+    carb_portion = round(product["carbs_per_100g"] * multiplier, 1)
+
+    # Шукаємо користувача за переданим user_id
+    user_stmt = select(User).where(User.telegram_id == user_id)
+    db_user = (await session.execute(user_stmt)).scalar_one_or_none()
+
+    # М'яка обробка, якщо юзера немає в базі
+    if not db_user:
+        await message.reply(
+            "❌ Я не знайшов тебе у базі. Будь ласка, натисни /start для реєстрації."
+        )
+        await state.clear()
+        return
+
+    barcode = product["barcode"]
+    prod_stmt = select(Product).where(Product.barcode == barcode)
+    db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
+
+    if not db_product:
+        db_product = Product(
+            name=product["name"],
+            brand=product["brand"],
+            barcode=barcode,
+            calories_per_100g=product["calories_per_100g"],
+            protein_per_100g=product["protein_per_100g"],
+            fat_per_100g=product["fat_per_100g"],
+            carbs_per_100g=product["carbs_per_100g"],
+            source=product["source"],
+        )
+        session.add(db_product)
+        await session.flush()
+
+    new_meal = Meal(
+        user_id=db_user.id,
+        total_calories=cal_portion,
+        total_protein=prot_portion,
+        total_fat=fat_portion,
+        total_carbs=carb_portion,
+    )
+    session.add(new_meal)
+    await session.flush()
+
+    meal_item = MealItem(
+        meal_id=new_meal.id,
+        product_id=db_product.id,
+        food_name=db_product.name,
+        grams=weight,
+        calculated_calories=cal_portion,
+        calculated_protein=prot_portion,
+        calculated_fat=fat_portion,
+        calculated_carbs=carb_portion,
+    )
+    session.add(meal_item)
+
+    await session.commit()
+
+    text = (
+        f"✅ <b>Записано у щоденник!</b>\n\n"
+        f"🍏 <b>{product['name']}</b> ({weight}г)\n"
+        f"🔥 {cal_portion} ккал\n"
+        f"🥩 Білки: {prot_portion}г\n"
+        f"🧈 Жири: {fat_portion}г\n"
+        f"🍞 Вуглеводи: {carb_portion}г"
+    )
+
+    await message.reply(text)
+    await state.clear()

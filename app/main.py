@@ -1,71 +1,79 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
-from aiogram import Bot, Dispatcher, types
-from aiogram.enums import ParseMode
+from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
-from aiogram.filters import CommandStart
+from aiogram.enums import ParseMode
+from aiogram.types import Update
+from fastapi import FastAPI, Request
 
-# TODO: Згодом ми винесемо ці дані у app/config/settings.py
-BOT_TOKEN = "YOUR_BOT_TOKEN"  # Токен вашого бота, отриманий від BotFather
-WEBHOOK_URL = "https://your-webhook-url.com"  # URL вашого сервера (наприклад, через ngrok для локальної розробки)
-WEBHOOK_PATH = "/webhook"
-
-# Ініціалізація бота та диспетчера
-# Використовуємо DefaultBotProperties для налаштування HTML-форматування за замовчуванням
-bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-dp = Dispatcher()
-
-
-@dp.message(CommandStart())
-async def cmd_start(message: types.Message):
-    await message.answer("Привіт! Я FoodBot. Зв'язок із локальним сервером встановлено успішно! 🚀")
+from app.bot.handlers.common import router as common_router
+from app.bot.handlers.food import router as food_router
+from app.bot.middlewares.db import DbSessionMiddleware
+from app.config import settings
 
 # Налаштування логування
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
+logging.basicConfig(
+    level=getattr(logging, settings.LOG_LEVEL),
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
 logger = logging.getLogger(__name__)
+
+# Ініціалізація бота та диспетчера
+# Використовуємо get_secret_value(), бо токен обгорнуто в SecretStr у config.py
+bot = Bot(
+    token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+    default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+)
+dp = Dispatcher()
+
+# РЕЄСТРУЄМО MIDDLEWARE ТА ХЕНДЛЕРИ ТУТ:
+dp.update.middleware(DbSessionMiddleware())
+dp.include_router(common_router)
+dp.include_router(food_router)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    Lifespan manager для FastAPI.
-    Виконується при старті та зупинці сервера.
-    """
-    logger.info("Запуск програми. Встановлення Webhook...")
-    # Реєструємо вебхук у Telegram
+    """Життєвий цикл FastAPI додатку. Керує підключенням бота."""
+    # STARTUP: Виконується при запуску сервера
+    webhook_url = f"{settings.WEBHOOK_URL}{settings.WEBHOOK_PATH}"
+    logger.info(f"Setting webhook to {webhook_url}")
+
+    # Встановлюємо вебхук у Telegram
     await bot.set_webhook(
-        url=f"{WEBHOOK_URL}{WEBHOOK_PATH}",
+        url=webhook_url,
         allowed_updates=dp.resolve_used_update_types(),
-        drop_pending_updates=True # Пропускаємо старі повідомлення при перезапуску
+        drop_pending_updates=True,  # Ігноруємо старі повідомлення, які бот пропустив, поки був вимкнений
     )
-    
-    yield  # Тут працює наш додаток
-    
-    logger.info("Зупинка програми. Видалення Webhook...")
-    # Видаляємо вебхук та закриваємо сесію при вимкненні
-    await bot.delete_webhook()
+    yield
+
+    # SHUTDOWN: Виконується при зупинці сервера
+    logger.info("Removing webhook and closing bot session")
+    await bot.delete_webhook(drop_pending_updates=True)
     await bot.session.close()
 
-# Ініціалізація FastAPI
-app = FastAPI(lifespan=lifespan, title="FoodBot API", version="1.0.0")
 
-@app.post(WEBHOOK_PATH)
-async def bot_webhook(request: Request):
-    """
-    Endpoint для отримання оновлень від Telegram.
-    FastAPI приймає JSON і передає його в aiogram Dispatcher.
-    """
+# Ініціалізація FastAPI
+app = FastAPI(lifespan=lifespan, title="OptiFood AI API")
+
+
+@app.post(settings.WEBHOOK_PATH)
+async def telegram_webhook(request: Request):
+    """Ендпоінт, куди Telegram буде надсилати всі оновлення."""
+    # Отримуємо JSON з запиту
     update_data = await request.json()
-    update = types.Update(**update_data)
-    
-    # Передаємо оновлення в aiogram для обробки
+
+    # Конвертуємо JSON у об'єкт Update від aiogram
+    update = Update(**update_data)
+
+    # Передаємо оновлення в диспетчер aiogram на обробку
     await dp.feed_update(bot=bot, update=update)
-    
-    # Повертаємо 200 OK, щоб Telegram зрозумів, що ми отримали повідомлення
+
     return {"status": "ok"}
+
 
 @app.get("/")
 async def health_check():
-    """Простий endpoint для перевірки стану сервера."""
-    return {"status": "healthy", "service": "FoodBot Orchestrator"}
+    """Простий ендпоінт для перевірки, чи працює сервер."""
+    return {"status": "healthy", "bot": "running"}

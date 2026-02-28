@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     POSTGRES_DB: str
 
     # AI & External APIs
-    OPENAI_API_KEY: SecretStr
+    OPENAI_API_KEY: SecretStr | None = None
 
     # App Settings
     ENVIRONMENT: str = "development"

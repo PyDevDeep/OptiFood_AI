@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.bot.keyboards.inline import get_weight_keyboard
 from app.bot.states.food import FoodLogState
 from app.core.skills.barcode import detect_barcode
+from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
 from app.infrastructure.database.models import Meal, MealItem, Product, User
 
@@ -57,6 +58,45 @@ async def handle_food_photo(message: Message, bot: Bot, state: FSMContext):
             )
     else:
         await message.reply("Штрих-код не знайдено 🤷‍♂️")
+
+
+@router.message(F.text & ~F.text.startswith("/"))
+async def handle_food_text(
+    message: Message, bot: Bot, state: FSMContext, session: AsyncSession
+):
+    """
+    Обробник для текстових повідомлень (Level 2).
+    Аналізує написане через ШІ та одразу зберігає в щоденник.
+    """
+    if not message.text or not message.from_user:
+        return
+
+    # Щоб бот не реагував на введення ручної ваги з кнопок (FSM стан)
+    current_state = await state.get_state()
+    if current_state == FoodLogState.waiting_for_weight.state:
+        return
+
+    status_msg = await message.reply("🧠 <b>Аналізую твій запис...</b>")
+    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
+
+    product_info = await analyze_food_text(message.text)
+
+    if product_info:
+        # Зберігаємо дані в FSM, як ми це робили зі штрих-кодами
+        await state.update_data(product=product_info)
+        weight = product_info["default_weight"]
+
+        # Прибираємо проміжне повідомлення
+        await status_msg.delete()
+
+        # МАГІЯ: Використовуємо нашу існуючу логіку збереження в БД!
+        await save_meal_and_finish(
+            message, message.from_user.id, state, session, weight
+        )
+    else:
+        await status_msg.edit_text(
+            "❌ Не вдалося розпізнати їжу з тексту. Спробуй написати конкретніше (наприклад: '2 варені яйця і 150г гречки')."
+        )
 
 
 @router.callback_query(F.data.startswith("weight_"))

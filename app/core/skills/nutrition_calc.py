@@ -9,6 +9,10 @@ from app.config import settings
 
 
 async def analyze_food_text(text: str) -> Optional[Dict[str, Any]]:
+    """
+    Скіл: Використовує OpenAI для аналізу тексту про їжу.
+    Повертає стандартизований словник з БЖВ або None, якщо це не їжа.
+    """
     if not settings.OPENAI_API_KEY:
         print("Відсутній OPENAI_API_KEY")
         return None

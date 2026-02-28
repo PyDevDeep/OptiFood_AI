@@ -10,6 +10,7 @@ from app.bot.keyboards.inline import get_weight_keyboard
 from app.bot.states.food import FoodLogState
 from app.core.skills.barcode import detect_barcode
 from app.core.skills.nutrition_calc import analyze_food_text
+from app.core.skills.ocr import analyze_food_image
 from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
 from app.infrastructure.database.models import Meal, MealItem, Product, User
 
@@ -18,46 +19,58 @@ router = Router()
 
 @router.message(F.photo)
 async def handle_food_photo(message: Message, bot: Bot, state: FSMContext):
-    # Безпечна перевірка замість assert
     if not message.photo:
         return
 
     photo = message.photo[-1]
+
+    # Відправляємо перше повідомлення, щоб юзер бачив, що процес пішов
+    status_msg = await message.reply("🔍 <b>Аналізую фото...</b>")
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
     file_in_memory = io.BytesIO()
     await bot.download(photo, destination=file_in_memory)
     image_bytes = file_in_memory.getvalue()
 
+    # LEVEL 1: Спочатку шукаємо штрих-код
     barcode = detect_barcode(image_bytes)
 
     if barcode:
-        status_msg = await message.reply(
-            f"🔍 <b>Штрих-код:</b> <code>{barcode}</code>\nШукаю інформацію..."
+        await status_msg.edit_text(
+            f"🔍 <b>Штрих-код:</b> <code>{barcode}</code>\nШукаю інформацію в базі..."
         )
         product_info = await fetch_from_openfoodfacts(barcode)
 
+        # ДОДАНО: Ін'єктуємо штрих-код у словник для БД
         if product_info:
             product_info["barcode"] = barcode
-            await state.update_data(product=product_info)
 
-            weight = product_info["default_weight"]
-
-            text = (
-                f"🍏 <b>{product_info['name']}</b> ({product_info['brand']})\n\n"
-                f"📊 <b>На 100г:</b>\n"
-                f"🔥 {product_info['calories_per_100g']} ккал | 🥩 {product_info['protein_per_100g']}г | 🧈 {product_info['fat_per_100g']}г | 🍞 {product_info['carbs_per_100g']}г\n\n"
-                f"👇 <b>Обери вагу, яку ти з'їв:</b>"
-            )
-
-            await state.set_state(FoodLogState.waiting_for_weight)
-            await status_msg.edit_text(text, reply_markup=get_weight_keyboard(weight))
-        else:
-            await status_msg.edit_text(
-                f"🔍 <b>Штрих-код:</b> <code>{barcode}</code>\nНе знайдено в базі."
-            )
     else:
-        await message.reply("Штрих-код не знайдено 🤷‍♂️")
+        # LEVEL 3: Якщо штрих-коду немає, відправляємо фото в AI Vision
+        await status_msg.edit_text(
+            "👁 <b>Штрих-код не знайдено. Аналізую страву через ШІ...</b>"
+        )
+        product_info = await analyze_food_image(image_bytes)
+
+    # Спільна логіка виведення кнопок (працює і для бази, і для ШІ)
+    if product_info:
+        await state.update_data(product=product_info)
+        weight = product_info["default_weight"]
+
+        icon = "🍏" if barcode else "👁"
+        text = (
+            f"{icon} <b>{product_info['name']}</b> ({product_info['brand']})\n\n"
+            f"📊 <b>На 100г:</b>\n"
+            f"🔥 {product_info['calories_per_100g']} ккал | 🥩 {product_info['protein_per_100g']}г | 🧈 {product_info['fat_per_100g']}г | 🍞 {product_info['carbs_per_100g']}г\n\n"
+            f"👇 <b>Обери вагу, яку ти з'їв:</b>"
+        )
+
+        await state.set_state(FoodLogState.waiting_for_weight)
+        await status_msg.edit_text(text, reply_markup=get_weight_keyboard(weight))
+    else:
+        await status_msg.edit_text(
+            "❌ На жаль, я не зміг розпізнати їжу на цьому фото."
+        )
 
 
 @router.message(F.text & ~F.text.startswith("/"))

@@ -1,29 +1,40 @@
 from datetime import datetime
 from typing import List, Optional
-from sqlalchemy import BigInteger, String, Float, ForeignKey, DateTime, func
+
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
 
 class Base(DeclarativeBase):
     pass
+
 
 class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    # За замовчуванням ставимо Київський час
+    timezone: Mapped[str] = mapped_column(String(50), server_default="Europe/Kyiv")
+
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)
-    goal_type: Mapped[Optional[str]] = mapped_column(String(50)) # cut/bulk/maintain
-    
+    goal_type: Mapped[Optional[str]] = mapped_column(String(50))  # cut/bulk/maintain
+
     daily_calorie_target: Mapped[Optional[int]]
     protein_target: Mapped[Optional[int]]
     fat_target: Mapped[Optional[int]]
     carb_target: Mapped[Optional[int]]
-    
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
     # Відношення
-    meals: Mapped[List["Meal"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    meals: Mapped[List["Meal"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
 
 class Product(Base):
     __tablename__ = "products"
@@ -32,15 +43,18 @@ class Product(Base):
     name: Mapped[str] = mapped_column(String(255), index=True)
     brand: Mapped[Optional[str]] = mapped_column(String(100))
     barcode: Mapped[Optional[str]] = mapped_column(String(50), unique=True, index=True)
-    
+
     calories_per_100g: Mapped[float]
     protein_per_100g: Mapped[float]
     fat_per_100g: Mapped[float]
     carbs_per_100g: Mapped[float]
-    
-    source: Mapped[str] = mapped_column(String(50)) # 'barcode_api', 'ocr', 'manual'
+
+    source: Mapped[str] = mapped_column(String(50))  # 'barcode_api', 'ocr', 'manual'
     confidence_score: Mapped[float] = mapped_column(Float, default=1.0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
 
 class Meal(Base):
     __tablename__ = "meals"
@@ -48,7 +62,7 @@ class Meal(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     date: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=func.now())
-    
+
     total_calories: Mapped[float] = mapped_column(Float, default=0.0)
     total_protein: Mapped[float] = mapped_column(Float, default=0.0)
     total_fat: Mapped[float] = mapped_column(Float, default=0.0)
@@ -56,18 +70,25 @@ class Meal(Base):
 
     # Відношення
     user: Mapped["User"] = relationship(back_populates="meals")
-    items: Mapped[List["MealItem"]] = relationship(back_populates="meal", cascade="all, delete-orphan")
+    items: Mapped[List["MealItem"]] = relationship(
+        back_populates="meal", cascade="all, delete-orphan"
+    )
+
 
 class MealItem(Base):
     __tablename__ = "meal_items"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     meal_id: Mapped[int] = mapped_column(ForeignKey("meals.id", ondelete="CASCADE"))
-    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
-    
-    food_name: Mapped[str] = mapped_column(String(255)) # На випадок якщо продукт видалять з БД
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+
+    food_name: Mapped[str] = mapped_column(
+        String(255)
+    )  # На випадок якщо продукт видалять з БД
     grams: Mapped[float]
-    
+
     calculated_calories: Mapped[float]
     calculated_protein: Mapped[float]
     calculated_fat: Mapped[float]

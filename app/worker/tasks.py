@@ -1,4 +1,3 @@
-# app/worker/tasks.py
 import logging
 
 from aiogram import Bot
@@ -20,8 +19,6 @@ logger = logging.getLogger(__name__)
 async def process_food_text_task(
     ctx, text: str, user_telegram_id: int, chat_id: int, status_msg_id: int
 ):
-    """Фонова задача для обробки текстового логу їжі."""
-    # Ініціалізуємо бота всередині воркера для відправки результату
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
 
     try:
@@ -32,7 +29,6 @@ async def process_food_text_task(
             )
 
             if result.get("status") == "success":
-                # Формуємо красиву відповідь з макросами
                 response_text = "✅ <b>Записано у щоденник:</b>\n\n"
                 added_items_for_kb = []
 
@@ -47,7 +43,6 @@ async def process_food_text_task(
                     f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
                 )
 
-                # Відправляємо повідомлення з клавіатурою редагування
                 await bot.send_message(
                     chat_id=chat_id,
                     text=response_text,
@@ -59,10 +54,11 @@ async def process_food_text_task(
                 )
 
     except Exception as e:
-        logger.error(f"Помилка у фоновій задачі: {e}")
-        await bot.send_message(chat_id, "❌ Виникла внутрішня помилка при обробці.")
+        logger.error(f"Помилка у фоновій задачі (текст): {e}")
+        await bot.send_message(
+            chat_id, "❌ Виникла внутрішня помилка при обробці тексту."
+        )
     finally:
-        # Обов'язково видаляємо повідомлення "Аналізую..."
         await bot.delete_message(chat_id, status_msg_id)
         await bot.session.close()
 
@@ -70,7 +66,6 @@ async def process_food_text_task(
 async def process_food_voice_task(
     ctx, voice_bytes: bytes, user_telegram_id: int, chat_id: int, status_msg_id: int
 ):
-    """Фонова задача для обробки голосового логу їжі через Whisper."""
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
 
     try:
@@ -86,14 +81,12 @@ async def process_food_voice_task(
                 )
                 return
 
-            # Відправляємо текст, який розпізнав Whisper
             transcribed_text = result.get("transcribed_text", "")
             await bot.send_message(
                 chat_id, f"🗣 <b>Ти сказав:</b> <i>«{transcribed_text}»</i>"
             )
 
             if result.get("status") == "success":
-                # Формуємо красиву відповідь
                 response_text = "✅ <b>Записано у щоденник (з голосу):</b>\n\n"
                 added_items_for_kb = []
 
@@ -131,10 +124,7 @@ async def process_food_voice_task(
 async def process_food_image_task(
     ctx, image_bytes: bytes, user_telegram_id: int, chat_id: int, status_msg_id: int
 ):
-    """Фонова задача для обробки фото (Штрих-коди + Vision)."""
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
-
-    # Підключаємося до Redis, щоб воркер міг змінювати стан FSM користувача
     redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
     storage = RedisStorage(redis=redis_fsm)
 
@@ -145,18 +135,14 @@ async def process_food_image_task(
                 image_bytes, user_telegram_id, session
             )
 
-            # СЦЕНАРІЙ 1: Знайдено штрих-код
             if result.get("status") == "barcode_found":
                 product_info = result["product"]
-
-                # Ініціалізуємо FSMContext прямо з воркера!
                 state = FSMContext(
                     storage=storage,
                     key=StorageKey(
                         bot_id=bot.id, chat_id=chat_id, user_id=user_telegram_id
                     ),
                 )
-                # Зберігаємо дані продукту і переводимо користувача у стан очікування ваги
                 await state.update_data(product=product_info)
                 await state.set_state(FoodLogState.waiting_for_weight)
 
@@ -175,7 +161,6 @@ async def process_food_image_task(
                 )
                 return
 
-            # СЦЕНАРІЙ 2: Помилка
             if result.get("status") == "error":
                 msg = result.get("message")
                 if msg == "user_not_found":
@@ -194,7 +179,6 @@ async def process_food_image_task(
                     )
                 return
 
-            # СЦЕНАРІЙ 3: Успіх через Vision AI
             response_text = "✅ <b>Записано у щоденник (по фото):</b>\n\n"
             added_items_for_kb = []
 
@@ -229,8 +213,10 @@ async def process_food_image_task(
 class WorkerSettings:
     """Налаштування для ARQ воркера."""
 
-    # ДОДАНО process_food_voice_task у список функцій
-
-
-functions = [process_food_text_task, process_food_voice_task, process_food_image_task]
-redis_settings = RedisSettings(host=settings.REDIS_HOST, port=settings.REDIS_PORT)
+    # Ось цей рядок обов'язковий, саме через його відсутність падала помилка
+    functions = [
+        process_food_text_task,
+        process_food_voice_task,
+        process_food_image_task,
+    ]
+    redis_settings = RedisSettings(host=settings.REDIS_HOST, port=settings.REDIS_PORT)

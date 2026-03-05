@@ -73,7 +73,9 @@ class MealRepository:
             new_meal.total_fat += fat
             new_meal.total_carbs += carb
 
-            barcode = item.get("barcode", "").strip()
+            # Безпечне отримання штрих-коду (захист від null/None з LLM)
+            raw_barcode = item.get("barcode")
+            barcode = str(raw_barcode).strip() if raw_barcode else ""
             db_product = None
 
             # 1. Шукаємо за штрих-кодом (тільки якщо він реально є)
@@ -81,7 +83,7 @@ class MealRepository:
                 prod_stmt = select(Product).where(Product.barcode == barcode).limit(1)
                 db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
 
-            # 2. Якщо штрих-коду немає (це текст/голос), шукаємо існуючий еталон за ім'ям, щоб не плодити дублікати
+            # 2. Якщо штрих-коду немає, шукаємо існуючий еталон за ім'ям
             if not db_product:
                 food_name = item.get("name", "Невідомо")
                 name_stmt = select(Product).where(Product.name == food_name).limit(1)
@@ -148,7 +150,9 @@ class MealRepository:
         fat_portion = round(product["fat_per_100g"] * multiplier, 1)
         carb_portion = round(product["carbs_per_100g"] * multiplier, 1)
 
-        barcode = product.get("barcode", "").strip()
+        # Безпечне отримання штрих-коду
+        raw_barcode = product.get("barcode")
+        barcode = str(raw_barcode).strip() if raw_barcode else ""
         db_product = None
 
         if barcode:

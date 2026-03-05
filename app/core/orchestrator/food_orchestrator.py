@@ -33,14 +33,19 @@ class FoodOrchestrator:
         items = None
         if cached_items:
             items = cached_items
-            # СУВОРЕ КОРЕГУВАННЯ: скидаємо вагу до еталону 100г, якщо це ваговий запит
-            # або до штук, якщо спрацював PreParser
             for item in items:
                 if parsed_data:
                     item["amount"] = parsed_data["amount"]
                     item["unit"] = parsed_data["unit"]
-                    # Якщо в базі/кеші немає grams_per_unit (наприклад, 1.0),
-                    # а ми знаємо, що це "шт", треба буде підтягнути вагу з БД (див. нижче)
+
+                    # ЗАХИСТ ВІД БАГУ З 6 ГРАМАМИ ОГІРКА:
+                    # Якщо ми парсимо штуки, а кеш зберігав грами (grams_per_unit = 1.0),
+                    # то ставимо дефолтну вагу 100г, щоб не множити на 1.
+                    if (
+                        parsed_data["unit"] == "шт"
+                        and float(item.get("grams_per_unit", 1.0)) <= 1.0
+                    ):
+                        item["grams_per_unit"] = 100.0
                 else:
                     item["amount"] = 100.0
                     item["unit"] = "г"

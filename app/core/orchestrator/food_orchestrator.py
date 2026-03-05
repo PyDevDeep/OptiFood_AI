@@ -1,3 +1,5 @@
+import re
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.skills.barcode import detect_barcode
@@ -8,7 +10,6 @@ from app.core.skills.pre_parser import FastPreParser
 from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.redis_client import FoodCache
-from app.infrastructure.database.models import Product
 from app.infrastructure.database.repositories.meal_repository import MealRepository
 
 
@@ -27,80 +28,87 @@ class FoodOrchestrator:
         search_query = parsed_data["food_name"] if parsed_data else text.lower().strip()
         search_query = normalizer.normalize(search_query)
 
-        # 1. Шукаємо еталон у кеші
-        cached_items = await FoodCache.get_cached_food(search_query)
+        # ДОДАНО: Визначаємо, чи це СКЛАДНИЙ запит (кілька продуктів)
+        is_complex = len(re.findall(r"\d+(?:[.,]\d+)?", search_query)) > 1 or any(
+            word in search_query for word in [" і ", " та ", ",", " з "]
+        )
 
         items = None
-        if cached_items:
-            items = cached_items
-            for item in items:
-                if parsed_data:
-                    item["amount"] = parsed_data["amount"]
-                    item["unit"] = parsed_data["unit"]
 
-                    # ЗАХИСТ ВІД БАГУ З 6 ГРАМАМИ ОГІРКА:
-                    # Якщо ми парсимо штуки, а кеш зберігав грами (grams_per_unit = 1.0),
-                    # то ставимо дефолтну вагу 100г, щоб не множити на 1.
-                    if (
-                        parsed_data["unit"] == "шт"
-                        and float(item.get("grams_per_unit", 1.0)) <= 1.0
-                    ):
-                        item["grams_per_unit"] = 100.0
-                else:
-                    item["amount"] = 100.0
-                    item["unit"] = "г"
-                    item["grams_per_unit"] = 1.0
+        # Якщо запит ПРОСТИЙ, пробуємо знайти його безкоштовно (Кеш -> Локальна БД)
+        if not is_complex:
+            # 1. Шукаємо еталон у кеші
+            cached_items = await FoodCache.get_cached_food(search_query)
 
-        # 2. Якщо в кеші порожньо, шукаємо в локальній БД (Level 2 AI Pipeline)
-        if not items:
-            db_product = await MealRepository.find_product_by_name(
-                search_query, session
-            )
+            if cached_items:
+                items = cached_items
+                for item in items:
+                    if parsed_data:
+                        item["amount"] = parsed_data["amount"]
+                        item["unit"] = parsed_data["unit"]
 
-            if db_product:
-                # Якщо користувач вказав вагу (parsed_data є) - беремо її, інакше ставимо 100г
-                if parsed_data:
-                    amount = parsed_data["amount"]
-                    unit = parsed_data["unit"]
-                    grams_per_unit = (
-                        1.0
-                        if unit == "г"
-                        else getattr(db_product, "default_weight", 100.0)
-                    )
-                else:
-                    amount = 100.0
-                    unit = "г"
-                    grams_per_unit = 1.0
+                        # ЗАХИСТ ВІД БАГУ З 6 ГРАМАМИ ОГІРКА:
+                        # Якщо ми парсимо штуки, а кеш зберігав грами (grams_per_unit = 1.0),
+                        # то ставимо дефолтну вагу 100г, щоб не множити на 1.
+                        if (
+                            parsed_data["unit"] == "шт"
+                            and float(item.get("grams_per_unit", 1.0)) <= 1.0
+                        ):
+                            item["grams_per_unit"] = 100.0
+                    else:
+                        item["amount"] = 100.0
+                        item["unit"] = "г"
+                        item["grams_per_unit"] = 1.0
 
-                items = [
-                    {
-                        "name": db_product.name,
-                        "brand": db_product.brand,
-                        "calories_per_100g": db_product.calories_per_100g,
-                        "protein_per_100g": db_product.protein_per_100g,
-                        "fat_per_100g": db_product.fat_per_100g,
-                        "carbs_per_100g": db_product.carbs_per_100g,
-                        "amount": amount,
-                        "unit": unit,
-                        "grams_per_unit": grams_per_unit,
-                        "source": "local_db",
-                    }
-                ]
+            # 2. Якщо в кеші порожньо, шукаємо в локальній БД (Level 2 AI Pipeline)
+            if not items:
+                db_product = await MealRepository.find_product_by_name(
+                    search_query, session
+                )
 
-        # 3. Якщо нічого не допомогло - Full LLM
+                if db_product:
+                    # Якщо користувач вказав вагу (parsed_data є) - беремо її, інакше ставимо 100г
+                    if parsed_data:
+                        amount = parsed_data["amount"]
+                        unit = parsed_data["unit"]
+                        grams_per_unit = (
+                            1.0
+                            if unit == "г"
+                            else getattr(db_product, "default_weight", 100.0)
+                        )
+                    else:
+                        amount = 100.0
+                        unit = "г"
+                        grams_per_unit = 1.0
+
+                    items = [
+                        {
+                            "name": db_product.name,
+                            "brand": db_product.brand,
+                            "calories_per_100g": db_product.calories_per_100g,
+                            "protein_per_100g": db_product.protein_per_100g,
+                            "fat_per_100g": db_product.fat_per_100g,
+                            "carbs_per_100g": db_product.carbs_per_100g,
+                            "amount": amount,
+                            "unit": unit,
+                            "grams_per_unit": grams_per_unit,
+                            "source": "local_db",
+                        }
+                    ]
+
+        # 3. Якщо запит СКЛАДНИЙ або локально нічого не знайшли - Full LLM
         if not items:
             items = await analyze_food_text(text)
             if not items:
                 return {"status": "error", "message": "recognition_failed"}
 
-            # Рятуємо кеш: зберігаємо результат як еталон на 100г
-            cache_items = []
-            for it in items:
-                c_it = dict(it)
-                # Якщо LLM розпізнала штуки (напр. яйце), ми маємо зберегти grams_per_unit
-                # Але для ключа Redis ми "заморожуємо" еталон
-                cache_items.append(c_it)
-            await FoodCache.set_cached_food(search_query, cache_items)
+            # Рятуємо кеш: кешуємо ТІЛЬКИ прості запити, щоб не засмічувати його
+            if not is_complex:
+                cache_items = []
+                for it in items:
+                    c_it = dict(it)
+                    cache_items.append(c_it)
+                await FoodCache.set_cached_food(search_query, cache_items)
 
         return await MealRepository.save_parsed_items(user_telegram_id, items, session)
 

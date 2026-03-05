@@ -135,7 +135,7 @@ async def process_food_image_task(
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
 
     # Підключаємося до Redis, щоб воркер міг змінювати стан FSM користувача
-    redis_fsm = Redis(host="localhost", port=6379, db=0)
+    redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
     storage = RedisStorage(redis=redis_fsm)
 
     try:
@@ -233,4 +233,4 @@ class WorkerSettings:
 
 
 functions = [process_food_text_task, process_food_voice_task, process_food_image_task]
-redis_settings = RedisSettings(host="localhost", port=6379)
+redis_settings = RedisSettings(host=settings.REDIS_HOST, port=settings.REDIS_PORT)

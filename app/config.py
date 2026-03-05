@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     POSTGRES_PORT: int = 5432
     POSTGRES_DB: str
 
+    # Redis
+    REDIS_HOST: str = "localhost"
+    REDIS_PORT: int = 6379
+
     # AI & External APIs
     OPENAI_API_KEY: SecretStr | None = None
 

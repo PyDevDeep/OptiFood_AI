@@ -42,7 +42,7 @@ bot = Bot(
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
 # Ініціалізуємо підключення до Redis для збереження станів (FSM)
-redis_fsm = Redis(host="localhost", port=6379, db=0)
+redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
 storage = RedisStorage(redis=redis_fsm)
 
 # Передаємо storage у Dispatcher
@@ -67,8 +67,9 @@ async def lifespan(app: FastAPI):
     )
 
     # ДОДАНО: Ініціалізація пулу підключень ARQ до Redis
-    # Беремо налаштування хосту (в ідеалі потім винести в settings)
-    redis_pool = await create_pool(RedisSettings(host="localhost", port=6379))
+    redis_pool = await create_pool(
+        RedisSettings(host=settings.REDIS_HOST, port=settings.REDIS_PORT)
+    )
 
     # ДОДАНО: Передаємо пул в диспетчер aiogram, щоб він був доступний у хендлерах як аргумент
     dp["arq_pool"] = redis_pool

@@ -42,7 +42,11 @@ class FoodOrchestrator:
             db_product = await MealRepository.find_product_by_name(food_name, session)
 
             if db_product:
-                # Формуємо JSON-структуру, ідентичну до тієї, що повертає LLM
+                # ВАЖЛИВО: Визначаємо grams_per_unit. Якщо це "г", то 1.0. Якщо "шт", беремо з БД вагу однієї штуки
+                grams_per_unit = (
+                    1.0 if parsed_data["unit"] == "г" else db_product.default_weight
+                )
+
                 items = [
                     {
                         "name": db_product.name,
@@ -53,15 +57,17 @@ class FoodOrchestrator:
                         "fat_per_100g": db_product.fat_per_100g,
                         "carbs_per_100g": db_product.carbs_per_100g,
                         "amount": amount,
-                        "unit": "г",
-                        "grams_per_unit": 1.0,
+                        "unit": parsed_data["unit"],
+                        "grams_per_unit": grams_per_unit,
                         "source": "local_db",
                     }
                 ]
 
-                # Кешуємо знайдений продукт (з amount=100.0 як еталон для кешу)
+                # Кешуємо (завжди беремо еталонні 100г для кешу, щоб уникнути конфліктів ваги)
                 cache_ref = dict(items[0])
                 cache_ref["amount"] = 100.0
+                cache_ref["unit"] = "г"
+                cache_ref["grams_per_unit"] = 1.0
                 await FoodCache.set_cached_food(food_name, [cache_ref])
 
                 return await MealRepository.save_parsed_items(

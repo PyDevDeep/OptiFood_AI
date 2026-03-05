@@ -49,6 +49,7 @@ class Product(Base):
     protein_per_100g: Mapped[float]
     fat_per_100g: Mapped[float]
     carbs_per_100g: Mapped[float]
+    default_weight: Mapped[float] = mapped_column(Float, server_default="100.0")
 
     source: Mapped[str] = mapped_column(String(50))  # 'barcode_api', 'ocr', 'manual'
     confidence_score: Mapped[float] = mapped_column(Float, default=1.0)

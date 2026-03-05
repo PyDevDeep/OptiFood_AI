@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String, func
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -16,7 +16,8 @@ class User(Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
     # За замовчуванням ставимо Київський час
     timezone: Mapped[str] = mapped_column(String(50), server_default="Europe/Kyiv")
-
+    # Денна норма калорій (за замовчуванням 2000, можна змінити)
+    daily_calorie_goal: Mapped[int] = mapped_column(Integer, server_default="2000")
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)
     goal_type: Mapped[Optional[str]] = mapped_column(String(50))  # cut/bulk/maintain

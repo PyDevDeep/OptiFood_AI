@@ -1,14 +1,27 @@
-# Virtual workflow
+Environments
+.env
+.venv
+env/
 venv/
 ENV/
-env/
+env.bak/
+venv.bak/
 
-# Setting and keys
-.env
-.vscode/
-# Temp file Python
-__pycache__/
+Byte-compiled / optimized / DLL files
+pycache/
 *.py[cod]
 *$py.class
+__pycache__/
+
+VS Code settings
+.vscode/
+
+Logs
+logs/
+*.log
+
+OS generated files
+.DS_Store
+Thumbs.db
 *.db
 *.tar

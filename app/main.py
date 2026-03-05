@@ -12,11 +12,23 @@ from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.db import DbSessionMiddleware
 from app.config import settings
 
-# Налаштування логування
+# Твоє базове налаштування логування (встановлює глобальний рівень для всього проєкту)
 logging.basicConfig(
     level=getattr(logging, settings.LOG_LEVEL),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
+
+# Точково "приглушуємо" надто балакучі бібліотеки до рівня WARNING або INFO,
+# незалежно від того, який рівень стоїть у settings.LOG_LEVEL
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("openai").setLevel(logging.WARNING)
+
+# Якщо використовуєш aiogram для Telegram, його теж краще тримати на INFO
+logging.getLogger("aiogram").setLevel(logging.INFO)
+# ============================
+
+# Твій логер для поточного файлу (він успадкує рівень із settings.LOG_LEVEL)
 logger = logging.getLogger(__name__)
 
 # Ініціалізація бота та диспетчера

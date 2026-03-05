@@ -97,158 +97,88 @@ async def handle_food_voice(
     )
 
 
-@router.callback_query(F.data.startswith("weight_"))
-async def process_weight_button(
+# ==========================================
+# ОБРОБКА КНОПОК ТА СТАНІВ (FSM)
+# ==========================================
+@router.callback_query(
+    F.data.startswith("weight_"), StateFilter(FoodLogState.waiting_for_weight)
+)
+async def process_barcode_weight_selection(
     callback: CallbackQuery, state: FSMContext, session: AsyncSession
 ):
+    """Обробляє натискання на кнопку вибору ваги для знайденого штрих-коду."""
+    # Guard clauses для статичної типізації та безпеки
     if not callback.data or not isinstance(callback.message, Message):
         return
 
-    data = await state.get_data()
-    if not data.get("product"):
-        await callback.message.edit_reply_markup(reply_markup=None)
-        await callback.message.reply(
-            "❌ Сесія застаріла. Будь ласка, надішліть фото ще раз."
+    parts = callback.data.split("_")
+    action = parts[1] if len(parts) > 1 else None
+
+    if not action:
+        return
+
+    if action == "custom":
+        await callback.message.edit_text(
+            "✍️ <b>Введи вагу в грамах (наприклад, 150):</b>"
         )
+        # Залишаємось у стані, чекаємо текстового вводу
+        return
+
+    try:
+        weight = float(action)
+    except ValueError:
+        return
+
+    # Дістаємо дані продукту, які воркер дбайливо поклав у Redis
+    data = await state.get_data()
+    product_info = data.get("product")
+
+    if not product_info:
+        await callback.answer("❌ Помилка: дані продукту втрачено.", show_alert=True)
         await state.clear()
         return
 
-    action = callback.data.replace("weight_", "")
-    if action == "custom":
-        await callback.message.edit_reply_markup(reply_markup=None)
-        await callback.message.reply(
-            "✍️ Напиши вагу в грамах (тільки цифру, наприклад: 45):"
-        )
-        return
+    await callback.message.edit_text("⏳ Зберігаю...")
 
-    await _process_and_save_weight(
-        callback.message, callback.from_user.id, float(action), state, session
-    )
-    await callback.answer()
-
-
-@router.message(FoodLogState.waiting_for_weight)
-async def process_custom_weight(
-    message: Message, state: FSMContext, session: AsyncSession
-):
-    if not message.text or not message.from_user:
-        return
-    try:
-        weight = float(message.text.replace(",", ".").strip())
-        await _process_and_save_weight(
-            message, message.from_user.id, weight, state, session
-        )
-    except ValueError:
-        await message.reply("❌ Будь ласка, введи коректне число (наприклад: 50).")
-
-
-@router.callback_query(F.data.startswith("edit_weight_"))
-async def process_edit_weight_btn(callback: CallbackQuery, state: FSMContext):
-    if not callback.data or not isinstance(callback.message, Message):
-        return
-
-    item_id = int(callback.data.replace("edit_weight_", ""))
-    await state.update_data(edit_item_id=item_id)
-    await state.set_state(EditWeightState.waiting_for_new_weight)
-
-    await callback.message.reply("✍️ Напиши правильну вагу в грамах (наприклад: 250):")
-    await callback.answer()
-
-
-@router.message(EditWeightState.waiting_for_new_weight)
-async def process_new_weight_input(
-    message: Message, state: FSMContext, session: AsyncSession
-):
-    if not message.text:
-        return
-    try:
-        new_weight = float(message.text.replace(",", ".").strip())
-    except ValueError:
-        return await message.reply(
-            "❌ Будь ласка, введи коректне число (наприклад: 250)."
-        )
-
-    data = await state.get_data()
-    item_id = data.get("edit_item_id")
-    if not item_id:
-        return await state.clear()
-
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.update_meal_item_weight(item_id, new_weight, session)
-
-    if result.get("status") == "success":
-        await message.reply(
-            f"✅ Вагу для <b>{result['food_name']}</b> оновлено на {result['new_weight']}г!\n"
-            f"Нова калорійність: {result['new_cal']} ккал."
-        )
-    else:
-        await message.reply("❌ Запис не знайдено або виникла помилка.")
-
-    await state.clear()
-
-
-# ================= ВНУТРІШНІ ХЕЛПЕРИ ДЛЯ ХЕНДЛЕРА =================
-
-
-async def _send_success_meal_response(
-    message: Message, status_msg: Message | None, result: dict, source_text: str = ""
-):
-    """Формує та відправляє стандартизовану відповідь про успішний лог їжі."""
-    if status_msg:
-        await status_msg.delete()
-
-    source_tag = f" ({source_text})" if source_text else ""
-    response_text = f"✅ <b>Записано у щоденник{source_tag}:</b>\n\n"
-    added_items_for_kb = []
-
-    for item in result["items"]:
-        added_items_for_kb.append({"id": item["id"], "name": item["name"]})
-        response_text += (
-            f"🍽 <b>{item['name']}</b> ({item['weight']}г)\n"
-            f"   🔥 {item['cal']} ккал | 🥩 {item['prot']}г | 🧈 {item['fat']}г | 🍞 {item['carb']}г\n"
-        )
-
-    response_text += f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
-    await message.reply(
-        response_text, reply_markup=get_edit_meal_keyboard(added_items_for_kb)
-    )
-
-
-async def _handle_orchestrator_error(status_msg: Message, error_code: str | None):
-    if error_code == "user_not_found":
-        await status_msg.edit_text(
-            "❌ Я не знайшов тебе у базі. Будь ласка, натисни /start."
-        )
-    else:
-        await status_msg.edit_text("❌ Не вдалося розпізнати їжу. Спробуй ще раз.")
-
-
-async def _process_and_save_weight(
-    message: Message,
-    user_id: int,
-    weight: float,
-    state: FSMContext,
-    session: AsyncSession,
-):
-    data = await state.get_data()
     orchestrator = FoodOrchestrator()
     result = await orchestrator.save_custom_weight_meal(
-        user_id, data["product"], weight, session
+        callback.from_user.id, product_info, weight, session
     )
 
     if result.get("status") == "success":
         text = (
             f"✅ <b>Записано у щоденник!</b>\n\n"
-            f"🍏 <b>{result['product_name']}</b> ({result['weight']}г)\n"
-            f"🔥 {result['cal']} ккал\n"
-            f"🥩 Білки: {result['prot']}г\n"
-            f"🧈 Жири: {result['fat']}г\n"
-            f"🍞 Вуглеводи: {result['carb']}г"
+            f"🍏 <b>{result['product_name']}</b> ({weight}г)\n"
+            f"   🔥 {result['cal']} ккал | 🥩 {result['prot']}г | 🧈 {result['fat']}г | 🍞 {result['carb']}г"
         )
-        await message.reply(text)
+        await callback.message.edit_text(text)
     else:
-        await message.reply(
-            "❌ Помилка збереження. Можливо, ти не зареєстрований (/start)."
-        )
+        await callback.message.edit_text("❌ Виникла помилка при збереженні.")
 
     await state.clear()
+
+
+@router.callback_query(F.data.startswith("edit_meal_"))
+async def process_edit_meal_button(callback: CallbackQuery, state: FSMContext):
+    """Обробляє натискання на кнопку 'Змінити вагу' біля розпізнаного продукту."""
+    # Guard clauses
+    if not callback.data or not isinstance(callback.message, Message):
+        return
+
+    parts = callback.data.split("_")
+    if len(parts) < 3:
+        return
+
+    try:
+        item_id = int(parts[2])
+    except ValueError:
+        return
+
+    # Зберігаємо ID запису в FSM і переводимо користувача у стан очікування нової ваги
+    await state.update_data(edit_item_id=item_id)
+    await state.set_state(EditWeightState.waiting_for_new_weight)
+
+    await callback.message.reply(
+        "✍️ <b>Введи нову вагу в грамах (тільки цифри, наприклад: 250):</b>"
+    )
+    await callback.answer()

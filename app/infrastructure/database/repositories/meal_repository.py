@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.database.models import Meal, MealItem, Product, User
@@ -20,11 +20,19 @@ class MealRepository:
         food_name: str, session: AsyncSession
     ) -> Product | None:
         """
-        Level 2 AI Pipeline: Локальний пошук у БД.
-        Для MVP використовуємо ILIKE. Згодом замінимо на Fuzzy Search (pg_trgm).
+        Level 2 AI Pipeline: Локальний пошук у БД через Fuzzy Search (pg_trgm).
+        Шукає продукти з відсотком збігу понад 30% і сортує від найбільш релевантного.
         """
-        # Шукаємо продукт за частиною назви
-        stmt = select(Product).where(Product.name.ilike(f"%{food_name}%")).limit(1)
+        # Поріг схожості (0.3 = 30% збігу триграм).
+        # Якщо поставити занадто низько, почне видавати випадкові продукти.
+        similarity_threshold = 0.3
+
+        stmt = (
+            select(Product)
+            .where(func.similarity(Product.name, food_name) > similarity_threshold)
+            .order_by(desc(func.similarity(Product.name, food_name)))
+            .limit(1)
+        )
         return (await session.execute(stmt)).scalar_one_or_none()
 
     @staticmethod

@@ -19,7 +19,7 @@ class FastPreParser:
         ):
             return None
 
-        # ПАТЕРН 1: Грами та мілілітри
+        # ПАТЕРН 1: Грами та мілілітри (наприклад "200 г курки" або "курка 200г")
         weight_match = re.search(r"(\d+(?:[.,]\d+)?)\s*(г|гр|грам|мл)", text)
         if weight_match:
             amount = float(weight_match.group(1).replace(",", "."))
@@ -29,11 +29,10 @@ class FastPreParser:
             if len(clean_name) < 2:
                 return None
 
-            # ДОДАНО: Лематизація назви
             normalized_name = normalizer.normalize(clean_name)
             return {"food_name": normalized_name, "amount": amount, "unit": "г"}
 
-        # ПАТЕРН 2: Штуки
+        # ПАТЕРН 2: Штуки (цифра НА ПОЧАТКУ, наприклад "3 огірки")
         piece_match = re.search(r"^(\d+(?:[.,]\d+)?)\s*(шт\.|шт|штук)?\s*(.+)$", text)
         if piece_match:
             amount = float(piece_match.group(1).replace(",", "."))
@@ -43,7 +42,22 @@ class FastPreParser:
             if len(clean_name) < 2:
                 return None
 
-            # ДОДАНО: Лематизація назви
+            normalized_name = normalizer.normalize(clean_name)
+            return {"food_name": normalized_name, "amount": amount, "unit": "шт"}
+
+        # ПАТЕРН 3: Штуки (цифра В КІНЦІ, наприклад "огурків 3" або "яблуко 2 шт")
+        # Шукаємо: будь-який текст -> пробіл -> цифра -> (опційно шт) -> кінець рядка
+        piece_match_end = re.search(
+            r"^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(шт\.|шт|штук)?$", text
+        )
+        if piece_match_end:
+            amount = float(piece_match_end.group(2).replace(",", "."))
+            raw_name = piece_match_end.group(1).strip()
+            clean_name = re.sub(r"[^\w\s]", "", raw_name).strip()
+
+            if len(clean_name) < 2:
+                return None
+
             normalized_name = normalizer.normalize(clean_name)
             return {"food_name": normalized_name, "amount": amount, "unit": "шт"}
 

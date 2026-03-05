@@ -35,13 +35,15 @@ class FastPreParser:
             normalized_name = normalizer.normalize(clean_name)
             return {"food_name": normalized_name, "amount": amount, "unit": "г"}
 
-        # ПАТЕРН 2: Штуки (цифра НА ПОЧАТКУ)
-        # (?: ... )? означає, що слово "шт" опціональне. Якщо воно є, то після нього не має бути літер (захист для "штрудель")
+        # ПАТЕРН 2: Штуки або Грами (цифра НА ПОЧАТКУ)
         piece_match = re.search(
             r"^(\d+(?:[.,]\d+)?)\s*(?:(шт\.|шт|штук)(?![а-яїієґa-z]))?\s*(.+)$", text
         )
         if piece_match:
             amount = float(piece_match.group(1).replace(",", "."))
+            explicit_unit = piece_match.group(
+                2
+            )  # Може бути None, якщо "шт" не написано
             raw_name = piece_match.group(3).strip()
             clean_name = re.sub(r"[^\w\s]", "", raw_name).strip()
 
@@ -49,21 +51,37 @@ class FastPreParser:
                 return None
 
             normalized_name = normalizer.normalize(clean_name)
-            return {"food_name": normalized_name, "amount": amount, "unit": "шт"}
 
-        # ПАТЕРН 3: Штуки (цифра В КІНЦІ)
+            # ЕВРИСТИКА: Якщо "шт" не написано явно
+            if not explicit_unit:
+                unit = "г" if amount > 15 else "шт"
+            else:
+                unit = "шт"
+
+            return {"food_name": normalized_name, "amount": amount, "unit": unit}
+
+        # ПАТЕРН 3: Штуки або Грами (цифра В КІНЦІ)
         piece_match_end = re.search(
             r"^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(?:(шт\.|шт|штук)(?![а-яїієґa-z]))?$", text
         )
         if piece_match_end:
             amount = float(piece_match_end.group(2).replace(",", "."))
             raw_name = piece_match_end.group(1).strip()
+            explicit_unit = piece_match_end.group(3)  # Може бути None
+
             clean_name = re.sub(r"[^\w\s]", "", raw_name).strip()
 
             if len(clean_name) < 2:
                 return None
 
             normalized_name = normalizer.normalize(clean_name)
-            return {"food_name": normalized_name, "amount": amount, "unit": "шт"}
+
+            # ЕВРИСТИКА: Якщо "шт" не написано явно
+            if not explicit_unit:
+                unit = "г" if amount > 15 else "шт"
+            else:
+                unit = "шт"
+
+            return {"food_name": normalized_name, "amount": amount, "unit": unit}
 
         return None

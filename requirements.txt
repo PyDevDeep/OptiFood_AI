@@ -11,6 +11,11 @@ asyncpg>=0.29.0
 alembic>=1.13.1
 redis>=5.0.3
 
+# NLP & Lemmatization
+pymorphy3>=2.0.1
+pymorphy3-dicts-uk>=2.4.1.1
+nltk>=3.8.1
+
 # Background Worker (використовуємо ARQ як легшу та швидшу альтернативу Celery для asyncio)
 arq>=0.26.0
 

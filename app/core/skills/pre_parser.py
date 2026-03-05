@@ -1,5 +1,7 @@
 import re
 
+from app.core.skills.text_normalizer import normalizer
+
 
 class FastPreParser:
     """
@@ -11,13 +13,13 @@ class FastPreParser:
     def parse_simple_query(text: str) -> dict | None:
         text = text.lower().strip()
 
-        # Відсіюємо складні запити (багато чисел або сполучники "і", "та")
+        # Відсіюємо складні запити
         if len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
             word in text for word in [" і ", " та ", ",", " з "]
         ):
             return None
 
-        # ПАТЕРН 1: Грами та мілілітри (напр. "100г курки")
+        # ПАТЕРН 1: Грами та мілілітри
         weight_match = re.search(r"(\d+(?:[.,]\d+)?)\s*(г|гр|грам|мл)", text)
         if weight_match:
             amount = float(weight_match.group(1).replace(",", "."))
@@ -27,9 +29,11 @@ class FastPreParser:
             if len(clean_name) < 2:
                 return None
 
-            return {"food_name": clean_name, "amount": amount, "unit": "г"}
+            # ДОДАНО: Лематизація назви
+            normalized_name = normalizer.normalize(clean_name)
+            return {"food_name": normalized_name, "amount": amount, "unit": "г"}
 
-        # ПАТЕРН 2: Штуки (напр. "2 яйця", "1.5 шт банана", "1 бургер")
+        # ПАТЕРН 2: Штуки
         piece_match = re.search(r"^(\d+(?:[.,]\d+)?)\s*(шт\.|шт|штук)?\s*(.+)$", text)
         if piece_match:
             amount = float(piece_match.group(1).replace(",", "."))
@@ -39,6 +43,8 @@ class FastPreParser:
             if len(clean_name) < 2:
                 return None
 
-            return {"food_name": clean_name, "amount": amount, "unit": "шт"}
+            # ДОДАНО: Лематизація назви
+            normalized_name = normalizer.normalize(clean_name)
+            return {"food_name": normalized_name, "amount": amount, "unit": "шт"}
 
         return None

@@ -16,6 +16,18 @@ class MealRepository:
         return (await session.execute(user_stmt)).scalar_one_or_none()
 
     @staticmethod
+    async def find_product_by_name(
+        food_name: str, session: AsyncSession
+    ) -> Product | None:
+        """
+        Level 2 AI Pipeline: Локальний пошук у БД.
+        Для MVP використовуємо ILIKE. Згодом замінимо на Fuzzy Search (pg_trgm).
+        """
+        # Шукаємо продукт за частиною назви
+        stmt = select(Product).where(Product.name.ilike(f"%{food_name}%")).limit(1)
+        return (await session.execute(stmt)).scalar_one_or_none()
+
+    @staticmethod
     async def save_parsed_items(
         telegram_id: int, items: list, session: AsyncSession
     ) -> dict:

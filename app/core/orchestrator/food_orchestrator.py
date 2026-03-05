@@ -4,7 +4,10 @@ from app.core.skills.barcode import detect_barcode
 from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.ocr import analyze_food_image
 from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
+from app.core.skills.pre_parser import FastPreParser
 from app.core.skills.voice import transcribe_voice
+from app.infrastructure.cache.redis_client import FoodCache
+from app.infrastructure.database.models import Product
 from app.infrastructure.database.repositories.meal_repository import MealRepository
 
 
@@ -17,11 +20,67 @@ class FoodOrchestrator:
     async def process_text_log(
         self, text: str, user_telegram_id: int, session: AsyncSession
     ) -> dict:
+        # 1. Fast Pre-Parser (Regex) - намагаємось витягнути вагу локально
+        parsed_data = FastPreParser.parse_simple_query(text)
+
+        if parsed_data:
+            food_name = parsed_data["food_name"]
+            amount = parsed_data["amount"]
+
+            # 2. Перевіряємо Redis кеш ЛИШЕ за очищеною назвою (напр. "курка")
+            cached_items = await FoodCache.get_cached_food(food_name)
+
+            if cached_items:
+                # Використовуємо кеш + підставляємо нову вагу
+                items = cached_items
+                items[0]["amount"] = amount
+                return await MealRepository.save_parsed_items(
+                    user_telegram_id, items, session
+                )
+
+            # 3. Local DB Match - якщо в кеші немає, шукаємо в базі
+            db_product = await MealRepository.find_product_by_name(food_name, session)
+
+            if db_product:
+                # Формуємо JSON-структуру, ідентичну до тієї, що повертає LLM
+                items = [
+                    {
+                        "name": db_product.name,
+                        "brand": db_product.brand or "Local DB",
+                        "barcode": db_product.barcode or f"loc_{db_product.id}",
+                        "calories_per_100g": db_product.calories_per_100g,
+                        "protein_per_100g": db_product.protein_per_100g,
+                        "fat_per_100g": db_product.fat_per_100g,
+                        "carbs_per_100g": db_product.carbs_per_100g,
+                        "amount": amount,
+                        "unit": "г",
+                        "grams_per_unit": 1.0,
+                        "source": "local_db",
+                    }
+                ]
+
+                # Кешуємо знайдений продукт (з amount=100.0 як еталон для кешу)
+                cache_ref = dict(items[0])
+                cache_ref["amount"] = 100.0
+                await FoodCache.set_cached_food(food_name, [cache_ref])
+
+                return await MealRepository.save_parsed_items(
+                    user_telegram_id, items, session
+                )
+
+        # 4. Full LLM Fallback - Якщо Regex не впорався, або продукту немає в БД/Кеші
         items = await analyze_food_text(text)
+
         if not items:
             return {"status": "error", "message": "recognition_failed"}
 
-        # Передаємо збереження в шар даних
+        # Якщо це був простий запит, але ми пішли в LLM (бо бази були пусті),
+        # зберігаємо результат LLM у кеш за очищеною назвою для майбутніх запитів.
+        if parsed_data and len(items) == 1:
+            cache_ref = dict(items[0])
+            cache_ref["amount"] = 100.0
+            await FoodCache.set_cached_food(parsed_data["food_name"], [cache_ref])
+
         return await MealRepository.save_parsed_items(user_telegram_id, items, session)
 
     async def process_voice_log(

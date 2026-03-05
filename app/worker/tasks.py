@@ -4,6 +4,7 @@ import logging
 from aiogram import Bot
 from arq.connections import RedisSettings
 
+from app.bot.keyboards.inline import get_edit_meal_keyboard
 from app.config import settings
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.infrastructure.database.session import AsyncSessionLocal
@@ -25,14 +26,32 @@ async def process_food_text_task(
                 text, user_telegram_id, session
             )
 
-            # Тут ми пізніше додамо логіку формування красивої відповіді (виклик хелпера)
-            # Поки що просто повідомляємо про успіх
             if result.get("status") == "success":
+                # Формуємо красиву відповідь з макросами
+                response_text = "✅ <b>Записано у щоденник:</b>\n\n"
+                added_items_for_kb = []
+
+                for item in result["items"]:
+                    added_items_for_kb.append({"id": item["id"], "name": item["name"]})
+                    response_text += (
+                        f"🍽 <b>{item['name']}</b> ({item['weight']}г)\n"
+                        f"   🔥 {item['cal']} ккал | 🥩 {item['prot']}г | 🧈 {item['fat']}г | 🍞 {item['carb']}г\n"
+                    )
+
+                response_text += (
+                    f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
+                )
+
+                # Відправляємо повідомлення з клавіатурою редагування
                 await bot.send_message(
-                    chat_id, f"✅ Готово! Знайдено калорій: {result['total_calories']}"
+                    chat_id=chat_id,
+                    text=response_text,
+                    reply_markup=get_edit_meal_keyboard(added_items_for_kb),
                 )
             else:
-                await bot.send_message(chat_id, "❌ Не вдалося розпізнати їжу.")
+                await bot.send_message(
+                    chat_id, "❌ Не вдалося розпізнати їжу. Спробуй описати інакше."
+                )
 
     except Exception as e:
         logger.error(f"Помилка у фоновій задачі: {e}")

@@ -5,6 +5,8 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import Update
+from arq import create_pool
+from arq.connections import RedisSettings
 from fastapi import FastAPI, Request
 
 from app.bot.handlers.common import router as common_router
@@ -47,23 +49,33 @@ dp.include_router(food_router)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Життєвий цикл FastAPI додатку. Керує підключенням бота."""
+    """Життєвий цикл FastAPI додатку. Керує підключенням бота та чергами."""
     # STARTUP: Виконується при запуску сервера
     webhook_url = f"{settings.WEBHOOK_URL}{settings.WEBHOOK_PATH}"
     logger.info(f"Setting webhook to {webhook_url}")
 
-    # Встановлюємо вебхук у Telegram
     await bot.set_webhook(
         url=webhook_url,
         allowed_updates=dp.resolve_used_update_types(),
-        drop_pending_updates=True,  # Ігноруємо старі повідомлення, які бот пропустив, поки був вимкнений
+        drop_pending_updates=True,
     )
+
+    # ДОДАНО: Ініціалізація пулу підключень ARQ до Redis
+    # Беремо налаштування хосту (в ідеалі потім винести в settings)
+    redis_pool = await create_pool(RedisSettings(host="localhost", port=6379))
+
+    # ДОДАНО: Передаємо пул в диспетчер aiogram, щоб він був доступний у хендлерах як аргумент
+    dp["arq_pool"] = redis_pool
+
     yield
 
     # SHUTDOWN: Виконується при зупинці сервера
     logger.info("Removing webhook and closing bot session")
     await bot.delete_webhook(drop_pending_updates=True)
     await bot.session.close()
+
+    # ДОДАНО: Коректно закриваємо з'єднання з Redis
+    await redis_pool.close()
 
 
 # Ініціалізація FastAPI

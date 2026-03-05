@@ -5,6 +5,7 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message
+from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.inline import get_edit_meal_keyboard, get_weight_keyboard
@@ -69,23 +70,29 @@ async def handle_food_photo(
 
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
-async def handle_food_text(message: Message, bot: Bot, session: AsyncSession):
+async def handle_food_text(
+    message: Message,
+    bot: Bot,
+    session: AsyncSession,
+    arq_pool: ArqRedis,  # ДОДАНО: отримуємо пул черги ARQ (який ми прокинули в main.py)
+):
     if not message.text or not message.from_user:
         return
 
-    status_msg = await message.reply("🧠 <b>Аналізую твій запис...</b>")
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.process_text_log(
-        message.text, message.from_user.id, session
+    # Відправляємо швидку відповідь користувачу
+    status_msg = await message.reply(
+        "🧠 <b>Аналізую твій запис... (це може зайняти кілька секунд)</b>"
     )
 
-    if result.get("status") == "error":
-        await _handle_orchestrator_error(status_msg, result.get("message"))
-        return
-
-    await _send_success_meal_response(message, status_msg, result)
+    # ДОДАНО: Відправляємо задачу в чергу ARQ і миттєво звільняємо Event Loop бота
+    # Передаємо всі необхідні дані, щоб воркер міг сам відповісти користувачу
+    await arq_pool.enqueue_job(
+        "process_food_text_task",
+        text=message.text,
+        user_telegram_id=message.from_user.id,
+        chat_id=message.chat.id,
+        status_msg_id=status_msg.message_id,
+    )
 
 
 @router.message(F.voice, StateFilter(default_state))

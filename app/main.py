@@ -4,10 +4,12 @@ from contextlib import asynccontextmanager
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import Update
 from arq import create_pool
 from arq.connections import RedisSettings
 from fastapi import FastAPI, Request
+from redis.asyncio import Redis
 
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
@@ -39,8 +41,12 @@ bot = Bot(
     token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
-dp = Dispatcher()
+# Ініціалізуємо підключення до Redis для збереження станів (FSM)
+redis_fsm = Redis(host="localhost", port=6379, db=0)
+storage = RedisStorage(redis=redis_fsm)
 
+# Передаємо storage у Dispatcher
+dp = Dispatcher(storage=storage)
 # РЕЄСТРУЄМО MIDDLEWARE ТА ХЕНДЛЕРИ ТУТ:
 dp.update.middleware(DbSessionMiddleware())
 dp.include_router(common_router)

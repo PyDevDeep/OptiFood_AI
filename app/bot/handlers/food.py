@@ -17,56 +17,30 @@ router = Router()
 
 @router.message(F.photo, StateFilter(default_state))
 async def handle_food_photo(
-    message: Message, bot: Bot, state: FSMContext, session: AsyncSession
+    message: Message,
+    bot: Bot,
+    arq_pool: ArqRedis,  # Отримуємо пул ARQ
 ):
     if not message.photo or not message.from_user:
         return
 
-    status_msg = await message.reply("🔍 <b>Аналізую фото...</b>")
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
-
-    file_in_memory = io.BytesIO()
-    await bot.download(message.photo[-1], destination=file_in_memory)
-
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.process_image_log(
-        file_in_memory.getvalue(), message.from_user.id, session
+    status_msg = await message.reply(
+        "🔍 <b>Аналізую фото... (це може зайняти до 15 секунд)</b>"
     )
 
-    if result.get("status") == "barcode_found":
-        product_info = result["product"]
-        await state.update_data(product=product_info)
+    # Завантажуємо фото в пам'ять
+    file_in_memory = io.BytesIO()
+    await bot.download(message.photo[-1], destination=file_in_memory)
+    image_bytes = file_in_memory.getvalue()
 
-        text = (
-            f"🍏 <b>{product_info['name']}</b> ({product_info['brand']})\n\n"
-            f"📊 <b>На 100г:</b>\n"
-            f"🔥 {product_info['calories_per_100g']} ккал | 🥩 {product_info['protein_per_100g']}г\n\n"
-            f"👇 <b>Обери вагу, яку ти з'їв:</b>"
-        )
-        await state.set_state(FoodLogState.waiting_for_weight)
-        await status_msg.edit_text(
-            text,
-            reply_markup=get_weight_keyboard(product_info.get("default_weight", 100.0)),
-        )
-        return
-
-    if result.get("status") == "error":
-        msg = result.get("message")
-        if msg == "user_not_found":
-            await status_msg.edit_text(
-                "❌ Я не знайшов тебе у базі. Будь ласка, натисни /start."
-            )
-        elif msg == "barcode_not_found_in_db":
-            await status_msg.edit_text(
-                f"🔍 <b>Штрих-код:</b> <code>{result.get('barcode', '')}</code>\nНе знайдено в базі."
-            )
-        else:
-            await status_msg.edit_text(
-                "❌ На жаль, я не зміг розпізнати їжу на цьому фото."
-            )
-        return
-
-    await _send_success_meal_response(message, status_msg, result, "по фото")
+    # Відправляємо задачу в чергу ARQ
+    await arq_pool.enqueue_job(
+        "process_food_image_task",
+        image_bytes=image_bytes,
+        user_telegram_id=message.from_user.id,
+        chat_id=message.chat.id,
+        status_msg_id=status_msg.message_id,
+    )
 
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
@@ -96,29 +70,31 @@ async def handle_food_text(
 
 
 @router.message(F.voice, StateFilter(default_state))
-async def handle_food_voice(message: Message, bot: Bot, session: AsyncSession):
+async def handle_food_voice(
+    message: Message,
+    bot: Bot,
+    arq_pool: ArqRedis,  # Отримуємо пул ARQ
+):
     if not message.voice or not message.from_user:
         return
 
-    status_msg = await message.reply("🎧 <b>Слухаю твоє повідомлення...</b>")
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
+    status_msg = await message.reply(
+        "🎧 <b>Слухаю твоє повідомлення... (це може зайняти кілька секунд)</b>"
+    )
 
+    # Завантажуємо аудіо в пам'ять (це швидко, тому залишаємо в хендлері)
     file_in_memory = io.BytesIO()
     await bot.download(message.voice, destination=file_in_memory)
+    voice_bytes = file_in_memory.getvalue()
 
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.process_voice_log(
-        file_in_memory.getvalue(), message.from_user.id, session
+    # Відправляємо байти в чергу ARQ
+    await arq_pool.enqueue_job(
+        "process_food_voice_task",
+        voice_bytes=voice_bytes,
+        user_telegram_id=message.from_user.id,
+        chat_id=message.chat.id,
+        status_msg_id=status_msg.message_id,
     )
-
-    if result.get("status") == "error":
-        await _handle_orchestrator_error(status_msg, result.get("message"))
-        return
-
-    await status_msg.edit_text(
-        f"🗣 <b>Ти сказав:</b> <i>«{result.get('transcribed_text')}»</i>"
-    )
-    await _send_success_meal_response(message, None, result, "з голосу")
 
 
 @router.callback_query(F.data.startswith("weight_"))

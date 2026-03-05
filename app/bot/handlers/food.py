@@ -1,97 +1,80 @@
 import io
+from typing import Any, Dict
 
 from aiogram import Bot, F, Router
 from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message, User
 from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.bot.keyboards.inline import get_edit_meal_keyboard, get_weight_keyboard
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 
 router = Router()
 
+# ==========================================
+# ОБРОБКА ВХІДНИХ ДАНИХ (PHOTO, TEXT, VOICE)
+# ==========================================
+
 
 @router.message(F.photo, StateFilter(default_state))
-async def handle_food_photo(
-    message: Message,
-    bot: Bot,
-    arq_pool: ArqRedis,  # Отримуємо пул ARQ
-):
-    if not message.photo or not message.from_user:
+async def handle_food_photo(message: Message, bot: Bot, arq_pool: ArqRedis):
+    # Явно перевіряємо photo та from_user для Pylance
+    if not message.photo or not isinstance(message.from_user, User):
         return
 
-    status_msg = await message.reply(
-        "🔍 <b>Аналізую фото... (це може зайняти до 15 секунд)</b>"
-    )
+    user_id: int = message.from_user.id
+    status_msg = await message.reply("🔍 <b>Аналізую фото... (до 15 секунд)</b>")
 
-    # Завантажуємо фото в пам'ять
+    # Завантажуємо фото
     file_in_memory = io.BytesIO()
     await bot.download(message.photo[-1], destination=file_in_memory)
     image_bytes = file_in_memory.getvalue()
 
-    # Відправляємо задачу в чергу ARQ
     await arq_pool.enqueue_job(
         "process_food_image_task",
         image_bytes=image_bytes,
-        user_telegram_id=message.from_user.id,
+        user_telegram_id=user_id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
     )
 
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
-async def handle_food_text(
-    message: Message,
-    bot: Bot,
-    session: AsyncSession,
-    arq_pool: ArqRedis,  # ДОДАНО: отримуємо пул черги ARQ (який ми прокинули в main.py)
-):
-    if not message.text or not message.from_user:
+async def handle_food_text(message: Message, arq_pool: ArqRedis):
+    if not message.text or not isinstance(message.from_user, User):
         return
 
-    # Відправляємо швидку відповідь користувачу
-    status_msg = await message.reply(
-        "🧠 <b>Аналізую твій запис... (це може зайняти кілька секунд)</b>"
-    )
+    user_id: int = message.from_user.id
+    status_msg = await message.reply("🧠 <b>Аналізую твій запис...</b>")
 
-    # ДОДАНО: Відправляємо задачу в чергу ARQ і миттєво звільняємо Event Loop бота
-    # Передаємо всі необхідні дані, щоб воркер міг сам відповісти користувачу
     await arq_pool.enqueue_job(
         "process_food_text_task",
         text=message.text,
-        user_telegram_id=message.from_user.id,
+        user_telegram_id=user_id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
     )
 
 
 @router.message(F.voice, StateFilter(default_state))
-async def handle_food_voice(
-    message: Message,
-    bot: Bot,
-    arq_pool: ArqRedis,  # Отримуємо пул ARQ
-):
-    if not message.voice or not message.from_user:
+async def handle_food_voice(message: Message, bot: Bot, arq_pool: ArqRedis):
+    if not message.voice or not isinstance(message.from_user, User):
         return
 
-    status_msg = await message.reply(
-        "🎧 <b>Слухаю твоє повідомлення... (це може зайняти кілька секунд)</b>"
-    )
+    user_id: int = message.from_user.id
+    status_msg = await message.reply("🎧 <b>Слухаю повідомлення...</b>")
 
-    # Завантажуємо аудіо в пам'ять (це швидко, тому залишаємо в хендлері)
     file_in_memory = io.BytesIO()
     await bot.download(message.voice, destination=file_in_memory)
     voice_bytes = file_in_memory.getvalue()
 
-    # Відправляємо байти в чергу ARQ
     await arq_pool.enqueue_job(
         "process_food_voice_task",
         voice_bytes=voice_bytes,
-        user_telegram_id=message.from_user.id,
+        user_telegram_id=user_id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
     )
@@ -100,20 +83,23 @@ async def handle_food_voice(
 # ==========================================
 # ОБРОБКА КНОПОК ТА СТАНІВ (FSM)
 # ==========================================
+
+
 @router.callback_query(
     F.data.startswith("weight_"), StateFilter(FoodLogState.waiting_for_weight)
 )
 async def process_barcode_weight_selection(
     callback: CallbackQuery, state: FSMContext, session: AsyncSession
 ):
-    """Обробляє натискання на кнопку вибору ваги для знайденого штрих-коду."""
-    # Guard clauses для статичної типізації та безпеки
-    if not callback.data or not isinstance(callback.message, Message):
+    if (
+        not callback.data
+        or not isinstance(callback.message, Message)
+        or not callback.from_user
+    ):
         return
 
     parts = callback.data.split("_")
     action = parts[1] if len(parts) > 1 else None
-
     if not action:
         return
 
@@ -121,7 +107,6 @@ async def process_barcode_weight_selection(
         await callback.message.edit_text(
             "✍️ <b>Введи вагу в грамах (наприклад, 150):</b>"
         )
-        # Залишаємось у стані, чекаємо текстового вводу
         return
 
     try:
@@ -129,56 +114,122 @@ async def process_barcode_weight_selection(
     except ValueError:
         return
 
-    # Дістаємо дані продукту, які воркер дбайливо поклав у Redis
     data = await state.get_data()
     product_info = data.get("product")
 
     if not product_info:
-        await callback.answer("❌ Помилка: дані продукту втрачено.", show_alert=True)
+        await callback.answer("❌ Дані продукту втрачено.", show_alert=True)
         await state.clear()
         return
 
     await callback.message.edit_text("⏳ Зберігаю...")
 
     orchestrator = FoodOrchestrator()
+    # Використовуємо callback.from_user.id, який ми перевірили вище
     result = await orchestrator.save_custom_weight_meal(
         callback.from_user.id, product_info, weight, session
     )
 
     if result.get("status") == "success":
         text = (
-            f"✅ <b>Записано у щоденник!</b>\n\n"
+            f"✅ <b>Записано!</b>\n\n"
             f"🍏 <b>{result['product_name']}</b> ({weight}г)\n"
-            f"   🔥 {result['cal']} ккал | 🥩 {result['prot']}г | 🧈 {result['fat']}г | 🍞 {result['carb']}г"
+            f"🔥 {result['cal']} ккал | 🥩 {result['prot']}г | 🧈 {result['fat']}г | 🍞 {result['carb']}г"
         )
         await callback.message.edit_text(text)
     else:
-        await callback.message.edit_text("❌ Виникла помилка при збереженні.")
+        await callback.message.edit_text("❌ Помилка при збереженні.")
 
     await state.clear()
 
 
-@router.callback_query(F.data.startswith("edit_meal_"))
+@router.message(StateFilter(FoodLogState.waiting_for_weight), F.text)
+async def process_custom_barcode_weight_text(
+    message: Message, state: FSMContext, session: AsyncSession
+):
+    if not message.text or not isinstance(message.from_user, User):
+        return
+
+    try:
+        weight = float(message.text.replace(",", ".").strip())
+    except ValueError:
+        await message.reply("❌ Введи коректне число (наприклад, 150).")
+        return
+
+    data = await state.get_data()
+    product_info = data.get("product")
+
+    if not product_info:
+        await message.reply("❌ Помилка: дані продукту втрачено.")
+        await state.clear()
+        return
+
+    orchestrator = FoodOrchestrator()
+    result = await orchestrator.save_custom_weight_meal(
+        message.from_user.id, product_info, weight, session
+    )
+
+    if result.get("status") == "success":
+        msg_text = (
+            f"✅ <b>Записано!</b>\n\n"
+            f"🍏 <b>{result.get('product_name')}</b> ({weight}г)\n"
+            f"🔥 {result.get('cal')} ккал | 🥩 {result.get('prot')}г"
+        )
+        await message.reply(msg_text)
+    else:
+        await message.reply("❌ Помилка при збереженні.")
+
+    await state.clear()
+
+
+@router.callback_query(F.data.startswith("edit_"))
 async def process_edit_meal_button(callback: CallbackQuery, state: FSMContext):
-    """Обробляє натискання на кнопку 'Змінити вагу' біля розпізнаного продукту."""
-    # Guard clauses
     if not callback.data or not isinstance(callback.message, Message):
         return
 
     parts = callback.data.split("_")
-    if len(parts) < 3:
-        return
-
     try:
-        item_id = int(parts[2])
-    except ValueError:
+        item_id = int(parts[-1])
+    except (ValueError, IndexError):
         return
 
-    # Зберігаємо ID запису в FSM і переводимо користувача у стан очікування нової ваги
     await state.update_data(edit_item_id=item_id)
     await state.set_state(EditWeightState.waiting_for_new_weight)
 
-    await callback.message.reply(
-        "✍️ <b>Введи нову вагу в грамах (тільки цифри, наприклад: 250):</b>"
-    )
+    await callback.message.reply("✍️ <b>Введи нову вагу (грами):</b>")
     await callback.answer()
+
+
+@router.message(StateFilter(EditWeightState.waiting_for_new_weight), F.text)
+async def process_edit_meal_weight_text(
+    message: Message, state: FSMContext, session: AsyncSession
+):
+    if not message.text:
+        return
+
+    try:
+        new_weight = float(message.text.replace(",", ".").strip())
+    except ValueError:
+        await message.reply("❌ Введи число (наприклад, 250).")
+        return
+
+    data = await state.get_data()
+    item_id = data.get("edit_item_id")
+
+    if not item_id:
+        await message.reply("❌ Помилка: не знайдено продукт.")
+        await state.clear()
+        return
+
+    orchestrator = FoodOrchestrator()
+    result = await orchestrator.update_meal_item_weight(item_id, new_weight, session)
+
+    if result.get("status") == "success":
+        await message.reply(
+            f"✅ Вагу <b>{result['food_name']}</b> змінено на {new_weight}г!\n"
+            f"Тепер це 🔥 {result['new_cal']} ккал."
+        )
+    else:
+        await message.reply("❌ Не вдалося оновити вагу.")
+
+    await state.clear()

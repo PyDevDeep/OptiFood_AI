@@ -31,11 +31,13 @@ services:
     restart: always
     env_file: .env
     environment:
-      # Вказуємо імена контейнерів замість localhost
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
     ports:
       - "8000:8000"
+    # ДОДАЙ ЦІ РЯДКИ:
+    volumes:
+      - .:/app
     depends_on:
       - db
       - redis

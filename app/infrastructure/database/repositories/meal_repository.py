@@ -25,7 +25,7 @@ class MealRepository:
         """
         # Поріг схожості (0.3 = 30% збігу триграм).
         # Якщо поставити занадто низько, почне видавати випадкові продукти.
-        similarity_threshold = 0.3
+        similarity_threshold = 0.2
 
         stmt = (
             select(Product)

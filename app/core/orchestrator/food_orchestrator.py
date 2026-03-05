@@ -51,28 +51,38 @@ class FoodOrchestrator:
                     item["unit"] = "г"
                     item["grams_per_unit"] = 1.0
 
-        # 2. Якщо в кеші порожньо - йдемо в локальну БД
-        if not items and parsed_data:
+        # 2. Якщо в кеші порожньо, шукаємо в локальній БД (Level 2 AI Pipeline)
+        if not items:
             db_product = await MealRepository.find_product_by_name(
-                parsed_data["food_name"], session
+                search_query, session
             )
+
             if db_product:
-                grams_per_unit = (
-                    1.0
-                    if parsed_data["unit"] == "г"
-                    else getattr(db_product, "default_weight", 100.0)
-                )
+                # Якщо користувач вказав вагу (parsed_data є) - беремо її, інакше ставимо 100г
+                if parsed_data:
+                    amount = parsed_data["amount"]
+                    unit = parsed_data["unit"]
+                    grams_per_unit = (
+                        1.0
+                        if unit == "г"
+                        else getattr(db_product, "default_weight", 100.0)
+                    )
+                else:
+                    amount = 100.0
+                    unit = "г"
+                    grams_per_unit = 1.0
+
                 items = [
                     {
                         "name": db_product.name,
+                        "brand": db_product.brand,
                         "calories_per_100g": db_product.calories_per_100g,
                         "protein_per_100g": db_product.protein_per_100g,
                         "fat_per_100g": db_product.fat_per_100g,
                         "carbs_per_100g": db_product.carbs_per_100g,
-                        "amount": parsed_data["amount"],
-                        "unit": parsed_data["unit"],
+                        "amount": amount,
+                        "unit": unit,
                         "grams_per_unit": grams_per_unit,
-                        "brand": db_product.brand or "Local DB",
                         "source": "local_db",
                     }
                 ]

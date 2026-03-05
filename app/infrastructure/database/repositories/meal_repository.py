@@ -51,8 +51,16 @@ class MealRepository:
                 continue
 
             amount = float(item.get("amount", 1.0))
-            grams_per_unit = float(item.get("grams_per_unit", 100.0))
-            weight = round(amount * grams_per_unit, 1)
+            unit = item.get("unit", "г").lower()
+
+            if unit in ["г", "гр", "грам", "мл", "ml", "g"]:
+                # Якщо одиниця виміру - грами/мл, то amount - це і є фінальна вага
+                weight = round(amount, 1)
+            else:
+                # Якщо штуки/порції, множимо кількість на вагу однієї штуки (за замовчуванням 100г)
+                grams_per_unit = float(item.get("grams_per_unit", 100.0))
+                weight = round(amount * grams_per_unit, 1)
+
             multiplier = weight / 100.0
 
             cal = round(item.get("calories_per_100g", 0) * multiplier, 1)
@@ -65,10 +73,19 @@ class MealRepository:
             new_meal.total_fat += fat
             new_meal.total_carbs += carb
 
-            prod_stmt = select(Product).where(
-                Product.barcode == item.get("barcode", "")
-            )
-            db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
+            barcode = item.get("barcode", "").strip()
+            db_product = None
+
+            # 1. Шукаємо за штрих-кодом (тільки якщо він реально є)
+            if barcode:
+                prod_stmt = select(Product).where(Product.barcode == barcode).limit(1)
+                db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
+
+            # 2. Якщо штрих-коду немає (це текст/голос), шукаємо існуючий еталон за ім'ям, щоб не плодити дублікати
+            if not db_product:
+                food_name = item.get("name", "Невідомо")
+                name_stmt = select(Product).where(Product.name == food_name).limit(1)
+                db_product = (await session.execute(name_stmt)).scalar_one_or_none()
 
             if not db_product:
                 db_product = Product(
@@ -131,11 +148,16 @@ class MealRepository:
         fat_portion = round(product["fat_per_100g"] * multiplier, 1)
         carb_portion = round(product["carbs_per_100g"] * multiplier, 1)
 
-        barcode = product.get("barcode", "")
+        barcode = product.get("barcode", "").strip()
         db_product = None
+
         if barcode:
-            prod_stmt = select(Product).where(Product.barcode == barcode)
+            prod_stmt = select(Product).where(Product.barcode == barcode).limit(1)
             db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
+
+        if not db_product:
+            name_stmt = select(Product).where(Product.name == product["name"]).limit(1)
+            db_product = (await session.execute(name_stmt)).scalar_one_or_none()
 
         if not db_product:
             db_product = Product(

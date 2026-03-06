@@ -80,7 +80,7 @@ async def analyze_food_image(
 
     try:
         response = await client.chat.completions.create(
-            model="gpt-4o-mini",  # Найбільш вигідна за ціною Vision модель
+            model=settings.LLM_VISION_MODEL,
             messages=[
                 {
                     "role": "user",

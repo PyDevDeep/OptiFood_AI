@@ -1,6 +1,7 @@
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.infrastructure.database.models import Meal, MealItem, Product, User
 
 
@@ -20,7 +21,7 @@ class MealRepository:
         food_name: str, session: AsyncSession
     ) -> Product | None:
         """Level 2 AI Pipeline: Локальний пошук у БД через Fuzzy Search (pg_trgm)."""
-        similarity_threshold = 0.2
+        similarity_threshold = settings.FUZZY_SEARCH_THRESHOLD
 
         stmt = (
             select(Product)

@@ -21,6 +21,12 @@ class Settings(BaseSettings):
 
     # AI & External APIs
     OPENAI_API_KEY: SecretStr | None = None
+    LLM_TEXT_MODEL: str = "gpt-4o-mini"
+    LLM_VISION_MODEL: str = "gpt-4o-mini"
+    LLM_VOICE_MODEL: str = "whisper-1"
+
+    # Database Search settings
+    FUZZY_SEARCH_THRESHOLD: float = 0.2
 
     # App Settings
     ENVIRONMENT: str = "development"

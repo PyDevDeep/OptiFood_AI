@@ -73,7 +73,12 @@ async def process_food_text_task(
 
 
 async def process_food_voice_task(
-    ctx, voice_bytes: bytes, user_telegram_id: int, chat_id: int, status_msg_id: int
+    ctx,
+    voice_bytes: bytes,
+    user_telegram_id: int,
+    chat_id: int,
+    status_msg_id: int,
+    user_language: str,
 ):
     bot = Bot(
         token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
@@ -82,8 +87,9 @@ async def process_food_voice_task(
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
+            # Передаємо мову сюди
             result = await orchestrator.process_voice_log(
-                voice_bytes, user_telegram_id, session
+                voice_bytes, user_telegram_id, session, user_language
             )
 
             if result.get("status") == "error":

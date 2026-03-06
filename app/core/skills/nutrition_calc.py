@@ -53,7 +53,7 @@ async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
 
     try:
         response = await client.chat.completions.create(
-            model="gpt-4o-mini",  # Дешевша модель для структурованого парсингу [cite: 11]
+            model=settings.LLM_TEXT_MODEL,
             messages=[{"role": "system", "content": prompt}],
             temperature=0.1,
             response_format={"type": "json_object"},  # Гарантує валідний JSON

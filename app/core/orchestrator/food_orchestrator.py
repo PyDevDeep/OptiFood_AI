@@ -60,9 +60,9 @@ class FoodOrchestrator:
         return await MealRepository.save_parsed_items(user_telegram_id, items, session)
 
     async def process_voice_log(
-        self, voice_bytes: bytes, user_telegram_id: int, session: AsyncSession
+        self, voice_bytes: bytes, user_telegram_id: int, session: AsyncSession, user_language: str
     ) -> dict:
-        transcribed_text = await transcribe_voice(voice_bytes)
+        transcribed_text = await transcribe_voice(voice_bytes, user_language)
         if not transcribed_text:
             return {"status": "error", "message": "voice_recognition_failed"}
 

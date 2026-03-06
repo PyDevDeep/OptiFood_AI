@@ -107,6 +107,8 @@ async def handle_food_voice(
 
     # Автоматично скидаємо будь-який завислий стан
     await state.clear()
+    # 🎯 Отримуємо мову користувача
+    user_language = message.from_user.language_code or "uk"
 
     status_msg = await message.reply("🎧 <b>Слухаю повідомлення...</b>")
 
@@ -120,6 +122,7 @@ async def handle_food_voice(
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
+        user_language=user_language,
     )
     if job:
         asyncio.create_task(

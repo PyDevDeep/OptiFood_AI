@@ -19,13 +19,18 @@ router = Router()
 # ==========================================
 
 
-@router.message(F.photo, StateFilter(default_state))
-async def handle_food_photo(message: Message, bot: Bot, arq_pool: ArqRedis):
+@router.message(F.photo)  # Прибрали StateFilter(default_state)
+async def handle_food_photo(
+    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext
+):
     """Приймає фото, завантажує його в пам'ять і передає воркеру."""
     if not message.photo or not isinstance(message.from_user, User):
         return
 
-    # 🎯 Беремо мову клієнта (за замовчуванням "uk", якщо користувач приховав її в налаштуваннях конфіденційності)
+    # Автоматично скидаємо будь-який завислий стан
+    await state.clear()
+
+    # 🎯 Беремо мову клієнта (за замовчуванням "uk")
     user_language = message.from_user.language_code or "uk"
 
     status_msg = await message.reply("🔍 <b>Аналізую фото... (до 15 секунд)</b>")
@@ -61,11 +66,16 @@ async def handle_food_text(message: Message, arq_pool: ArqRedis):
     )
 
 
-@router.message(F.voice, StateFilter(default_state))
-async def handle_food_voice(message: Message, bot: Bot, arq_pool: ArqRedis):
+@router.message(F.voice)  # Прибрали StateFilter(default_state)
+async def handle_food_voice(
+    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext
+):
     """Приймає голос, завантажує і передає на транскрибацію воркеру."""
     if not message.voice or not isinstance(message.from_user, User):
         return
+
+    # Автоматично скидаємо будь-який завислий стан
+    await state.clear()
 
     status_msg = await message.reply("🎧 <b>Слухаю повідомлення...</b>")
 

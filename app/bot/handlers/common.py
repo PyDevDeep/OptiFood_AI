@@ -29,6 +29,21 @@ async def cmd_start(message: Message, session: AsyncSession):
     await message.answer(text)
 
 
+@router.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext):
+    """Глобальне скасування будь-якого активного стану FSM."""
+    current_state = await state.get_state()
+    if current_state is None:
+        await message.answer("🤷‍♂️ Немає активних процесів для скасування.")
+        return
+
+    await state.clear()
+    await message.answer(
+        "🚫 <b>Дію скасовано.</b>\nМожеш відправити нове фото або текст.",
+        reply_markup=None,  # Очищаємо клавіатури, якщо вони були
+    )
+
+
 @router.message(Command("settings"))
 async def cmd_settings(message: Message, state: FSMContext):
     """Запускає процес налаштування цілей користувача."""

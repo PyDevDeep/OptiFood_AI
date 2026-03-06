@@ -53,7 +53,7 @@ def upgrade() -> None:
     op.create_table('meals',
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
-    sa.Column('date', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('date', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('total_calories', sa.Float(), nullable=False),
     sa.Column('total_protein', sa.Float(), nullable=False),
     sa.Column('total_fat', sa.Float(), nullable=False),

@@ -24,11 +24,14 @@ async def analyze_food_image(image_bytes: bytes) -> Optional[List[Dict[str, Any]
     prompt = inspect.cleandoc("""
         Analyze the image and return ONLY a JSON object with "items".
         
-        Rules:
-        1. Identification: Group mixed dishes (salads, soups) as one item. Separate distinct side dishes (steak and fries -> 2 items). [cite: 152, 153]
-        2. Estimation: Use surrounding objects for scale. If unit is "г" or "мл", grams_per_unit MUST be 1.0. [cite: 154, 155]
-        3. Macros: Provide calories, protein, fat, carbs strictly PER 100g of the dish. No math. [cite: 158, 159]
-        4. No food: If no food is present, return {"items": []}. [cite: 159]
+        CRITICAL RULES:
+        1. Identification & Exclusions: Group mixed dishes (salads, stews, soups) as ONE item. Separate distinct items (e.g., burger and fries = 2 items). STRICTLY IGNORE non-food items (bones, empty wrappers, utensils, napkins).
+        2. State & Portions: Estimate the ACTUAL visible amount of food. If a dish is half-eaten, estimate the weight of ONLY the remaining portion shown. Use surrounding objects (forks, plates, hands) for scale.
+        3. Weight & Units (IRONCLAD RULE): 
+           - If estimating the total weight in grams, set `unit` to "г", put the TOTAL visually estimated weight in `amount`, and `grams_per_unit` MUST be exactly 1.0.
+           - If counting discrete items (e.g., 3 eggs, 2 slices of pizza), set `unit` to "шт", `amount` to the count (e.g., 3.0), and `grams_per_unit` to the estimated weight of ONE single piece.
+        4. Macros: Provide calories, protein, fat, carbs strictly PER 100g of the food in its current cooked state. DO NOT multiply macros by the portion size.
+        5. No food: If no edible food is present, return {"items": []}.
 
         JSON Structure:
         {

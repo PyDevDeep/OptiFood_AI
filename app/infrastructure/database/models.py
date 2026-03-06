@@ -28,14 +28,14 @@ class User(Base):
 
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)
-    goal_type: Mapped[Optional[str]] = mapped_column(String(50))  # cut/bulk/maintain
+    goal_type: Mapped[Optional[str]] = mapped_column(String(50))
 
-    # Поля для розширених цілей (БЖВ)
     daily_calorie_target: Mapped[Optional[int]]
     protein_target: Mapped[Optional[int]]
     fat_target: Mapped[Optional[int]]
     carb_target: Mapped[Optional[int]]
 
+    # ВИПРАВЛЕНО: server_default замість клієнтського дефолту
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -57,19 +57,16 @@ class Product(Base):
     protein_per_100g: Mapped[float]
     fat_per_100g: Mapped[float]
     carbs_per_100g: Mapped[float]
-
-    # Дефолтна вага одиниці/порції для швидкого логування [cite: 41]
     default_weight: Mapped[float] = mapped_column(Float, server_default="100.0")
 
-    source: Mapped[str] = mapped_column(String(50))  # 'openfoodfacts', 'ai', 'manual'
-    confidence_score: Mapped[float] = mapped_column(Float, default=1.0)
+    source: Mapped[str] = mapped_column(String(50))
+    confidence_score: Mapped[float] = mapped_column(Float, server_default="1.0")
 
+    # ВИПРАВЛЕНО: server_default
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
-    # ІНДЕКСИ ДЛЯ ПОШУКУ
-    # Створюємо GIST індекс для триграмного пошуку (вимагає pg_trgm)
     __table_args__ = (
         Index(
             "ix_products_name_trgm",
@@ -87,14 +84,16 @@ class Meal(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
+
+    # ВИПРАВЛЕНО: Ключова помилка NotNullViolationError була тут
     date: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
 
-    total_calories: Mapped[float] = mapped_column(Float, default=0.0)
-    total_protein: Mapped[float] = mapped_column(Float, default=0.0)
-    total_fat: Mapped[float] = mapped_column(Float, default=0.0)
-    total_carbs: Mapped[float] = mapped_column(Float, default=0.0)
+    total_calories: Mapped[float] = mapped_column(Float, server_default="0.0")
+    total_protein: Mapped[float] = mapped_column(Float, server_default="0.0")
+    total_fat: Mapped[float] = mapped_column(Float, server_default="0.0")
+    total_carbs: Mapped[float] = mapped_column(Float, server_default="0.0")
 
     user: Mapped["User"] = relationship(back_populates="meals")
     items: Mapped[List["MealItem"]] = relationship(

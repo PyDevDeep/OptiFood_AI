@@ -22,11 +22,13 @@ async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
     prompt = inspect.cleandoc(f"""
         Analyze food text and return ONLY a JSON object with "items".
         
-        Logic:
-        1. Decompose complex recipes (e.g., "eggs with butter" -> 2 items)[cite: 122].
-        2. Map metrics: if unit is "г" or "мл", grams_per_unit MUST be 1.0[cite: 128].
-        3. Macros: Provide per 100g. DO NOT multiply by portion weight[cite: 132, 133].
-        4. If no food found, return {{"items": []}}[cite: 135].
+        CRITICAL RULES:
+        1. Context & Exclusions: If the user says they DID NOT eat something (e.g., "gave it away", "dropped it"), DO NOT include it.
+        2. Fractions & Math: If the user ate a fraction of a dish/recipe (e.g., "ate 1/3 of 200g", "1/8 of a pie"), you MUST calculate the actual eaten weight and put it in `amount`. Do not list the whole recipe.
+        3. Estimations: If weight is missing (e.g., "large plate", "three bites"), realistically estimate the weight in grams for the `amount` field.
+        4. Metrics: If unit is "г" or "мл", grams_per_unit MUST be 1.0.
+        5. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion weight.
+        6. Non-food: Ignore non-caloric items (like Ibuprofen, water). Include caloric supplements (Omega-3, Protein).
 
         Structure:
         {{

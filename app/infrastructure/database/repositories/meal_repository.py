@@ -144,6 +144,7 @@ class MealRepository:
                 calculated_carbs=carb,
             )
             session.add(meal_item)
+            await session.flush()
 
             added_items.append(
                 {

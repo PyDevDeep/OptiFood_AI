@@ -2,6 +2,8 @@ import io
 import logging
 
 from aiogram import Bot
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.redis import RedisStorage
@@ -34,7 +36,10 @@ async def _format_meal_response(result: dict, title_prefix: str = "") -> str:
 async def process_food_text_task(
     ctx, text: str, user_telegram_id: int, chat_id: int, status_msg_id: int
 ):
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
@@ -70,7 +75,10 @@ async def process_food_text_task(
 async def process_food_voice_task(
     ctx, voice_bytes: bytes, user_telegram_id: int, chat_id: int, status_msg_id: int
 ):
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
@@ -118,7 +126,10 @@ async def process_food_image_task(
     status_msg_id: int,
     user_language: str,
 ):
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
     storage = RedisStorage(redis=redis_fsm)
 

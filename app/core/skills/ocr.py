@@ -23,34 +23,59 @@ async def analyze_food_image(
     base64_image = base64.b64encode(image_bytes).decode("utf-8")
 
     prompt = inspect.cleandoc(f"""
-        Analyze the image and return ONLY a JSON object with "items".
+        You are an expert nutritionist and computer vision specialist. Analyze the image, identify ALL food items, and provide their nutritional value.
         
         CRITICAL RULES:
-        1. Identification & Exclusions: Group mixed dishes as ONE item. Separate distinct items. STRICTLY IGNORE non-food items (bones, wrappers).
-        2. State & Portions: Estimate the ACTUAL visible amount. If half-eaten, estimate ONLY the remaining portion.
-        3. Weight & Units: 
-           - Total weight: `unit`="г", `amount`=total weight, `grams_per_unit`=1.0.
-           - Discrete items: `unit`="шт", `amount`=count, `grams_per_unit`=weight of ONE piece.
+        1. Aggregation vs. Decomposition: 
+           - AGGREGATE: Group mixed dishes (salads, soups, stews) into ONE item with a HIGHLY DESCRIPTIVE name.
+           - DECOMPOSE: Strictly separate main dishes, side dishes, sauces, and drinks on the same plate (e.g., Meat, Fries, and Sauce are THREE items).
+           - Ignore non-food items (bones, wrappers).
+        2. Portions: Estimate the ACTUAL visible amount. If half-eaten, estimate ONLY the remaining portion.
+        3. Weight & Units: `unit`="г" or "мл" -> `amount` is total weight, `grams_per_unit`=1.0. If `unit`="шт" -> `amount` is count, `grams_per_unit` is weight of 1 piece.
         4. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion size.
-        5. No food: If no edible food is present, return {{"items": []}}.
-        6. Language (CRITICAL): Translate the `name` field into the language represented by this locale code: '{user_language}'.
+        5. Output Language (CRITICAL): ALL values in the `name` field MUST be translated into the language for locale '{user_language}'.
 
-        JSON Structure:
+        EXAMPLE INPUT: A plate with a 150g steak, 200g of Greek salad, and a small bowl of BBQ sauce.
+        EXAMPLE OUTPUT (Note: The names below are in English for structural reference, but YOUR names MUST be in '{user_language}'):
         {{
-          "items": [
-            {{
-              "name": "string (translated to '{user_language}')",
-              "brand": "AI Vision Estimate",
-              "calories_per_100g": float,
-              "protein_per_100g": float,
-              "fat_per_100g": float,
-              "carbs_per_100g": float,
-              "amount": float,
-              "unit": "г" | "шт" | "мл",
-              "grams_per_unit": float
-            }}
-          ]
+            "items": [
+                {{
+                    "name": "Beef Steak", 
+                    "brand": "AI Vision Estimate",
+                    "calories_per_100g": 250.0,
+                    "protein_per_100g": 26.0,
+                    "fat_per_100g": 15.0,
+                    "carbs_per_100g": 0.0,
+                    "amount": 150.0,
+                    "unit": "г",
+                    "grams_per_unit": 1.0
+                }},
+                {{
+                    "name": "Greek Salad with Feta",
+                    "brand": "AI Vision Estimate",
+                    "calories_per_100g": 102.0,
+                    "protein_per_100g": 3.5,
+                    "fat_per_100g": 7.5,
+                    "carbs_per_100g": 5.0,
+                    "amount": 200.0,
+                    "unit": "г",
+                    "grams_per_unit": 1.0
+                }},
+                {{
+                    "name": "BBQ Sauce",
+                    "brand": "AI Vision Estimate",
+                    "calories_per_100g": 150.0,
+                    "protein_per_100g": 1.0,
+                    "fat_per_100g": 0.5,
+                    "carbs_per_100g": 35.0,
+                    "amount": 30.0,
+                    "unit": "г",
+                    "grams_per_unit": 1.0
+                }}
+            ]
         }}
+        
+        FINAL REMINDER: You MUST translate all "name" fields into '{user_language}'! Return ONLY valid JSON.
         """)
 
     try:

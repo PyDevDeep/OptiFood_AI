@@ -1,3 +1,4 @@
+import io
 import logging
 
 from aiogram import Bot
@@ -16,11 +17,24 @@ from app.infrastructure.database.session import AsyncSessionLocal
 logger = logging.getLogger(__name__)
 
 
+async def _format_meal_response(result: dict, title_prefix: str = "") -> str:
+    """Уніфікована функція для створення тексту відповіді про прийом їжі."""
+    response_text = f"✅ <b>{title_prefix} записано у щоденник:</b>\n\n"
+
+    for item in result["items"]:
+        response_text += (
+            f"🍽 <b>{item['name']}</b> ({item['weight']}г)\n"
+            f"   🔥 {item['cal']} ккал | 🥩 {item['prot']}г | 🧈 {item['fat']}г | 🍞 {item['carb']}г\n"
+        )
+
+    response_text += f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
+    return response_text
+
+
 async def process_food_text_task(
     ctx, text: str, user_telegram_id: int, chat_id: int, status_msg_id: int
 ):
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
-
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
@@ -29,19 +43,10 @@ async def process_food_text_task(
             )
 
             if result.get("status") == "success":
-                response_text = "✅ <b>Записано у щоденник:</b>\n\n"
-                added_items_for_kb = []
-
-                for item in result["items"]:
-                    added_items_for_kb.append({"id": item["id"], "name": item["name"]})
-                    response_text += (
-                        f"🍽 <b>{item['name']}</b> ({item['weight']}г)\n"
-                        f"   🔥 {item['cal']} ккал | 🥩 {item['prot']}г | 🧈 {item['fat']}г | 🍞 {item['carb']}г\n"
-                    )
-
-                response_text += (
-                    f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
-                )
+                added_items_for_kb = [
+                    {"id": item["id"], "name": item["name"]} for item in result["items"]
+                ]
+                response_text = await _format_meal_response(result)
 
                 await bot.send_message(
                     chat_id=chat_id,
@@ -52,7 +57,6 @@ async def process_food_text_task(
                 await bot.send_message(
                     chat_id, "❌ Не вдалося розпізнати їжу. Спробуй описати інакше."
                 )
-
     except Exception as e:
         logger.error(f"Помилка у фоновій задачі (текст): {e}")
         await bot.send_message(
@@ -67,7 +71,6 @@ async def process_food_voice_task(
     ctx, voice_bytes: bytes, user_telegram_id: int, chat_id: int, status_msg_id: int
 ):
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
-
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
@@ -77,7 +80,7 @@ async def process_food_voice_task(
 
             if result.get("status") == "error":
                 await bot.send_message(
-                    chat_id, "❌ Не вдалося розпізнати голос або їжу. Спробуй ще раз."
+                    chat_id, "❌ Не вдалося розпізнати голос або їжу."
                 )
                 return
 
@@ -87,30 +90,16 @@ async def process_food_voice_task(
             )
 
             if result.get("status") == "success":
-                response_text = "✅ <b>Записано у щоденник (з голосу):</b>\n\n"
-                added_items_for_kb = []
-
-                for item in result["items"]:
-                    added_items_for_kb.append({"id": item["id"], "name": item["name"]})
-                    response_text += (
-                        f"🍽 <b>{item['name']}</b> ({item['weight']}г)\n"
-                        f"   🔥 {item['cal']} ккал | 🥩 {item['prot']}г | 🧈 {item['fat']}г | 🍞 {item['carb']}г\n"
-                    )
-
-                response_text += (
-                    f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
-                )
+                added_items_for_kb = [
+                    {"id": item["id"], "name": item["name"]} for item in result["items"]
+                ]
+                response_text = await _format_meal_response(result, "з голосу")
 
                 await bot.send_message(
                     chat_id=chat_id,
                     text=response_text,
                     reply_markup=get_edit_meal_keyboard(added_items_for_kb),
                 )
-            else:
-                await bot.send_message(
-                    chat_id, "❌ Не вдалося знайти їжу у твоєму повідомленні."
-                )
-
     except Exception as e:
         logger.error(f"Помилка у фоновій задачі (голос): {e}")
         await bot.send_message(
@@ -127,7 +116,6 @@ async def process_food_image_task(
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
     redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
     storage = RedisStorage(redis=redis_fsm)
-
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
@@ -161,43 +149,26 @@ async def process_food_image_task(
                 )
                 return
 
-            if result.get("status") == "error":
-                msg = result.get("message")
-                if msg == "user_not_found":
-                    await bot.send_message(
-                        chat_id,
-                        "❌ Я не знайшов тебе у базі. Будь ласка, натисни /start.",
-                    )
-                elif msg == "barcode_not_found_in_db":
-                    await bot.send_message(
-                        chat_id,
-                        f"🔍 <b>Штрих-код:</b> <code>{result.get('barcode', '')}</code>\nНе знайдено в базі.",
-                    )
-                else:
-                    await bot.send_message(
-                        chat_id, "❌ На жаль, я не зміг розпізнати їжу на цьому фото."
-                    )
-                return
+            if result.get("status") == "success":
+                added_items_for_kb = [
+                    {"id": item["id"], "name": item["name"]} for item in result["items"]
+                ]
+                response_text = await _format_meal_response(result, "по фото")
 
-            response_text = "✅ <b>Записано у щоденник (по фото):</b>\n\n"
-            added_items_for_kb = []
-
-            for item in result["items"]:
-                added_items_for_kb.append({"id": item["id"], "name": item["name"]})
-                response_text += (
-                    f"🍽 <b>{item['name']}</b> ({item['weight']}г)\n"
-                    f"   🔥 {item['cal']} ккал | 🥩 {item['prot']}г | 🧈 {item['fat']}г | 🍞 {item['carb']}г\n"
+                await bot.send_message(
+                    chat_id=chat_id,
+                    text=response_text,
+                    reply_markup=get_edit_meal_keyboard(added_items_for_kb),
                 )
+            else:
+                msg = result.get("message")
+                err_text = "❌ Не вдалося розпізнати їжу на фото."
+                if msg == "user_not_found":
+                    err_text = "❌ Я не знайшов тебе у базі. Натисни /start."
+                elif msg == "barcode_not_found_in_db":
+                    err_text = f"🔍 Штрих-код <code>{result.get('barcode', '')}</code> не знайдено."
 
-            response_text += (
-                f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
-            )
-
-            await bot.send_message(
-                chat_id=chat_id,
-                text=response_text,
-                reply_markup=get_edit_meal_keyboard(added_items_for_kb),
-            )
+                await bot.send_message(chat_id, err_text)
 
     except Exception as e:
         logger.error(f"Помилка у фоновій задачі (фото): {e}")
@@ -211,9 +182,6 @@ async def process_food_image_task(
 
 
 class WorkerSettings:
-    """Налаштування для ARQ воркера."""
-
-    # Ось цей рядок обов'язковий, саме через його відсутність падала помилка
     functions = [
         process_food_text_task,
         process_food_voice_task,

@@ -6,12 +6,13 @@ from app.infrastructure.database.models import Meal, MealItem, Product, User
 
 class MealRepository:
     """
-    Ізольований шар доступу до даних (Data Access Layer) для роботи зі щоденником харчування.
-    Тут виконуються всі прямі SQL-запити та математичні операції з макросами.
+    Ізольований шар доступу до даних (Data Access Layer).
+    Відповідає за SQL-запити та фізичне збереження даних у PostgreSQL.
     """
 
     @staticmethod
     async def get_user_by_tg_id(telegram_id: int, session: AsyncSession) -> User | None:
+        """Пошук користувача за його Telegram ID[cite: 214]."""
         user_stmt = select(User).where(User.telegram_id == telegram_id)
         return (await session.execute(user_stmt)).scalar_one_or_none()
 
@@ -20,11 +21,9 @@ class MealRepository:
         food_name: str, session: AsyncSession
     ) -> Product | None:
         """
-        Level 2 AI Pipeline: Локальний пошук у БД через Fuzzy Search (pg_trgm).
-        Шукає продукти з відсотком збігу понад 30% і сортує від найбільш релевантного.
+        Level 2 AI Pipeline: Локальний пошук у БД через Fuzzy Search (pg_trgm)[cite: 214, 215].
+        Шукає продукти з відсотком збігу понад 20%[cite: 216, 217].
         """
-        # Поріг схожості (0.3 = 30% збігу триграм).
-        # Якщо поставити занадто низько, почне видавати випадкові продукти.
         similarity_threshold = 0.2
 
         stmt = (
@@ -39,6 +38,10 @@ class MealRepository:
     async def save_parsed_items(
         telegram_id: int, items: list, session: AsyncSession
     ) -> dict:
+        """
+        Зберігає список розпізнаних продуктів у новий прийом їжі[cite: 217, 218].
+        Розрахунок макросів базується на даних, переданих з Orchestrator.
+        """
         db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
         if not db_user:
             return {"status": "error", "message": "user_not_found"}
@@ -58,40 +61,26 @@ class MealRepository:
             if not isinstance(item, dict):
                 continue
 
-            amount = float(item.get("amount", 1.0))
-            unit = item.get("unit", "г").lower()
-
-            if unit in ["г", "гр", "грам", "мл", "ml", "g"]:
-                # Якщо одиниця виміру - грами/мл, то amount - це і є фінальна вага
-                weight = round(amount, 1)
-            else:
-                # Якщо штуки/порції, множимо кількість на вагу однієї штуки (за замовчуванням 100г)
-                grams_per_unit = float(item.get("grams_per_unit", 100.0))
-                weight = round(amount * grams_per_unit, 1)
-
+            # Розрахунок ваги: пріоритет у вже розрахованої ваги з Orchestrator
+            weight = item.get("weight") or round(
+                float(item["amount"]) * float(item.get("grams_per_unit", 1.0)), 1
+            )
             multiplier = weight / 100.0
 
+            # Обчислення макросів для конкретної порції
             cal = round(item.get("calories_per_100g", 0) * multiplier, 1)
             prot = round(item.get("protein_per_100g", 0) * multiplier, 1)
             fat = round(item.get("fat_per_100g", 0) * multiplier, 1)
             carb = round(item.get("carbs_per_100g", 0) * multiplier, 1)
 
-            new_meal.total_calories += cal
-            new_meal.total_protein += prot
-            new_meal.total_fat += fat
-            new_meal.total_carbs += carb
-
-            # Безпечне отримання штрих-коду (захист від null/None з LLM)
-            raw_barcode = item.get("barcode")
-            barcode = str(raw_barcode).strip() if raw_barcode else ""
+            # Пошук існуючого продукту або створення нового
+            barcode = str(item.get("barcode", "")).strip()
             db_product = None
 
-            # 1. Шукаємо за штрих-кодом (тільки якщо він реально є)
             if barcode:
                 prod_stmt = select(Product).where(Product.barcode == barcode).limit(1)
                 db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
 
-            # 2. Якщо штрих-коду немає, шукаємо існуючий еталон за ім'ям
             if not db_product:
                 food_name = item.get("name", "Невідомо")
                 name_stmt = select(Product).where(Product.name == food_name).limit(1)
@@ -101,7 +90,7 @@ class MealRepository:
                 db_product = Product(
                     name=item.get("name", "Невідомо"),
                     brand=item.get("brand", "AI"),
-                    barcode=item.get("barcode", ""),
+                    barcode=barcode,
                     calories_per_100g=item.get("calories_per_100g", 0),
                     protein_per_100g=item.get("protein_per_100g", 0),
                     fat_per_100g=item.get("fat_per_100g", 0),
@@ -111,6 +100,7 @@ class MealRepository:
                 session.add(db_product)
                 await session.flush()
 
+            # Створення запису про конкретний ітем у прийомі їжі
             meal_item = MealItem(
                 meal_id=new_meal.id,
                 product_id=db_product.id,
@@ -122,7 +112,12 @@ class MealRepository:
                 calculated_carbs=carb,
             )
             session.add(meal_item)
-            await session.flush()
+
+            # Агрегація макросів у прийомі їжі
+            new_meal.total_calories += cal
+            new_meal.total_protein += prot
+            new_meal.total_fat += fat
+            new_meal.total_carbs += carb
 
             added_items.append(
                 {
@@ -148,6 +143,7 @@ class MealRepository:
     async def save_custom_weight_meal(
         telegram_id: int, product: dict, weight: float, session: AsyncSession
     ) -> dict:
+        """Збереження продукту з ручним введенням ваги (наприклад, після вибору з кнопок)[cite: 232]."""
         db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
         if not db_user:
             return {"status": "error", "message": "user_not_found"}
@@ -158,18 +154,17 @@ class MealRepository:
         fat_portion = round(product["fat_per_100g"] * multiplier, 1)
         carb_portion = round(product["carbs_per_100g"] * multiplier, 1)
 
-        # Безпечне отримання штрих-коду
-        raw_barcode = product.get("barcode")
-        barcode = str(raw_barcode).strip() if raw_barcode else ""
+        # Логіка ідентифікації продукту
+        barcode = str(product.get("barcode", "")).strip()
         db_product = None
 
         if barcode:
-            prod_stmt = select(Product).where(Product.barcode == barcode).limit(1)
-            db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
+            stmt = select(Product).where(Product.barcode == barcode).limit(1)
+            db_product = (await session.execute(stmt)).scalar_one_or_none()
 
         if not db_product:
-            name_stmt = select(Product).where(Product.name == product["name"]).limit(1)
-            db_product = (await session.execute(name_stmt)).scalar_one_or_none()
+            stmt = select(Product).where(Product.name == product["name"]).limit(1)
+            db_product = (await session.execute(stmt)).scalar_one_or_none()
 
         if not db_product:
             db_product = Product(
@@ -180,7 +175,7 @@ class MealRepository:
                 protein_per_100g=product["protein_per_100g"],
                 fat_per_100g=product["fat_per_100g"],
                 carbs_per_100g=product["carbs_per_100g"],
-                source=product.get("source", "barcode_api"),
+                source=product.get("source", "manual"),
             )
             session.add(db_product)
             await session.flush()
@@ -222,6 +217,7 @@ class MealRepository:
     async def update_item_weight(
         item_id: int, new_weight: float, session: AsyncSession
     ) -> dict:
+        """Оновлення ваги вже існуючого ітема з перерахунком макросів прийому їжі[cite: 240]."""
         item_stmt = select(MealItem).where(MealItem.id == item_id)
         meal_item = (await session.execute(item_stmt)).scalar_one_or_none()
         if not meal_item:
@@ -236,23 +232,27 @@ class MealRepository:
         if not db_product or not meal:
             return {"status": "error", "message": "data_integrity_error"}
 
+        # Віднімаємо старі значення
         meal.total_calories -= meal_item.calculated_calories
         meal.total_protein -= meal_item.calculated_protein
         meal.total_fat -= meal_item.calculated_fat
         meal.total_carbs -= meal_item.calculated_carbs
 
+        # Рахуємо нові значення на основі нової ваги
         multiplier = new_weight / 100.0
         new_cal = round(db_product.calories_per_100g * multiplier, 1)
         new_prot = round(db_product.protein_per_100g * multiplier, 1)
         new_fat = round(db_product.fat_per_100g * multiplier, 1)
         new_carb = round(db_product.carbs_per_100g * multiplier, 1)
 
+        # Оновлюємо ітем
         meal_item.grams = new_weight
         meal_item.calculated_calories = new_cal
         meal_item.calculated_protein = new_prot
         meal_item.calculated_fat = new_fat
         meal_item.calculated_carbs = new_carb
 
+        # Додаємо нові значення до загального прийому
         meal.total_calories += new_cal
         meal.total_protein += new_prot
         meal.total_fat += new_fat

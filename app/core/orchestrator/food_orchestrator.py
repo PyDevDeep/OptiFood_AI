@@ -22,94 +22,41 @@ class FoodOrchestrator:
     async def process_text_log(
         self, text: str, user_telegram_id: int, session: AsyncSession
     ) -> dict:
+        # 1. Спроба швидкого парсингу (Level 1)
         parsed_data = FastPreParser.parse_simple_query(text)
-
-        # Визначаємо, що ми шукаємо в кеші/БД
         search_query = parsed_data["food_name"] if parsed_data else text.lower().strip()
         search_query = normalizer.normalize(search_query)
 
-        # ДОДАНО: Визначаємо, чи це СКЛАДНИЙ запит (кілька продуктів)
-        is_complex = len(re.findall(r"\d+(?:[.,]\d+)?", search_query)) > 1 or any(
-            word in search_query for word in [" і ", " та ", ",", " з "]
+        # 2. Визначення складності запиту
+        is_complex = len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
+            word in text for word in [" і ", " та ", ",", " з "]
         )
 
         items = None
-
-        # Якщо запит ПРОСТИЙ, пробуємо знайти його безкоштовно (Кеш -> Локальна БД)
+        # 3. Стратегія пошуку (Кеш -> БД -> LLM)
         if not is_complex:
-            # 1. Шукаємо еталон у кеші
-            cached_items = await FoodCache.get_cached_food(search_query)
-
-            if cached_items:
-                items = cached_items
-                for item in items:
-                    if parsed_data:
-                        item["amount"] = parsed_data["amount"]
-                        item["unit"] = parsed_data["unit"]
-
-                        # ЗАХИСТ ВІД БАГУ З 6 ГРАМАМИ ОГІРКА:
-                        # Якщо ми парсимо штуки, а кеш зберігав грами (grams_per_unit = 1.0),
-                        # то ставимо дефолтну вагу 100г, щоб не множити на 1.
-                        if (
-                            parsed_data["unit"] == "шт"
-                            and float(item.get("grams_per_unit", 1.0)) <= 1.0
-                        ):
-                            item["grams_per_unit"] = 100.0
-                    else:
-                        item["amount"] = 100.0
-                        item["unit"] = "г"
-                        item["grams_per_unit"] = 1.0
-
-            # 2. Якщо в кеші порожньо, шукаємо в локальній БД (Level 2 AI Pipeline)
-            if not items:
+            items = await FoodCache.get_cached_food(search_query)
+            if items:
+                # Оновлюємо вагу з parsed_data, якщо вона там є
+                self._apply_parsed_amounts(items, parsed_data)
+            else:
                 db_product = await MealRepository.find_product_by_name(
                     search_query, session
                 )
-
                 if db_product:
-                    # Якщо користувач вказав вагу (parsed_data є) - беремо її, інакше ставимо 100г
-                    if parsed_data:
-                        amount = parsed_data["amount"]
-                        unit = parsed_data["unit"]
-                        grams_per_unit = (
-                            1.0
-                            if unit == "г"
-                            else getattr(db_product, "default_weight", 100.0)
-                        )
-                    else:
-                        amount = 100.0
-                        unit = "г"
-                        grams_per_unit = 1.0
+                    items = [self._convert_db_to_item(db_product, parsed_data)]
 
-                    items = [
-                        {
-                            "name": db_product.name,
-                            "brand": db_product.brand,
-                            "calories_per_100g": db_product.calories_per_100g,
-                            "protein_per_100g": db_product.protein_per_100g,
-                            "fat_per_100g": db_product.fat_per_100g,
-                            "carbs_per_100g": db_product.carbs_per_100g,
-                            "amount": amount,
-                            "unit": unit,
-                            "grams_per_unit": grams_per_unit,
-                            "source": "local_db",
-                        }
-                    ]
-
-        # 3. Якщо запит СКЛАДНИЙ або локально нічого не знайшли - Full LLM
+        # 4. Fallback до LLM (Level 3)
         if not items:
             items = await analyze_food_text(text)
             if not items:
                 return {"status": "error", "message": "recognition_failed"}
 
-            # Рятуємо кеш: кешуємо ТІЛЬКИ прості запити, щоб не засмічувати його
+            # Кешуємо тільки прості успішні запити
             if not is_complex:
-                cache_items = []
-                for it in items:
-                    c_it = dict(it)
-                    cache_items.append(c_it)
-                await FoodCache.set_cached_food(search_query, cache_items)
+                await FoodCache.set_cached_food(search_query, items)
 
+        # 5. Делегування збереження в Repository
         return await MealRepository.save_parsed_items(user_telegram_id, items, session)
 
     async def process_voice_log(
@@ -150,6 +97,50 @@ class FoodOrchestrator:
             return {"status": "error", "message": "vision_recognition_failed"}
 
         return await MealRepository.save_parsed_items(user_telegram_id, items, session)
+
+    def _apply_parsed_amounts(self, items: list, parsed_data: dict | None) -> None:
+        """Оновлює кількість та одиниці виміру для закешованих ітемів [cite: 87-90]."""
+        if not parsed_data:
+            for item in items:
+                item["amount"] = 100.0
+                item["unit"] = "г"
+                item["grams_per_unit"] = 1.0
+            return
+
+        for item in items:
+            item["amount"] = parsed_data["amount"]
+            item["unit"] = parsed_data["unit"]
+
+            # Захист від занадто малої ваги для штучних продуктів [cite: 88-89]
+            if (
+                parsed_data["unit"] == "шт"
+                and float(item.get("grams_per_unit", 1.0)) <= 1.0
+            ):
+                item["grams_per_unit"] = 100.0
+
+    def _convert_db_to_item(self, db_product, parsed_data: dict | None) -> dict:
+        """Перетворює модель SQLAlchemy Product у стандартизований словник [cite: 96-99]."""
+        amount = parsed_data["amount"] if parsed_data else 100.0
+        unit = parsed_data["unit"] if parsed_data else "г"
+
+        # Визначаємо вагу одиниці [cite: 93-94]
+        grams_per_unit = 1.0
+        if unit != "г":
+            grams_per_unit = getattr(db_product, "default_weight", 100.0)
+
+        return {
+            "name": db_product.name,
+            "brand": db_product.brand,
+            "calories_per_100g": db_product.calories_per_100g,
+            "protein_per_100g": db_product.protein_per_100g,
+            "fat_per_100g": db_product.fat_per_100g,
+            "carbs_per_100g": db_product.carbs_per_100g,
+            "barcode": db_product.barcode,
+            "amount": amount,
+            "unit": unit,
+            "grams_per_unit": grams_per_unit,
+            "source": "local_db",
+        }
 
     async def save_custom_weight_meal(
         self, user_telegram_id: int, product: dict, weight: float, session: AsyncSession

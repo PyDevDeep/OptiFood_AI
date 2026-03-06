@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.states.settings import SettingsState
 from app.core.services.user_service import UserService
+from app.infrastructure.database import session
 from app.infrastructure.database.models import Meal, User
 
 # Створюємо роутер для спільних команд
@@ -78,7 +79,8 @@ async def cmd_log(message: Message, session: AsyncSession):
         return
 
     # Запитуємо готову агреговану статистику
-    stats = await UserService.get_daily_statistics(message.from_user.id, session)
+    from app.core.services.analytics_service import AnalyticsService
+    stats = await AnalyticsService.get_daily_statistics(message.from_user.id, session)
 
     if not stats:
         return await message.answer(

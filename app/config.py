@@ -1,3 +1,4 @@
+from aiogram_i18n.cores.fluent_runtime_core import FluentRuntimeCore
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -44,3 +45,6 @@ class Settings(BaseSettings):
 
 # Створюємо глобальний об'єкт налаштувань
 settings = Settings()  # type: ignore
+
+# Глобальне ядро перекладів (використовується і в Middleware, і у фонових задачах)
+i18n_core = FluentRuntimeCore(path="app/locales/{locale}/messages.ftl")

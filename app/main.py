@@ -16,7 +16,7 @@ from redis.asyncio import Redis
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.db import DbSessionMiddleware
-from app.config import settings
+from app.config import i18n_core, settings
 
 # Налаштування логування
 logging.basicConfig(
@@ -42,7 +42,6 @@ storage = RedisStorage(redis=redis_fsm)
 dp = Dispatcher(storage=storage)
 
 # --- ДОДАНО: Налаштування i18n ---
-i18n_core = FluentRuntimeCore(path="app/locales/{locale}/messages.ftl")
 i18n_middleware = I18nMiddleware(core=i18n_core, default_locale="uk")
 i18n_middleware.setup(dispatcher=dp)
 # ---------------------------------

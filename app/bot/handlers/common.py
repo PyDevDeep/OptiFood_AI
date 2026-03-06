@@ -14,46 +14,38 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def cmd_start(
-    message: Message, session: AsyncSession, i18n: I18nContext
-):  # Додали i18n
+async def cmd_start(message: Message, session: AsyncSession, i18n: I18nContext):
     """Реєстрація користувача та вітальне повідомлення."""
     if not message.from_user:
         return
 
     user, is_new = await UserService.get_or_create_user(message.from_user.id, session)
 
-    # Використовуємо i18n для отримання тексту потрібною мовою
+    # I18nContext автоматично визначив мову користувача і підставив переклад!
     await message.answer(i18n.get("start-welcome"))
 
 
 @router.message(Command("cancel"))
-async def cmd_cancel(message: Message, state: FSMContext):
+async def cmd_cancel(message: Message, state: FSMContext, i18n: I18nContext):
     """Глобальне скасування будь-якого активного стану FSM."""
     current_state = await state.get_state()
     if current_state is None:
-        await message.answer("🤷‍♂️ Немає активних процесів для скасування.")
+        await message.answer(i18n.get("cancel-no-active"))
         return
-
     await state.clear()
-    await message.answer(
-        "🚫 <b>Дію скасовано.</b>\nМожеш відправити нове фото або текст.",
-        reply_markup=None,  # Очищаємо клавіатури, якщо вони були
-    )
+    await message.answer(i18n.get("cancel-success"), reply_markup=None)
 
 
 @router.message(Command("settings"))
-async def cmd_settings(message: Message, state: FSMContext):
+async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
     """Запускає процес налаштування цілей користувача."""
     await state.set_state(SettingsState.waiting_for_calorie_goal)
-    await message.answer(
-        "🎯 <b>Налаштування цілей</b>\n\nВведи свою денну норму калорій (наприклад: 2000):"
-    )
+    await message.answer(i18n.get("settings-prompt"))
 
 
 @router.message(SettingsState.waiting_for_calorie_goal)
 async def process_calorie_goal(
-    message: Message, state: FSMContext, session: AsyncSession
+    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
 ):
     """Обробка введення цілі калорій."""
     if not message.text or not message.from_user:
@@ -61,53 +53,42 @@ async def process_calorie_goal(
 
     try:
         goal = int(message.text.strip())
-        if goal < 500 or goal > 10000:
+        if goal < 500 or goal > 20000:
             raise ValueError
     except ValueError:
-        return await message.answer(
-            "❌ Будь ласка, введи реальне число калорій (від 500 до 10000)."
-        )
+        return await message.answer(i18n.get("settings-invalid-goal"))
 
-    # Оновлення цілі через UserService [cite: 110-111]
     success = await UserService.update_calorie_goal(message.from_user.id, goal, session)
-
     if success:
-        await message.answer(
-            f"✅ Твою денну норму успішно встановлено: <b>{goal} ккал</b>!"
-        )
+        await message.answer(i18n.get("settings-success", goal=goal))
     else:
-        await message.answer("❌ Виникла помилка. Спробуй спочатку натиснути /start.")
-
+        await message.answer(i18n.get("settings-error"))
     await state.clear()
 
 
 @router.message(Command("log"))
-async def cmd_log(message: Message, session: AsyncSession):
+async def cmd_log(message: Message, session: AsyncSession, i18n: I18nContext):
     """Виводить статистику за день, використовуючи AnalyticsService."""
     if not message.from_user:
         return
-
-    # Тепер викликаємо винесений AnalyticsService
     stats = await AnalyticsService.get_daily_statistics(message.from_user.id, session)
 
     if not stats:
-        return await message.answer(
-            "❌ Я не знайшов тебе у базі. Будь ласка, натисни /start."
-        )
-
+        return await message.answer(i18n.get("log-user-not-found"))
     if not stats["has_meals"]:
-        return await message.answer(
-            "🍽 <b>Сьогодні ти ще нічого не записував.</b>\nНадішли мені опис їжі або фото!"
+        return await message.answer(i18n.get("log-no-meals"))
+
+    await message.answer(
+        i18n.get(
+            "log-stats",
+            date=stats["date_str"],
+            progress=stats["progress_bar"],
+            percent=stats["percent"],
+            total_cal=stats["total_cal"],
+            goal=stats["goal"],
+            left_cal=stats["left_cal"],
+            total_prot=stats["total_prot"],
+            total_fat=stats["total_fat"],
+            total_carb=stats["total_carb"],
         )
-
-    text = (
-        f"📊 <b>Твоя статистика за сьогодні ({stats['date_str']}):</b>\n\n"
-        f"🎯 <b>Прогрес:</b> [{stats['progress_bar']}] {stats['percent']}%\n"
-        f"🔥 <b>Калорії:</b> {stats['total_cal']} / {stats['goal']} ккал\n"
-        f"🍽 <b>Залишилось:</b> {stats['left_cal']} ккал\n\n"
-        f"🥩 <b>Білки:</b> {stats['total_prot']} г\n"
-        f"🧈 <b>Жири:</b> {stats['total_fat']} г\n"
-        f"🍞 <b>Вуглеводи:</b> {stats['total_carb']} г"
     )
-
-    await message.answer(text)

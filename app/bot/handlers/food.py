@@ -1,3 +1,4 @@
+import asyncio
 import io
 
 from aiogram import Bot, F, Router
@@ -6,6 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
 from arq.connections import ArqRedis
+from arq.jobs import JobStatus
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.inline import get_edit_meal_keyboard
@@ -13,6 +15,25 @@ from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 
 router = Router()
+
+
+async def watchdog_task(
+    bot: Bot, chat_id: int, message_id: int, job, timeout: int = 30
+):
+    """Слідкує за виконанням задачі. Якщо воркер не впорався за таймаут - інформує користувача."""
+    await asyncio.sleep(timeout)
+    try:
+        status = await job.status()
+        if status != JobStatus.complete:
+            await bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text="⏳ <b>Система перевантажена або сталася помилка.</b>\nТвій запит оброблявся занадто довго. Будь ласка, спробуй ще раз пізніше.",
+            )
+    except Exception:
+        # Повідомлення вже видалено воркером (успіх) або його видалив сам користувач
+        pass
+
 
 # ==========================================
 # ОБРОБКА ВХІДНИХ ДАНИХ (PHOTO, TEXT, VOICE)
@@ -39,31 +60,41 @@ async def handle_food_photo(
     await bot.download(message.photo[-1], destination=file_in_memory)
     image_bytes = file_in_memory.getvalue()
 
-    await arq_pool.enqueue_job(
+    job = await arq_pool.enqueue_job(
         "process_food_image_task",
         image_bytes=image_bytes,
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
-        user_language=user_language,  # 🎯 Передаємо мову в чергу задач
+        user_language=user_language,
     )
+    if job:
+        asyncio.create_task(
+            watchdog_task(bot, message.chat.id, status_msg.message_id, job, timeout=30)
+        )
 
 
-@router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
-async def handle_food_text(message: Message, arq_pool: ArqRedis):
+@router.message(F.text & ~F.text.startswith("/"))
+async def handle_food_text(
+    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext
+):
     """Приймає текст і передає його воркеру для парсингу."""
     if not message.text or not isinstance(message.from_user, User):
         return
 
     status_msg = await message.reply("🧠 <b>Аналізую твій запис...</b>")
 
-    await arq_pool.enqueue_job(
+    job = await arq_pool.enqueue_job(
         "process_food_text_task",
         text=message.text,
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
     )
+    if job:
+        asyncio.create_task(
+            watchdog_task(bot, message.chat.id, status_msg.message_id, job, timeout=15)
+        )
 
 
 @router.message(F.voice)  # Прибрали StateFilter(default_state)
@@ -83,13 +114,17 @@ async def handle_food_voice(
     await bot.download(message.voice, destination=file_in_memory)
     voice_bytes = file_in_memory.getvalue()
 
-    await arq_pool.enqueue_job(
+    job = await arq_pool.enqueue_job(
         "process_food_voice_task",
         voice_bytes=voice_bytes,
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
     )
+    if job:
+        asyncio.create_task(
+            watchdog_task(bot, message.chat.id, status_msg.message_id, job, timeout=45)
+        )
 
 
 # ==========================================

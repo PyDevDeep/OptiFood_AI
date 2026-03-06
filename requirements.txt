@@ -24,6 +24,9 @@ litellm>=1.35.0
 zxing-cpp>=2.2.0
 Pillow>=10.3.0
 
+# Localization
+aiogram-i18n[fluent]>=1.4.0
+
 # Utilities
 httpx>=0.27.0
 python-multipart>=0.0.9

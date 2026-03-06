@@ -6,6 +6,8 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import Update
+from aiogram_i18n import I18nMiddleware
+from aiogram_i18n.cores.fluent_runtime_core import FluentRuntimeCore
 from arq import create_pool
 from arq.connections import RedisSettings
 from fastapi import FastAPI, Request
@@ -38,6 +40,12 @@ redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
 storage = RedisStorage(redis=redis_fsm)
 
 dp = Dispatcher(storage=storage)
+
+# --- ДОДАНО: Налаштування i18n ---
+i18n_core = FluentRuntimeCore(path="app/locales/{locale}/messages.ftl")
+i18n_middleware = I18nMiddleware(core=i18n_core, default_locale="uk")
+i18n_middleware.setup(dispatcher=dp)
+# ---------------------------------
 
 # Реєстрація Middleware та роутерів
 dp.update.middleware(DbSessionMiddleware())

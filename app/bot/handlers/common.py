@@ -2,6 +2,7 @@ from aiogram import Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
+from aiogram_i18n import I18nContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.states.settings import SettingsState
@@ -13,20 +14,17 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, session: AsyncSession):
+async def cmd_start(
+    message: Message, session: AsyncSession, i18n: I18nContext
+):  # Додали i18n
     """Реєстрація користувача та вітальне повідомлення."""
     if not message.from_user:
         return
 
-    # Використовуємо UserService для отримання або створення профілю [cite: 108-110]
     user, is_new = await UserService.get_or_create_user(message.from_user.id, session)
 
-    text = (
-        "👋 <b>Привіт! Я твій OptiFood AI помічник.</b>\n\n"
-        "🍏 Надішли мені фото етикетки або просто напиши, що ти з'їв.\n"
-        "📊 Натисни /log, щоб подивитися свою статистику за сьогодні."
-    )
-    await message.answer(text)
+    # Використовуємо i18n для отримання тексту потрібною мовою
+    await message.answer(i18n.get("start-welcome"))
 
 
 @router.message(Command("cancel"))

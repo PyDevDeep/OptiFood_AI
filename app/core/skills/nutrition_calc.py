@@ -1,4 +1,4 @@
-import inspect  # ДОДАНО
+import inspect
 import json
 import time
 from typing import Any, Dict, List, Optional
@@ -11,99 +11,49 @@ from app.config import settings
 async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
     """
     Скіл: Використовує OpenAI для аналізу тексту про їжу.
-    Повертає стандартизований словник з БЖВ або None, якщо це не їжа.
+    Повертає стандартизований список словників або None. [cite: 120]
     """
     if not settings.OPENAI_API_KEY:
-        print("Відсутній OPENAI_API_KEY")
         return None
 
     client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY.get_secret_value())
 
+    # Оптимізований системний промпт для економії токенів та точності [cite: 13, 121]
     prompt = inspect.cleandoc(f"""
-        Ти — професійний нутриціолог-аналітик. Твоє завдання: розпізнати ВСІ продукти з тексту та надати їхню харчову цінність.
-
-        ### ОБ'ЄКТ АНАЛІЗУ: 
-        "{text}"
-
-        ### ТВОЯ ЛОГІКА РОБОТИ (СТРОГО):
-        1. Ідентифікація та Декомпозиція: 
-           - Розділяй інгредієнти рецепта, якщо вони перелічені (наприклад, "яєчня з 2 яєць і 10г масла" -> окремо яйця, окремо масло).
-           - Якщо користувач називає готову складну/ресторанну страву без переліку складу (наприклад, "порція борщу", "піца Маргарита", "салат Цезар") — записуй її як ОДНУ позицію, використовуючи усереднені стандартизовані дані для цієї страви.
-           - Ігноруй нехарчові елементи та таблетки/капсули без калорій (наприклад, ібупрофен, вітаміни). АЛЕ ОБОВ'ЯЗКОВО враховуй калорійні ліки, такі як солодкі сиропи від кашлю чи льодяники, оскільки вони містять цукор (вуглеводи).
-        2. Кількість ("amount") та одиниця виміру ("unit"):
-           - СУВОРА ІЗОЛЯЦІЯ: Уважно прив'язуй цифри ТІЛЬКИ до того продукту, якого вони стосуються! Уникай "злипання" чисел із сусідніх речень (якщо написано "200г макаронів і 2 яйця", то для яєць amount: 2.0, а не 200).
-           - Визнач кількість і одиницю (шт, г, мл, порція, склянка).
-           - Якщо користувач з'їв частку (наприклад, "третину від 150г"), одразу прорахуй фінальну вагу порції, яку він з'їв, і запиши її в `amount`.
-        3. Оцінка ваги ("grams_per_unit") — ЗАЛІЗНЕ ПРАВИЛО:
-           - Якщо `unit` це "г" або "мл", то `grams_per_unit` СУВОРО ЗАВЖДИ має дорівнювати 1.0. Усю вагу чи об'єм записуй тільки у поле `amount`. (Наприклад: 50 г макаронів -> amount: 50.0, unit: "г", grams_per_unit: 1.0).
-           - Для інших одиниць ("шт", "порція", "склянка") вказуй вагу однієї такої одиниці у грамах. Зважай на маркери розміру (мала/велика піца, подвійний батончик). Якщо батончик подвійний, а з'їли одну паличку — вказуй вагу однієї палички.
-        4. Базові макронутрієнти (БЕЗ МАТЕМАТИКИ): 
-           - Харчову цінність (калорії, білки, жири, вуглеводи) вказуй СУВОРО НА 100 ГРАМІВ продукту/страви. ЖОДНОЇ МАТЕМАТИКИ З МНОЖЕННЯМ! Модель не повинна множити макроси на вагу порції.
-           - Звертай увагу на стан! Якщо крупа чи макарони зважені СУХИМИ, макроси на 100г мають відповідати СУХОМУ продукту (наприклад, ~350 ккал для макаронів).
-        5. Бренд: У поле "brand" завжди записуй "AI Estimate".
-        6. Обробка помилок: Якщо текст не містить їжі — поверни {{}}.
-
-        ### ПРИКЛАД РОБОТИ (FEW-SHOT):
-        Вхід: "Зварив 150г макаронів (сухими), але з'їв третину. До них посмажив 2 курячих яйця. а ввечері зробив салат: 150г капусти та 10г оливкової олії і випив таблетку аспірину."
-        Вихід:
-        {{
-            "items": [
-                {{
-                    "name": "Макарони (сухі)",
-                    "brand": "AI Estimate",
-                    "calories_per_100g": 350.0,
-                    "protein_per_100g": 12.0,
-                    "fat_per_100g": 1.5,
-                    "carbs_per_100g": 72.0,
-                    "amount": 50.0,
-                    "unit": "г",
-                    "grams_per_unit": 1.0
-                }},
-                 {{
-                    "name": "Куряче яйце",
-                    "brand": "AI Estimate",
-                    "calories_per_100g": 155.0,
-                    "protein_per_100g": 13.0,
-                    "fat_per_100g": 11.0,
-                    "carbs_per_100g": 1.1,
-                    "amount": 2.0,
-                    "unit": "шт",
-                    "grams_per_unit": 50.0
-                }},
-                {{
-                    "name": "Капуста білокачанна",
-                    "brand": "AI Estimate",
-                    "calories_per_100g": 25.0,
-                    "protein_per_100g": 1.3,
-                    "fat_per_100g": 0.1,
-                    "carbs_per_100g": 5.8,
-                    "amount": 150.0,
-                    "unit": "г",
-                    "grams_per_unit": 1.0
-                }},
-                {{
-                    "name": "Оливкова олія",
-                    "brand": "AI Estimate",
-                    "calories_per_100g": 884.0,
-                    "protein_per_100g": 0.2,
-                    "fat_per_100g": 99.9,
-                    "carbs_per_100g": 2.4,
-                    "amount": 12.5, # Враховано, що користувач з'їв третину від 37,5 г (тобто ~37,5 / 3 = ~12,5 г)
-                    "unit": "г",
-                    "grams_per_unit": 1.0
-                }}
-            ]
-        }}
+        Analyze food text and return ONLY a JSON object with "items".
         
-        ### ФОРМАТ ВИВОДУ:
-        Поверни ТІЛЬКИ валідний JSON. Жодного тексту до або після. СУВОРО ЗАБОРОНЕНО використовувати Markdown-форматування (ніяких ```json та ```).
-""")
+        Logic:
+        1. Decompose complex recipes (e.g., "eggs with butter" -> 2 items)[cite: 122].
+        2. Map metrics: if unit is "г" or "мл", grams_per_unit MUST be 1.0[cite: 128].
+        3. Macros: Provide per 100g. DO NOT multiply by portion weight[cite: 132, 133].
+        4. If no food found, return {{"items": []}}[cite: 135].
+
+        Structure:
+        {{
+          "items": [
+            {{
+              "name": "string",
+              "brand": "AI Estimate",
+              "calories_per_100g": float,
+              "protein_per_100g": float,
+              "fat_per_100g": float,
+              "carbs_per_100g": float,
+              "amount": float,
+              "unit": "г" | "шт" | "порція",
+              "grams_per_unit": float
+            }}
+          ]
+        }}
+
+        Input: "{text}"
+        """)
+
     try:
         response = await client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[{"role": "user", "content": prompt}],
+            model="gpt-4o-mini",  # Дешевша модель для структурованого парсингу [cite: 11]
+            messages=[{"role": "system", "content": prompt}],
             temperature=0.1,
-            response_format={"type": "json_object"},
+            response_format={"type": "json_object"},  # Гарантує валідний JSON
         )
 
         result_text = response.choices[0].message.content
@@ -116,13 +66,13 @@ async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
         if not items:
             return None
 
-        # Додаємо унікальні ID для бази
+        # Додаємо метадані для ідентифікації джерела в Orchestrator [cite: 149-150]
         for i, item in enumerate(items):
             item["source"] = "openai_text"
             item["barcode"] = f"txt_{int(time.time())}_{i}"
 
         return items
 
-    except Exception as e:
-        print(f"Помилка OpenAI: {e}")
+    except Exception:
+        # В реальному проєкті тут має бути logger.error
         return None

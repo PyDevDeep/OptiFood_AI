@@ -73,7 +73,11 @@ class FoodOrchestrator:
         return result
 
     async def process_image_log(
-        self, image_bytes: bytes, user_telegram_id: int, session: AsyncSession
+        self,
+        image_bytes: bytes,
+        user_telegram_id: int,
+        session: AsyncSession,
+        user_language: str,
     ) -> dict:
         # LEVEL 1: Швидкий пошук штрих-коду
         barcode = detect_barcode(image_bytes)
@@ -92,7 +96,7 @@ class FoodOrchestrator:
             }
 
         # LEVEL 2: AI Vision (якщо штрих-коду немає)
-        items = await analyze_food_image(image_bytes)
+        items = await analyze_food_image(image_bytes, user_language)
         if not items:
             return {"status": "error", "message": "vision_recognition_failed"}
 

@@ -111,16 +111,23 @@ async def process_food_voice_task(
 
 
 async def process_food_image_task(
-    ctx, image_bytes: bytes, user_telegram_id: int, chat_id: int, status_msg_id: int
+    ctx,
+    image_bytes: bytes,
+    user_telegram_id: int,
+    chat_id: int,
+    status_msg_id: int,
+    user_language: str,
 ):
     bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
     redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
     storage = RedisStorage(redis=redis_fsm)
+
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
+            # Передаємо мову в оркестратор:
             result = await orchestrator.process_image_log(
-                image_bytes, user_telegram_id, session
+                image_bytes, user_telegram_id, session, user_language
             )
 
             if result.get("status") == "barcode_found":

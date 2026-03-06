@@ -25,20 +25,22 @@ async def handle_food_photo(message: Message, bot: Bot, arq_pool: ArqRedis):
     if not message.photo or not isinstance(message.from_user, User):
         return
 
+    # 🎯 Беремо мову клієнта (за замовчуванням "uk", якщо користувач приховав її в налаштуваннях конфіденційності)
+    user_language = message.from_user.language_code or "uk"
+
     status_msg = await message.reply("🔍 <b>Аналізую фото... (до 15 секунд)</b>")
 
-    # Завантажуємо фото у BytesIO [cite: 64]
     file_in_memory = io.BytesIO()
     await bot.download(message.photo[-1], destination=file_in_memory)
     image_bytes = file_in_memory.getvalue()
 
-    # Ставимо задачу в чергу ARQ [cite: 64, 65]
     await arq_pool.enqueue_job(
         "process_food_image_task",
         image_bytes=image_bytes,
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
+        user_language=user_language,  # 🎯 Передаємо мову в чергу задач
     )
 
 

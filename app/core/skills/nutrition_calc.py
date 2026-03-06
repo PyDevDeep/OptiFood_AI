@@ -23,25 +23,26 @@ async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
         Analyze food text and return ONLY a JSON object with "items".
         
         CRITICAL RULES:
-        1. Context & Exclusions: If the user says they DID NOT eat something (e.g., "gave it away", "dropped it"), DO NOT include it.
-        2. Fractions & Math: If the user ate a fraction of a dish/recipe (e.g., "ate 1/3 of 200g", "1/8 of a pie"), you MUST calculate the actual eaten weight and put it in `amount`. Do not list the whole recipe.
-        3. Estimations: If weight is missing (e.g., "large plate", "three bites"), realistically estimate the weight in grams for the `amount` field.
+        1. Context & Exclusions: If the user says they DID NOT eat something, DO NOT include it.
+        2. Fractions & Math: Calculate actual eaten weight for `amount`.
+        3. Estimations & Volumes: Realistically estimate missing weights. Note that "0.5" or "0.33" of a drink means 500 ml or 330 ml respectively.
         4. Metrics: If unit is "г" or "мл", grams_per_unit MUST be 1.0.
         5. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion weight.
-        6. Non-food: Ignore non-caloric items (like Ibuprofen, water). Include caloric supplements (Omega-3, Protein).
+        6. Inclusions (Drinks): ALWAYS include drinks (cola, juice, alcohol, coffee, tea). Only ignore literal medicine/pills. 
+        7. Language (CRITICAL): The `name` field MUST be in the EXACT SAME language as the input text (e.g., if input is Spanish, output Spanish; if Ukrainian, output Ukrainian).
 
         Structure:
         {{
           "items": [
             {{
-              "name": "string",
+              "name": "string (in the same language as the input)",
               "brand": "AI Estimate",
               "calories_per_100g": float,
               "protein_per_100g": float,
               "fat_per_100g": float,
               "carbs_per_100g": float,
               "amount": float,
-              "unit": "г" | "шт" | "порція",
+              "unit": "г" | "шт" | "мл",
               "grams_per_unit": float
             }}
           ]

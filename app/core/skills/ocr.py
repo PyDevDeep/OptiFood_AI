@@ -9,7 +9,9 @@ from openai import AsyncOpenAI
 from app.config import settings
 
 
-async def analyze_food_image(image_bytes: bytes) -> Optional[List[Dict[str, Any]]]:
+async def analyze_food_image(
+    image_bytes: bytes, user_language: str
+) -> Optional[List[Dict[str, Any]]]:
     """
     Скіл: Використовує OpenAI Vision для розпізнавання їжі на фотографії.
     Повертає структурований JSON з оцінкою продуктів та їх макросів. [cite: 151]
@@ -20,24 +22,24 @@ async def analyze_food_image(image_bytes: bytes) -> Optional[List[Dict[str, Any]
     client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY.get_secret_value())
     base64_image = base64.b64encode(image_bytes).decode("utf-8")
 
-    # Лаконічний промпт для Vision моделі
-    prompt = inspect.cleandoc("""
+    prompt = inspect.cleandoc(f"""
         Analyze the image and return ONLY a JSON object with "items".
         
         CRITICAL RULES:
-        1. Identification & Exclusions: Group mixed dishes (salads, stews, soups) as ONE item. Separate distinct items (e.g., burger and fries = 2 items). STRICTLY IGNORE non-food items (bones, empty wrappers, utensils, napkins).
-        2. State & Portions: Estimate the ACTUAL visible amount of food. If a dish is half-eaten, estimate the weight of ONLY the remaining portion shown. Use surrounding objects (forks, plates, hands) for scale.
-        3. Weight & Units (IRONCLAD RULE): 
-           - If estimating the total weight in grams, set `unit` to "г", put the TOTAL visually estimated weight in `amount`, and `grams_per_unit` MUST be exactly 1.0.
-           - If counting discrete items (e.g., 3 eggs, 2 slices of pizza), set `unit` to "шт", `amount` to the count (e.g., 3.0), and `grams_per_unit` to the estimated weight of ONE single piece.
-        4. Macros: Provide calories, protein, fat, carbs strictly PER 100g of the food in its current cooked state. DO NOT multiply macros by the portion size.
-        5. No food: If no edible food is present, return {"items": []}.
+        1. Identification & Exclusions: Group mixed dishes as ONE item. Separate distinct items. STRICTLY IGNORE non-food items (bones, wrappers).
+        2. State & Portions: Estimate the ACTUAL visible amount. If half-eaten, estimate ONLY the remaining portion.
+        3. Weight & Units: 
+           - Total weight: `unit`="г", `amount`=total weight, `grams_per_unit`=1.0.
+           - Discrete items: `unit`="шт", `amount`=count, `grams_per_unit`=weight of ONE piece.
+        4. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion size.
+        5. No food: If no edible food is present, return {{"items": []}}.
+        6. Language (CRITICAL): Translate the `name` field into the language represented by this locale code: '{user_language}'.
 
         JSON Structure:
-        {
+        {{
           "items": [
-            {
-              "name": "string",
+            {{
+              "name": "string (translated to '{user_language}')",
               "brand": "AI Vision Estimate",
               "calories_per_100g": float,
               "protein_per_100g": float,
@@ -46,9 +48,9 @@ async def analyze_food_image(image_bytes: bytes) -> Optional[List[Dict[str, Any]
               "amount": float,
               "unit": "г" | "шт" | "мл",
               "grams_per_unit": float
-            }
+            }}
           ]
-        }
+        }}
         """)
 
     try:

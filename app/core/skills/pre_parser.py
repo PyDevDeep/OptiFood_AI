@@ -100,7 +100,7 @@ class FoodParserPipeline:
         # Конвертація об'ємів/мас у стандарти БД
         if raw_unit in ["кг", "kg"]:
             return "г"  # Потребує множення amount * 1000 на рівні репозиторію
-        if raw_unit in ["л", "l"]:
+        if raw_unit in ["л", "l", "мл", "ml"]:
             return "мл"
 
         # Якщо це порція (slice, cup) - маркуємо як штуку, а вагу підтягнемо з БД

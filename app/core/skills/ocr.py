@@ -1,5 +1,4 @@
 import base64
-import inspect
 import json
 import time
 from typing import Any, Dict, List, Optional
@@ -7,10 +6,11 @@ from typing import Any, Dict, List, Optional
 from openai import AsyncOpenAI
 
 from app.config import settings
+from app.core.constants import NUTRITION_VISION_PROMPT
 
 
 async def analyze_food_image(
-    image_bytes: bytes, user_language: str
+    image_bytes: bytes, user_language: str = "uk"
 ) -> Optional[List[Dict[str, Any]]]:
     """
     Скіл: Використовує OpenAI Vision для розпізнавання їжі на фотографії.
@@ -22,61 +22,7 @@ async def analyze_food_image(
     client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY.get_secret_value())
     base64_image = base64.b64encode(image_bytes).decode("utf-8")
 
-    prompt = inspect.cleandoc(f"""
-        You are an expert nutritionist and computer vision specialist. Analyze the image, identify ALL food items, and provide their nutritional value.
-        
-        CRITICAL RULES:
-        1. Aggregation vs. Decomposition: 
-           - AGGREGATE: Group mixed dishes (salads, soups, stews) into ONE item with a HIGHLY DESCRIPTIVE name.
-           - DECOMPOSE: Strictly separate main dishes, side dishes, sauces, and drinks on the same plate (e.g., Meat, Fries, and Sauce are THREE items).
-           - Ignore non-food items (bones, wrappers).
-        2. Portions: Estimate the ACTUAL visible amount. If half-eaten, estimate ONLY the remaining portion.
-        3. Weight & Units: `unit`="г" or "мл" -> `amount` is total weight, `grams_per_unit`=1.0. If `unit`="шт" -> `amount` is count, `grams_per_unit` is weight of 1 piece.
-        4. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion size.
-        5. Output Language (CRITICAL): ALL values in the `name` field MUST be translated into the language for locale '{user_language}'.
-
-        EXAMPLE INPUT: A plate with a 150g steak, 200g of Greek salad, and a small bowl of BBQ sauce.
-        EXAMPLE OUTPUT (Note: The names below are in English for structural reference, but YOUR names MUST be in '{user_language}'):
-        {{
-            "items": [
-                {{
-                    "name": "Beef Steak", 
-                    "brand": "AI Vision Estimate",
-                    "calories_per_100g": 250.0,
-                    "protein_per_100g": 26.0,
-                    "fat_per_100g": 15.0,
-                    "carbs_per_100g": 0.0,
-                    "amount": 150.0,
-                    "unit": "г",
-                    "grams_per_unit": 1.0
-                }},
-                {{
-                    "name": "Greek Salad with Feta",
-                    "brand": "AI Vision Estimate",
-                    "calories_per_100g": 102.0,
-                    "protein_per_100g": 3.5,
-                    "fat_per_100g": 7.5,
-                    "carbs_per_100g": 5.0,
-                    "amount": 200.0,
-                    "unit": "г",
-                    "grams_per_unit": 1.0
-                }},
-                {{
-                    "name": "BBQ Sauce",
-                    "brand": "AI Vision Estimate",
-                    "calories_per_100g": 150.0,
-                    "protein_per_100g": 1.0,
-                    "fat_per_100g": 0.5,
-                    "carbs_per_100g": 35.0,
-                    "amount": 30.0,
-                    "unit": "г",
-                    "grams_per_unit": 1.0
-                }}
-            ]
-        }}
-        
-        FINAL REMINDER: You MUST translate all "name" fields into '{user_language}'! Return ONLY valid JSON.
-        """)
+    prompt = NUTRITION_VISION_PROMPT.format(user_language=user_language)
 
     try:
         response = await client.chat.completions.create(

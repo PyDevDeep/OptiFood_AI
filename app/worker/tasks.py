@@ -62,8 +62,9 @@ async def process_food_text_task(
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
+            # ДОДАНО: user_language у виклик
             result = await orchestrator.process_text_log(
-                text, user_telegram_id, session
+                text, user_telegram_id, session, user_language
             )
 
             if result.get("status") == "success":

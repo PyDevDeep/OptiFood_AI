@@ -4,52 +4,61 @@ import nltk
 import pymorphy3
 from nltk.stem import WordNetLemmatizer
 
-# Синхронно завантажуємо словники NLTK при першому імпорті модуля,
-# щоб не блокувати асинхронний цикл подій пізніше.
-try:
-    nltk.data.find("corpora/wordnet")
-except LookupError:
-    nltk.download("wordnet")
-    # omw-1.4 потрібен для нових версій wordnet
-    nltk.download("omw-1.4")
-
 
 class TextNormalizer:
     """
     Відповідає за лематизацію (зведення слів до початкової форми).
-    Працює з українською (через pymorphy3) та англійською (через nltk).
+    Використовує ліниве завантаження (Lazy Loading) словників, щоб не блокувати Event Loop при старті.
     """
 
     def __init__(self):
-        # lang='uk' автоматично підтягне словники з pymorphy3-dicts-uk
-        self.morph_uk = pymorphy3.MorphAnalyzer(lang="uk")
-        self.lemmatizer_en = WordNetLemmatizer()
+        self._morph_uk = None
+        self._lemmatizer_en = None
+        self._nltk_downloaded = False
 
-    def normalize(self, text: str) -> str:
-        """Перетворює 'смаженої курки' -> 'смажений курка', 'apples' -> 'apple'."""
+    def _get_morph_uk(self) -> pymorphy3.MorphAnalyzer:
+        """Лінива ініціалізація українського аналізатора."""
+        if self._morph_uk is None:
+            self._morph_uk = pymorphy3.MorphAnalyzer(lang="uk")
+        return self._morph_uk
+
+    def _get_lemmatizer_en(self) -> WordNetLemmatizer:
+        """Лінива ініціалізація англійського лематизатора та завантаження NLTK."""
+        if not self._nltk_downloaded:
+            try:
+                nltk.data.find("corpora/wordnet")
+            except LookupError:
+                nltk.download("wordnet", quiet=True)
+                nltk.download("omw-1.4", quiet=True)
+            self._nltk_downloaded = True
+
+        if self._lemmatizer_en is None:
+            self._lemmatizer_en = WordNetLemmatizer()
+        return self._lemmatizer_en
+
+    def normalize(self, text: str, locale: str = "uk") -> str:
+        """Нормалізує текст відповідно до вказаної мови (locale)."""
         words = text.lower().split()
         normalized_words = []
 
         for word in words:
-            # Перевіряємо, чи слово містить кирилицю (українська)
-            if re.search(r"[а-яїієґ]", word):
-                # parse повертає список розборів, беремо найбільш ймовірний [0]
-                parsed = self.morph_uk.parse(word)[0]
-                # normal_form - це називний відмінок, однина
+            # Очищаємо від пунктуації перед лематизацією
+            clean_word = re.sub(r"[^\w\s]", "", word)
+            if not clean_word:
+                continue
+
+            # Логіка нормалізації залежить від переданої локалі
+            if locale == "uk":
+                parsed = self._get_morph_uk().parse(clean_word)[0]
                 normalized_words.append(parsed.normal_form)
-
-            # Перевіряємо, чи слово містить латиницю (англійська)
-            elif re.search(r"[a-z]", word):
-                # Лематизуємо англійське слово
-                normalized_words.append(self.lemmatizer_en.lemmatize(word))
-
+            elif locale == "en":
+                normalized_words.append(self._get_lemmatizer_en().lemmatize(clean_word))
             else:
-                # Якщо це цифри або спецсимволи (хоча ми їх вже мали б відфільтрувати)
-                normalized_words.append(word)
+                # Fallback для інших мов: просто залишаємо очищене слово
+                normalized_words.append(clean_word)
 
         return " ".join(normalized_words)
 
 
-# Створюємо єдиний (синглтон) екземпляр нормалізатора для перевикористання,
-# оскільки ініціалізація словників — це "важка" операція.
+# Створюємо єдиний (синглтон) екземпляр нормалізатора
 normalizer = TextNormalizer()

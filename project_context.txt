@@ -69,6 +69,9 @@ PROJECT STRUCTURE:
                     meal_repository.py
             external_api/
                 openfoodfacts_client.py
+        locales/
+            en/
+            uk/
         worker/
             tasks.py
             __init__.py
@@ -207,6 +210,8 @@ services:
     environment:
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
+    volumes:
+      - .:/app
     depends_on:
       - db
       - redis
@@ -263,6 +268,9 @@ arq>=0.26.0
 litellm>=1.35.0
 zxing-cpp>=2.2.0
 Pillow>=10.3.0
+
+# Localization
+aiogram-i18n[fluent]>=1.4.0
 
 # Utilities
 httpx>=0.27.0
@@ -632,6 +640,7 @@ def downgrade() -> None:
     # ### end Alembic commands ###
 
 --- FILE: app\config.py ---
+from aiogram_i18n.cores.fluent_runtime_core import FluentRuntimeCore
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -655,6 +664,12 @@ class Settings(BaseSettings):
 
     # AI & External APIs
     OPENAI_API_KEY: SecretStr | None = None
+    LLM_TEXT_MODEL: str = "gpt-4o-mini"
+    LLM_VISION_MODEL: str = "gpt-4o-mini"
+    LLM_VOICE_MODEL: str = "whisper-1"
+
+    # Database Search settings
+    FUZZY_SEARCH_THRESHOLD: float = 0.2
 
     # App Settings
     ENVIRONMENT: str = "development"
@@ -673,6 +688,9 @@ class Settings(BaseSettings):
 # Створюємо глобальний об'єкт налаштувань
 settings = Settings()  # type: ignore
 
+# Глобальне ядро перекладів (використовується і в Middleware, і у фонових задачах)
+i18n_core = FluentRuntimeCore(path="app/locales/{locale}/messages.ftl")
+
 
 --- FILE: app\main.py ---
 import logging
@@ -683,6 +701,8 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import Update
+from aiogram_i18n import I18nMiddleware
+from aiogram_i18n.cores.fluent_runtime_core import FluentRuntimeCore
 from arq import create_pool
 from arq.connections import RedisSettings
 from fastapi import FastAPI, Request
@@ -691,7 +711,7 @@ from redis.asyncio import Redis
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.db import DbSessionMiddleware
-from app.config import settings
+from app.config import i18n_core, settings
 
 # Налаштування логування
 logging.basicConfig(
@@ -715,6 +735,11 @@ redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
 storage = RedisStorage(redis=redis_fsm)
 
 dp = Dispatcher(storage=storage)
+
+# --- ДОДАНО: Налаштування i18n ---
+i18n_middleware = I18nMiddleware(core=i18n_core, default_locale="uk")
+i18n_middleware.setup(dispatcher=dp)
+# ---------------------------------
 
 # Реєстрація Middleware та роутерів
 dp.update.middleware(DbSessionMiddleware())
@@ -780,6 +805,7 @@ from aiogram import Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
+from aiogram_i18n import I18nContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.states.settings import SettingsState
@@ -791,34 +817,38 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, session: AsyncSession):
+async def cmd_start(message: Message, session: AsyncSession, i18n: I18nContext):
     """Реєстрація користувача та вітальне повідомлення."""
     if not message.from_user:
         return
 
-    # Використовуємо UserService для отримання або створення профілю [cite: 108-110]
     user, is_new = await UserService.get_or_create_user(message.from_user.id, session)
 
-    text = (
-        "👋 <b>Привіт! Я твій OptiFood AI помічник.</b>\n\n"
-        "🍏 Надішли мені фото етикетки або просто напиши, що ти з'їв.\n"
-        "📊 Натисни /log, щоб подивитися свою статистику за сьогодні."
-    )
-    await message.answer(text)
+    # I18nContext автоматично визначив мову користувача і підставив переклад!
+    await message.answer(i18n.get("start-welcome"))
+
+
+@router.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext, i18n: I18nContext):
+    """Глобальне скасування будь-якого активного стану FSM."""
+    current_state = await state.get_state()
+    if current_state is None:
+        await message.answer(i18n.get("cancel-no-active"))
+        return
+    await state.clear()
+    await message.answer(i18n.get("cancel-success"), reply_markup=None)
 
 
 @router.message(Command("settings"))
-async def cmd_settings(message: Message, state: FSMContext):
+async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
     """Запускає процес налаштування цілей користувача."""
     await state.set_state(SettingsState.waiting_for_calorie_goal)
-    await message.answer(
-        "🎯 <b>Налаштування цілей</b>\n\nВведи свою денну норму калорій (наприклад: 2000):"
-    )
+    await message.answer(i18n.get("settings-prompt"))
 
 
 @router.message(SettingsState.waiting_for_calorie_goal)
 async def process_calorie_goal(
-    message: Message, state: FSMContext, session: AsyncSession
+    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
 ):
     """Обробка введення цілі калорій."""
     if not message.text or not message.from_user:
@@ -826,59 +856,49 @@ async def process_calorie_goal(
 
     try:
         goal = int(message.text.strip())
-        if goal < 500 or goal > 10000:
+        if goal < 500 or goal > 20000:
             raise ValueError
     except ValueError:
-        return await message.answer(
-            "❌ Будь ласка, введи реальне число калорій (від 500 до 10000)."
-        )
+        return await message.answer(i18n.get("settings-invalid-goal"))
 
-    # Оновлення цілі через UserService [cite: 110-111]
     success = await UserService.update_calorie_goal(message.from_user.id, goal, session)
-
     if success:
-        await message.answer(
-            f"✅ Твою денну норму успішно встановлено: <b>{goal} ккал</b>!"
-        )
+        await message.answer(i18n.get("settings-success", goal=goal))
     else:
-        await message.answer("❌ Виникла помилка. Спробуй спочатку натиснути /start.")
-
+        await message.answer(i18n.get("settings-error"))
     await state.clear()
 
 
 @router.message(Command("log"))
-async def cmd_log(message: Message, session: AsyncSession):
+async def cmd_log(message: Message, session: AsyncSession, i18n: I18nContext):
     """Виводить статистику за день, використовуючи AnalyticsService."""
     if not message.from_user:
         return
-
-    # Тепер викликаємо винесений AnalyticsService
     stats = await AnalyticsService.get_daily_statistics(message.from_user.id, session)
 
     if not stats:
-        return await message.answer(
-            "❌ Я не знайшов тебе у базі. Будь ласка, натисни /start."
-        )
-
+        return await message.answer(i18n.get("log-user-not-found"))
     if not stats["has_meals"]:
-        return await message.answer(
-            "🍽 <b>Сьогодні ти ще нічого не записував.</b>\nНадішли мені опис їжі або фото!"
+        return await message.answer(i18n.get("log-no-meals"))
+
+    await message.answer(
+        i18n.get(
+            "log-stats",
+            date=stats["date_str"],
+            progress=stats["progress_bar"],
+            percent=stats["percent"],
+            total_cal=stats["total_cal"],
+            goal=stats["goal"],
+            left_cal=stats["left_cal"],
+            total_prot=stats["total_prot"],
+            total_fat=stats["total_fat"],
+            total_carb=stats["total_carb"],
         )
-
-    text = (
-        f"📊 <b>Твоя статистика за сьогодні ({stats['date_str']}):</b>\n\n"
-        f"🎯 <b>Прогрес:</b> [{stats['progress_bar']}] {stats['percent']}%\n"
-        f"🔥 <b>Калорії:</b> {stats['total_cal']} / {stats['goal']} ккал\n"
-        f"🍽 <b>Залишилось:</b> {stats['left_cal']} ккал\n\n"
-        f"🥩 <b>Білки:</b> {stats['total_prot']} г\n"
-        f"🧈 <b>Жири:</b> {stats['total_fat']} г\n"
-        f"🍞 <b>Вуглеводи:</b> {stats['total_carb']} г"
     )
-
-    await message.answer(text)
 
 
 --- FILE: app\bot\handlers\food.py ---
+import asyncio
 import io
 
 from aiogram import Bot, F, Router
@@ -886,7 +906,9 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
+from aiogram_i18n import I18nContext
 from arq.connections import ArqRedis
+from arq.jobs import JobStatus
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.inline import get_edit_meal_keyboard
@@ -895,72 +917,124 @@ from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 
 router = Router()
 
+
+async def watchdog_task(
+    bot: Bot, chat_id: int, message_id: int, job, i18n: I18nContext, timeout: int = 30
+):
+    """Слідкує за виконанням задачі. Якщо воркер не впорався за таймаут - інформує користувача."""
+    await asyncio.sleep(timeout)
+    try:
+        status = await job.status()
+        if status != JobStatus.complete:
+            await bot.edit_message_text(
+                chat_id=chat_id, message_id=message_id, text=i18n.get("status-timeout")
+            )
+    except Exception:
+        # Повідомлення вже видалено воркером (успіх) або його видалив сам користувач
+        pass
+
+
 # ==========================================
 # ОБРОБКА ВХІДНИХ ДАНИХ (PHOTO, TEXT, VOICE)
 # ==========================================
 
 
-@router.message(F.photo, StateFilter(default_state))
-async def handle_food_photo(message: Message, bot: Bot, arq_pool: ArqRedis):
+@router.message(F.photo)
+async def handle_food_photo(
+    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext, i18n: I18nContext
+):
     """Приймає фото, завантажує його в пам'ять і передає воркеру."""
     if not message.photo or not isinstance(message.from_user, User):
         return
 
-    # 🎯 Беремо мову клієнта (за замовчуванням "uk", якщо користувач приховав її в налаштуваннях конфіденційності)
+    # Автоматично скидаємо будь-який завислий стан (запобігає "пасткам FSM")
+    await state.clear()
+
+    # 🎯 Отримуємо мову клієнта (за замовчуванням "uk")
     user_language = message.from_user.language_code or "uk"
 
-    status_msg = await message.reply("🔍 <b>Аналізую фото... (до 15 секунд)</b>")
+    status_msg = await message.reply(i18n.get("status-analyzing-photo"))
 
     file_in_memory = io.BytesIO()
     await bot.download(message.photo[-1], destination=file_in_memory)
     image_bytes = file_in_memory.getvalue()
 
-    await arq_pool.enqueue_job(
+    job = await arq_pool.enqueue_job(
         "process_food_image_task",
         image_bytes=image_bytes,
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
-        user_language=user_language,  # 🎯 Передаємо мову в чергу задач
+        user_language=user_language,
     )
+    if job:
+        asyncio.create_task(
+            watchdog_task(
+                bot, message.chat.id, status_msg.message_id, job, i18n, timeout=30
+            )
+        )
 
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
-async def handle_food_text(message: Message, arq_pool: ArqRedis):
+async def handle_food_text(
+    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext, i18n: I18nContext
+):
     """Приймає текст і передає його воркеру для парсингу."""
     if not message.text or not isinstance(message.from_user, User):
         return
 
-    status_msg = await message.reply("🧠 <b>Аналізую твій запис...</b>")
+    user_language = message.from_user.language_code or "uk"
 
-    await arq_pool.enqueue_job(
+    status_msg = await message.reply(i18n.get("status-analyzing-text"))
+
+    job = await arq_pool.enqueue_job(
         "process_food_text_task",
         text=message.text,
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
+        user_language=user_language,
     )
+    if job:
+        asyncio.create_task(
+            watchdog_task(
+                bot, message.chat.id, status_msg.message_id, job, i18n, timeout=15
+            )
+        )
 
 
-@router.message(F.voice, StateFilter(default_state))
-async def handle_food_voice(message: Message, bot: Bot, arq_pool: ArqRedis):
+@router.message(F.voice)
+async def handle_food_voice(
+    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext, i18n: I18nContext
+):
     """Приймає голос, завантажує і передає на транскрибацію воркеру."""
     if not message.voice or not isinstance(message.from_user, User):
         return
 
-    status_msg = await message.reply("🎧 <b>Слухаю повідомлення...</b>")
+    # Автоматично скидаємо будь-який завислий стан
+    await state.clear()
+
+    user_language = message.from_user.language_code or "uk"
+    status_msg = await message.reply(i18n.get("status-listening-voice"))
 
     file_in_memory = io.BytesIO()
     await bot.download(message.voice, destination=file_in_memory)
     voice_bytes = file_in_memory.getvalue()
 
-    await arq_pool.enqueue_job(
+    job = await arq_pool.enqueue_job(
         "process_food_voice_task",
         voice_bytes=voice_bytes,
         user_telegram_id=message.from_user.id,
         chat_id=message.chat.id,
         status_msg_id=status_msg.message_id,
+        user_language=user_language,
     )
+    if job:
+        asyncio.create_task(
+            watchdog_task(
+                bot, message.chat.id, status_msg.message_id, job, i18n, timeout=45
+            )
+        )
 
 
 # ==========================================
@@ -970,7 +1044,7 @@ async def handle_food_voice(message: Message, bot: Bot, arq_pool: ArqRedis):
 
 @router.callback_query(F.data.startswith("weight_"), FoodLogState.waiting_for_weight)
 async def process_weight_selection(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession, i18n: I18nContext
 ):
     """Обробляє вибір ваги (кнопки 100г, 200г або 'інша')."""
     if not callback.data or not isinstance(callback.message, Message):
@@ -978,9 +1052,7 @@ async def process_weight_selection(
 
     action = callback.data.split("_")[1]
     if action == "custom":
-        await callback.message.edit_text(
-            "✍️ <b>Введи вагу в грамах (наприклад, 150):</b>"
-        )
+        await callback.message.edit_text(i18n.get("weight-prompt"))
         return
 
     try:
@@ -992,7 +1064,7 @@ async def process_weight_selection(
     product_info = data.get("product")
 
     if not product_info:
-        await callback.answer("❌ Дані втрачено.", show_alert=True)
+        await callback.answer(i18n.get("data-lost"), show_alert=True)
         await state.clear()
         return
 
@@ -1002,39 +1074,42 @@ async def process_weight_selection(
     )
 
     if result.get("status") == "success":
-        text = (
-            f"✅ <b>Записано!</b>\n\n"
-            f"🍏 <b>{result['product_name']}</b> ({weight}г)\n"
-            f"🔥 {result['cal']} ккал | 🥩 {result['prot']}г | 🧈 {result['fat']}г | 🍞 {result['carb']}г"
+        # Використовуємо i18n з передачею всіх макросів як змінних
+        text = i18n.get(
+            "save-success-detailed",
+            name=result["product_name"],
+            weight=weight,
+            cal=result["cal"],
+            prot=result["prot"],
+            fat=result["fat"],
+            carb=result["carb"],
         )
         await callback.message.edit_text(text)
     else:
-        await callback.message.edit_text("❌ Помилка збереження.")
+        await callback.message.edit_text(i18n.get("save-error"))
 
     await state.clear()
 
 
 @router.message(FoodLogState.waiting_for_weight, F.text)
 async def process_custom_weight_text(
-    message: Message, state: FSMContext, session: AsyncSession
+    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
 ):
     """Обробляє ручне введення ваги текстом."""
-    # ПЕРЕВІРКА 1: Перевірка на None для тексту повідомлення
     if not message.text or not message.from_user:
         return
 
     try:
         weight = float(message.text.replace(",", ".").strip())
     except (ValueError, AttributeError):
-        await message.reply("❌ Введи коректне число.")
+        await message.reply(i18n.get("weight-invalid"))
         return
 
     data = await state.get_data()
     product_info = data.get("product")
 
-    # ПЕРЕВІРКА 2: Type Guard для product_info перед передачею в оркестратор
     if not isinstance(product_info, dict):
-        await message.reply("❌ Помилка: дані продукту втрачено.")
+        await message.reply(i18n.get("data-lost"))
         await state.clear()
         return
 
@@ -1044,17 +1119,20 @@ async def process_custom_weight_text(
     )
 
     if result.get("status") == "success":
+        # Використовуємо короткий i18n ключ
         await message.reply(
-            f"✅ Записано: <b>{result.get('product_name')}</b> ({weight}г)"
+            i18n.get(
+                "save-success-short", name=result.get("product_name"), weight=weight
+            )
         )
     else:
-        await message.reply("❌ Помилка збереження.")
-
-    await state.clear()
+        await message.reply(i18n.get("save-error"))
 
 
 @router.callback_query(F.data.startswith("edit_weight_"))
-async def process_edit_meal_button(callback: CallbackQuery, state: FSMContext):
+async def process_edit_meal_button(
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+):
     """Запускає процес редагування ваги існуючого запису."""
     if not callback.data or not isinstance(callback.message, Message):
         return
@@ -1063,31 +1141,29 @@ async def process_edit_meal_button(callback: CallbackQuery, state: FSMContext):
     await state.update_data(edit_item_id=item_id)
     await state.set_state(EditWeightState.waiting_for_new_weight)
 
-    await callback.message.reply("✍️ <b>Введи нову вагу (грами):</b>")
+    await callback.message.reply(i18n.get("edit-weight-prompt"))
     await callback.answer()
 
 
 @router.message(EditWeightState.waiting_for_new_weight, F.text)
 async def process_edit_meal_weight_text(
-    message: Message, state: FSMContext, session: AsyncSession
+    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
 ):
     """Оновлює вагу ітема в базі через Orchestrator."""
-    # ПЕРЕВІРКА 3: Перевірка тексту для replace
     if not message.text:
         return
 
     try:
         new_weight = float(message.text.replace(",", ".").strip())
     except (ValueError, AttributeError):
-        await message.reply("❌ Введи число.")
+        await message.reply(i18n.get("weight-invalid"))
         return
 
     data = await state.get_data()
     item_id = data.get("edit_item_id")
 
-    # ПЕРЕВІРКА 4: Type Guard для item_id перед передачею (очікуємо int)
     if not isinstance(item_id, int):
-        await message.reply("❌ Не вдалося знайти запис для редагування.")
+        await message.reply(i18n.get("edit-not-found"))
         await state.clear()
         return
 
@@ -1096,10 +1172,10 @@ async def process_edit_meal_weight_text(
 
     if result.get("status") == "success":
         await message.reply(
-            f"✅ Оновлено: <b>{result['food_name']}</b> тепер {new_weight}г"
+            i18n.get("edit-success", name=result["food_name"], weight=new_weight)
         )
     else:
-        await message.reply("❌ Не вдалося оновити.")
+        await message.reply(i18n.get("edit-error"))
 
     await state.clear()
 
@@ -1111,40 +1187,57 @@ async def process_edit_meal_weight_text(
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-def get_weight_keyboard(default_weight: float) -> InlineKeyboardMarkup:
+from app.config import i18n_core
+
+
+def get_weight_keyboard(
+    default_weight: float, locale: str = "uk"
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    
     sizes = []
-    
+
     if default_weight and default_weight not in [50.0, 100.0, 200.0, 300.0]:
-        builder.button(text=f"⚖️ {default_weight}г (Упаковка)", callback_data=f"weight_{default_weight}")
+        btn_text = i18n_core.get("kb-weight-pack", locale=locale, weight=default_weight)
+        builder.button(text=btn_text, callback_data=f"weight_{default_weight}")
         sizes.append(1)
-    
-    builder.button(text="⚖️ 50г", callback_data="weight_50")
-    builder.button(text="⚖️ 100г", callback_data="weight_100")
-    builder.button(text="⚖️ 200г", callback_data="weight_200")
-    builder.button(text="⚖️ 300г", callback_data="weight_300")
+
+    builder.button(
+        text=i18n_core.get("kb-weight-50", locale=locale), callback_data="weight_50"
+    )
+    builder.button(
+        text=i18n_core.get("kb-weight-100", locale=locale), callback_data="weight_100"
+    )
+    builder.button(
+        text=i18n_core.get("kb-weight-200", locale=locale), callback_data="weight_200"
+    )
+    builder.button(
+        text=i18n_core.get("kb-weight-300", locale=locale), callback_data="weight_300"
+    )
     sizes.extend([2, 2])
-    
-    builder.button(text="✍️ Ввести іншу вагу", callback_data="weight_custom")
+
+    builder.button(
+        text=i18n_core.get("kb-weight-custom", locale=locale),
+        callback_data="weight_custom",
+    )
     sizes.append(1)
-    
+
     builder.adjust(*sizes)
-    
-    # Цей return має бути на рівні з builder (без зайвих відступів)
     return builder.as_markup()
 
-def get_edit_meal_keyboard(items: list[dict]) -> InlineKeyboardMarkup:
+
+def get_edit_meal_keyboard(
+    items: list[dict], locale: str = "uk"
+) -> InlineKeyboardMarkup:
     """Генерує кнопки для зміни ваги кожного продукту в прийомі їжі."""
     builder = InlineKeyboardBuilder()
-    
+
     for item in items:
-        builder.button(text=f"✏️ Змінити вагу: {item['name']}", callback_data=f"edit_weight_{item['id']}")
-        
+        btn_text = i18n_core.get("kb-edit-weight", locale=locale, name=item["name"])
+        builder.button(text=btn_text, callback_data=f"edit_weight_{item['id']}")
+
     builder.adjust(1)
-    
-    # Цей return має бути строго поза циклом for
     return builder.as_markup()
+
 
 --- FILE: app\bot\middlewares\db.py ---
 from typing import Callable, Dict, Any, Awaitable
@@ -1257,9 +1350,9 @@ class FoodOrchestrator:
         return await MealRepository.save_parsed_items(user_telegram_id, items, session)
 
     async def process_voice_log(
-        self, voice_bytes: bytes, user_telegram_id: int, session: AsyncSession
+        self, voice_bytes: bytes, user_telegram_id: int, session: AsyncSession, user_language: str
     ) -> dict:
-        transcribed_text = await transcribe_voice(voice_bytes)
+        transcribed_text = await transcribe_voice(voice_bytes, user_language)
         if not transcribed_text:
             return {"status": "error", "message": "voice_recognition_failed"}
 
@@ -1568,7 +1661,7 @@ async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
 
     try:
         response = await client.chat.completions.create(
-            model="gpt-4o-mini",  # Дешевша модель для структурованого парсингу [cite: 11]
+            model=settings.LLM_TEXT_MODEL,
             messages=[{"role": "system", "content": prompt}],
             temperature=0.1,
             response_format={"type": "json_object"},  # Гарантує валідний JSON
@@ -1609,8 +1702,7 @@ from app.config import settings
 
 
 async def analyze_food_image(
-    image_bytes: bytes, user_language: str
-) -> Optional[List[Dict[str, Any]]]:
+    image_bytes: bytes, ) -> Optional[List[Dict[str, Any]]]:
     """
     Скіл: Використовує OpenAI Vision для розпізнавання їжі на фотографії.
     Повертає структурований JSON з оцінкою продуктів та їх макросів. [cite: 151]
@@ -1679,7 +1771,7 @@ async def analyze_food_image(
 
     try:
         response = await client.chat.completions.create(
-            model="gpt-4o-mini",  # Найбільш вигідна за ціною Vision модель
+            model=settings.LLM_VISION_MODEL,
             messages=[
                 {
                     "role": "user",
@@ -1943,34 +2035,38 @@ normalizer = TextNormalizer()
 
 --- FILE: app\core\skills\voice.py ---
 import io
+
 from openai import AsyncOpenAI
+
 from app.config import settings
 
-async def transcribe_voice(voice_bytes: bytes) -> str | None:
+
+async def transcribe_voice(voice_bytes: bytes, user_language: str) -> str | None:
     """
     Скіл: Використовує OpenAI Whisper для перетворення голосового повідомлення в текст.
     """
     if not settings.OPENAI_API_KEY:
         print("Відсутній OPENAI_API_KEY")
         return None
-        
+
     client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY.get_secret_value())
-    
+
     # OpenAI API вимагає, щоб об'єкт файлу мав атрибут 'name' із розширенням
     audio_file = io.BytesIO(voice_bytes)
     audio_file.name = "voice.ogg"
-    
+
     try:
         transcription = await client.audio.transcriptions.create(
-            model="whisper-1",
+            model=settings.LLM_VOICE_MODEL,
             file=audio_file,
-            language="uk" # Підказуємо моделі очікувану мову для кращої точності
+            language=user_language,  # Підказуємо моделі очікувану мову для кращої точності
         )
         return transcription.text
-        
+
     except Exception as e:
         print(f"Помилка OpenAI Whisper: {e}")
         return None
+
 
 --- FILE: app\core\skills\__init__.py ---
 
@@ -2172,9 +2268,10 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 --- FILE: app\infrastructure\database\repositories\meal_repository.py ---
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.infrastructure.database.models import Meal, MealItem, Product, User
 
 
@@ -2194,7 +2291,7 @@ class MealRepository:
         food_name: str, session: AsyncSession
     ) -> Product | None:
         """Level 2 AI Pipeline: Локальний пошук у БД через Fuzzy Search (pg_trgm)."""
-        similarity_threshold = 0.2
+        similarity_threshold = settings.FUZZY_SEARCH_THRESHOLD
 
         stmt = (
             select(Product)
@@ -2208,11 +2305,11 @@ class MealRepository:
     async def save_parsed_items(
         telegram_id: int, items: list, session: AsyncSession
     ) -> dict:
+
         db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
         if not db_user:
             return {"status": "error", "message": "user_not_found"}
 
-        # Явна ініціалізація нулями для уникнення проблем з NOT NULL
         new_meal = Meal(
             user_id=db_user.id,
             total_calories=0.0,
@@ -2223,11 +2320,42 @@ class MealRepository:
         session.add(new_meal)
         await session.flush()
 
-        added_items = []
+        # 1. Збираємо всі унікальні штрих-коди та назви для BULK-запиту
+        barcodes_to_search = set()
+        names_to_search = set()
+        valid_items = []
+
         for item in items:
             if not isinstance(item, dict):
                 continue
+            valid_items.append(item)
+            if item.get("barcode"):
+                barcodes_to_search.add(str(item["barcode"]).strip())
+            if item.get("name"):
+                names_to_search.add(item["name"])
 
+        # 2. Робимо ОДИН запит до БД замість N+1
+        existing_products = {}
+        if barcodes_to_search or names_to_search:
+            conditions = []
+            if barcodes_to_search:
+                conditions.append(Product.barcode.in_(barcodes_to_search))
+            if names_to_search:
+                conditions.append(Product.name.in_(names_to_search))
+
+            prod_stmt = select(Product).where(or_(*conditions))
+            result = await session.execute(prod_stmt)
+
+            # Будуємо словник для швидкого пошуку в пам'яті (пріоритет штрих-коду)
+            for prod in result.scalars().all():
+                if prod.barcode:
+                    existing_products[f"bc_{prod.barcode}"] = prod
+                existing_products[f"nm_{prod.name}"] = prod
+
+        added_items = []
+
+        # 3. Обробляємо ітеми
+        for item in valid_items:
             amount = float(item.get("amount", 1.0))
             unit = item.get("unit", "г").lower()
 
@@ -2238,8 +2366,6 @@ class MealRepository:
                 weight = round(amount * grams_per_unit, 1)
 
             multiplier = weight / 100.0
-
-            # Безпечне отримання числових значень (захист від None)
             cal = round(item.get("calories_per_100g", 0) * multiplier, 1)
             prot = round(item.get("protein_per_100g", 0) * multiplier, 1)
             fat = round(item.get("fat_per_100g", 0) * multiplier, 1)
@@ -2250,34 +2376,33 @@ class MealRepository:
             new_meal.total_fat += fat
             new_meal.total_carbs += carb
 
-            raw_barcode = item.get("barcode")
-            barcode = str(raw_barcode).strip() if raw_barcode else ""
-            db_product = None
+            barcode = str(item.get("barcode", "")).strip()
+            food_name = item.get("name", "Невідомо")
 
-            if barcode:
-                prod_stmt = select(Product).where(Product.barcode == barcode).limit(1)
-                db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
-
-            if not db_product:
-                food_name = item.get("name", "Невідомо")
-                name_stmt = select(Product).where(Product.name == food_name).limit(1)
-                db_product = (await session.execute(name_stmt)).scalar_one_or_none()
+            # Шукаємо в пам'яті (за O(1))
+            db_product = existing_products.get(
+                f"bc_{barcode}"
+            ) or existing_products.get(f"nm_{food_name}")
 
             if not db_product:
                 db_product = Product(
-                    name=item.get("name", "Невідомо"),
+                    name=food_name,
                     brand=item.get("brand", "AI"),
-                    barcode=item.get("barcode", ""),
+                    barcode=barcode,
                     calories_per_100g=item.get("calories_per_100g", 0),
                     protein_per_100g=item.get("protein_per_100g", 0),
                     fat_per_100g=item.get("fat_per_100g", 0),
                     carbs_per_100g=item.get("carbs_per_100g", 0),
                     source=item.get("source", "ai"),
-                    default_weight=100.0,  # Захист NOT NULL
-                    confidence_score=1.0,  # Захист NOT NULL
+                    default_weight=100.0,
+                    confidence_score=1.0,
                 )
                 session.add(db_product)
-                await session.flush()
+                await (
+                    session.flush()
+                )  # Flush потрібен, щоб отримати db_product.id для MealItem
+                # Додаємо в локальний кеш, щоб не дублювати, якщо в одному масиві два однакових нових продукти
+                existing_products[f"nm_{food_name}"] = db_product
 
             meal_item = MealItem(
                 meal_id=new_meal.id,
@@ -2331,13 +2456,12 @@ class MealRepository:
         barcode = str(raw_barcode).strip() if raw_barcode else ""
         db_product = None
 
+        conditions = [Product.name == product["name"]]
         if barcode:
-            prod_stmt = select(Product).where(Product.barcode == barcode).limit(1)
-            db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
+            conditions.append(Product.barcode == barcode)
 
-        if not db_product:
-            name_stmt = select(Product).where(Product.name == product["name"]).limit(1)
-            db_product = (await session.execute(name_stmt)).scalar_one_or_none()
+        stmt = select(Product).where(or_(*conditions)).limit(1)
+        db_product = (await session.execute(stmt)).scalar_one_or_none()
 
         if not db_product:
             db_product = Product(
@@ -2393,43 +2517,54 @@ class MealRepository:
         item_id: int, new_weight: float, session: AsyncSession
     ) -> dict:
         """Оновлення ваги вже існуючого ітема з перерахунком макросів прийому їжі."""
-        item_stmt = select(MealItem).where(MealItem.id == item_id)
-        meal_item = (await session.execute(item_stmt)).scalar_one_or_none()
-        if not meal_item:
-            return {"status": "error", "message": "item_not_found"}
 
-        prod_stmt = select(Product).where(Product.id == meal_item.product_id)
-        db_product = (await session.execute(prod_stmt)).scalar_one_or_none()
+        # ОПТИМІЗАЦІЯ + БЛОКУВАННЯ: Витягуємо MealItem, Product та Meal одним JOIN-запитом
+        # та блокуємо ці рядки (Pessimistic Locking) для уникнення Race Conditions.
+        stmt = (
+            select(MealItem, Product, Meal)
+            .join(Product, MealItem.product_id == Product.id)
+            .join(Meal, MealItem.meal_id == Meal.id)
+            .where(MealItem.id == item_id)
+            .with_for_update()
+        )
 
-        meal_stmt = select(Meal).where(Meal.id == meal_item.meal_id)
-        meal = (await session.execute(meal_stmt)).scalar_one_or_none()
+        result = await session.execute(stmt)
+        row = result.first()
 
-        if not db_product or not meal:
+        if not row:
             return {"status": "error", "message": "data_integrity_error"}
 
+        # Розпаковуємо результат
+        meal_item, db_product, meal = row.tuple()
+
+        # Віднімаємо старі значення від загальної суми прийому їжі [cite: 210]
         meal.total_calories -= meal_item.calculated_calories
         meal.total_protein -= meal_item.calculated_protein
         meal.total_fat -= meal_item.calculated_fat
         meal.total_carbs -= meal_item.calculated_carbs
 
+        # Розраховуємо нові значення на основі нової ваги [cite: 210-211]
         multiplier = new_weight / 100.0
         new_cal = round(db_product.calories_per_100g * multiplier, 1)
         new_prot = round(db_product.protein_per_100g * multiplier, 1)
         new_fat = round(db_product.fat_per_100g * multiplier, 1)
         new_carb = round(db_product.carbs_per_100g * multiplier, 1)
 
+        # Оновлюємо сам MealItem [cite: 211]
         meal_item.grams = new_weight
         meal_item.calculated_calories = new_cal
         meal_item.calculated_protein = new_prot
         meal_item.calculated_fat = new_fat
         meal_item.calculated_carbs = new_carb
 
+        # Додаємо нові значення до загальної суми прийому їжі [cite: 211-212]
         meal.total_calories += new_cal
         meal.total_protein += new_prot
         meal.total_fat += new_fat
         meal.total_carbs += new_carb
 
         await session.commit()
+
         return {
             "status": "success",
             "food_name": meal_item.food_name,
@@ -2446,6 +2581,8 @@ import io
 import logging
 
 from aiogram import Bot
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.redis import RedisStorage
@@ -2454,31 +2591,53 @@ from redis.asyncio import Redis
 
 from app.bot.keyboards.inline import get_edit_meal_keyboard, get_weight_keyboard
 from app.bot.states.food import FoodLogState
-from app.config import settings
+from app.config import i18n_core, settings
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.infrastructure.database.session import AsyncSessionLocal
 
 logger = logging.getLogger(__name__)
 
 
-async def _format_meal_response(result: dict, title_prefix: str = "") -> str:
+async def _format_meal_response(
+    result: dict, locale: str, title_prefix: str = ""
+) -> str:
     """Уніфікована функція для створення тексту відповіді про прийом їжі."""
-    response_text = f"✅ <b>{title_prefix} записано у щоденник:</b>\n\n"
+    header = i18n_core.get("meal-saved", locale=locale, prefix=title_prefix)
+    response_text = f"{header}\n\n"
 
     for item in result["items"]:
-        response_text += (
-            f"🍽 <b>{item['name']}</b> ({item['weight']}г)\n"
-            f"   🔥 {item['cal']} ккал | 🥩 {item['prot']}г | 🧈 {item['fat']}г | 🍞 {item['carb']}г\n"
+        # Використовуємо локалізацію для кожного окремого продукту в списку
+        item_text = i18n_core.get(
+            "meal-item-row",
+            locale=locale,
+            name=item["name"],
+            weight=item["weight"],
+            cal=item["cal"],
+            prot=item["prot"],
+            fat=item["fat"],
+            carb=item["carb"],
         )
+        response_text += f"{item_text}\n"
 
-    response_text += f"\n📊 <b>Разом за прийом:</b> {result['total_calories']} ккал"
+    footer = i18n_core.get(
+        "total-per-meal", locale=locale, cals=result["total_calories"]
+    )
+    response_text += f"\n{footer}"
     return response_text
 
 
 async def process_food_text_task(
-    ctx, text: str, user_telegram_id: int, chat_id: int, status_msg_id: int
+    ctx,
+    text: str,
+    user_telegram_id: int,
+    chat_id: int,
+    status_msg_id: int,
+    user_language: str,
 ):
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
@@ -2490,21 +2649,24 @@ async def process_food_text_task(
                 added_items_for_kb = [
                     {"id": item["id"], "name": item["name"]} for item in result["items"]
                 ]
-                response_text = await _format_meal_response(result)
+                response_text = await _format_meal_response(
+                    result, locale=user_language
+                )
 
                 await bot.send_message(
                     chat_id=chat_id,
                     text=response_text,
-                    reply_markup=get_edit_meal_keyboard(added_items_for_kb),
+                    reply_markup=get_edit_meal_keyboard(
+                        added_items_for_kb, locale=user_language
+                    ),
                 )
             else:
-                await bot.send_message(
-                    chat_id, "❌ Не вдалося розпізнати їжу. Спробуй описати інакше."
-                )
+                err_text = i18n_core.get("error-recognition", locale=user_language)
+                await bot.send_message(chat_id, err_text)
     except Exception as e:
         logger.error(f"Помилка у фоновій задачі (текст): {e}")
         await bot.send_message(
-            chat_id, "❌ Виникла внутрішня помилка при обробці тексту."
+            chat_id, i18n_core.get("error-internal-text", locale=user_language)
         )
     finally:
         await bot.delete_message(chat_id, status_msg_id)
@@ -2512,42 +2674,60 @@ async def process_food_text_task(
 
 
 async def process_food_voice_task(
-    ctx, voice_bytes: bytes, user_telegram_id: int, chat_id: int, status_msg_id: int
+    ctx,
+    voice_bytes: bytes,
+    user_telegram_id: int,
+    chat_id: int,
+    status_msg_id: int,
+    user_language: str,
 ):
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
             result = await orchestrator.process_voice_log(
-                voice_bytes, user_telegram_id, session
+                voice_bytes, user_telegram_id, session, user_language
             )
 
             if result.get("status") == "error":
-                await bot.send_message(
-                    chat_id, "❌ Не вдалося розпізнати голос або їжу."
-                )
+                err_text = i18n_core.get("error-recognition", locale=user_language)
+                await bot.send_message(chat_id, err_text)
                 return
 
             transcribed_text = result.get("transcribed_text", "")
-            await bot.send_message(
-                chat_id, f"🗣 <b>Ти сказав:</b> <i>«{transcribed_text}»</i>"
+
+            # Локалізований текст транскрипції
+            transcribed_msg = i18n_core.get(
+                "voice-transcribed", locale=user_language, text=transcribed_text
             )
+            await bot.send_message(chat_id, transcribed_msg)
 
             if result.get("status") == "success":
                 added_items_for_kb = [
                     {"id": item["id"], "name": item["name"]} for item in result["items"]
                 ]
-                response_text = await _format_meal_response(result, "з голосу")
+                response_text = await _format_meal_response(
+                    result,
+                    locale=user_language,
+                    title_prefix=i18n_core.get(
+                        "from-voice", locale=user_language, default="з голосу"
+                    ),
+                )
 
                 await bot.send_message(
                     chat_id=chat_id,
                     text=response_text,
-                    reply_markup=get_edit_meal_keyboard(added_items_for_kb),
+                    reply_markup=get_edit_meal_keyboard(
+                        added_items_for_kb, locale=user_language
+                    ),
                 )
     except Exception as e:
         logger.error(f"Помилка у фоновій задачі (голос): {e}")
         await bot.send_message(
-            chat_id, "❌ Виникла внутрішня помилка при обробці аудіо."
+            chat_id, i18n_core.get("error-internal-voice", locale=user_language)
         )
     finally:
         await bot.delete_message(chat_id, status_msg_id)
@@ -2562,14 +2742,16 @@ async def process_food_image_task(
     status_msg_id: int,
     user_language: str,
 ):
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN.get_secret_value())
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
     storage = RedisStorage(redis=redis_fsm)
 
     try:
         async with AsyncSessionLocal() as session:
             orchestrator = FoodOrchestrator()
-            # Передаємо мову в оркестратор:
             result = await orchestrator.process_image_log(
                 image_bytes, user_telegram_id, session, user_language
             )
@@ -2585,17 +2767,21 @@ async def process_food_image_task(
                 await state.update_data(product=product_info)
                 await state.set_state(FoodLogState.waiting_for_weight)
 
-                text = (
-                    f"🍏 <b>{product_info['name']}</b> ({product_info['brand']})\n\n"
-                    f"📊 <b>На 100г:</b>\n"
-                    f"🔥 {product_info['calories_per_100g']} ккал | 🥩 {product_info['protein_per_100g']}г\n\n"
-                    f"👇 <b>Обери вагу, яку ти з'їв:</b>"
+                # Локалізований текст для знайденого штрих-коду
+                text = i18n_core.get(
+                    "barcode-found",
+                    locale=user_language,
+                    name=product_info["name"],
+                    brand=product_info.get("brand", "AI"),
+                    cal=product_info["calories_per_100g"],
+                    prot=product_info["protein_per_100g"],
                 )
+
                 await bot.send_message(
                     chat_id,
                     text,
                     reply_markup=get_weight_keyboard(
-                        product_info.get("default_weight", 100.0)
+                        product_info.get("default_weight", 100.0), locale=user_language
                     ),
                 )
                 return
@@ -2604,27 +2790,43 @@ async def process_food_image_task(
                 added_items_for_kb = [
                     {"id": item["id"], "name": item["name"]} for item in result["items"]
                 ]
-                response_text = await _format_meal_response(result, "по фото")
+                response_text = await _format_meal_response(
+                    result,
+                    locale=user_language,
+                    title_prefix=i18n_core.get(
+                        "from-photo", locale=user_language, default="по фото"
+                    ),
+                )
 
                 await bot.send_message(
                     chat_id=chat_id,
                     text=response_text,
-                    reply_markup=get_edit_meal_keyboard(added_items_for_kb),
+                    reply_markup=get_edit_meal_keyboard(
+                        added_items_for_kb, locale=user_language
+                    ),
                 )
             else:
                 msg = result.get("message")
-                err_text = "❌ Не вдалося розпізнати їжу на фото."
+                err_text = i18n_core.get("error-recognition", locale=user_language)
+
+                # Локалізовані специфічні помилки
                 if msg == "user_not_found":
-                    err_text = "❌ Я не знайшов тебе у базі. Натисни /start."
+                    err_text = i18n_core.get(
+                        "error-user-not-found", locale=user_language
+                    )
                 elif msg == "barcode_not_found_in_db":
-                    err_text = f"🔍 Штрих-код <code>{result.get('barcode', '')}</code> не знайдено."
+                    err_text = i18n_core.get(
+                        "error-barcode-not-found",
+                        locale=user_language,
+                        barcode=result.get("barcode", ""),
+                    )
 
                 await bot.send_message(chat_id, err_text)
 
     except Exception as e:
         logger.error(f"Помилка у фоновій задачі (фото): {e}")
         await bot.send_message(
-            chat_id, "❌ Виникла внутрішня помилка при обробці фото."
+            chat_id, i18n_core.get("error-internal-image", locale=user_language)
         )
     finally:
         await bot.delete_message(chat_id, status_msg_id)

@@ -6,7 +6,7 @@ from app.core.skills.barcode import detect_barcode
 from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.ocr import analyze_food_image
 from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
-from app.core.skills.pre_parser import FastPreParser
+from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.redis_client import FoodCache
@@ -20,16 +20,25 @@ class FoodOrchestrator:
     """
 
     async def process_text_log(
-        self, text: str, user_telegram_id: int, session: AsyncSession
+        self,
+        text: str,
+        user_telegram_id: int,
+        session: AsyncSession,
+        user_language: str = "uk",
     ) -> dict:
-        # 1. Спроба швидкого парсингу (Level 1)
-        parsed_data = FastPreParser.parse_simple_query(text)
-        search_query = parsed_data["food_name"] if parsed_data else text.lower().strip()
-        search_query = normalizer.normalize(search_query)
+        # 1. Спроба швидкого парсингу (Level 1) з урахуванням локалі
+        parsed_data = FoodParserPipeline.parse_simple_query(text, locale=user_language)
+
+        if parsed_data:
+            search_query = parsed_data["food_name"]
+        else:
+            search_query = normalizer.normalize(
+                text.lower().strip(), locale=user_language
+            )
 
         # 2. Визначення складності запиту
         is_complex = len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
-            word in text for word in [" і ", " та ", ",", " з "]
+            word in text for word in [" і ", " та ", ",", " з ", " and ", " with "]
         )
 
         items = None
@@ -49,6 +58,8 @@ class FoodOrchestrator:
         # 4. Fallback до LLM (Level 3)
         if not items:
             items = await analyze_food_text(text)
+            # ДОДАНО: передаємо user_language
+            items = await analyze_food_text(text, user_language=user_language)
             if not items:
                 return {"status": "error", "message": "recognition_failed"}
 
@@ -60,14 +71,18 @@ class FoodOrchestrator:
         return await MealRepository.save_parsed_items(user_telegram_id, items, session)
 
     async def process_voice_log(
-        self, voice_bytes: bytes, user_telegram_id: int, session: AsyncSession, user_language: str
+        self,
+        voice_bytes: bytes,
+        user_telegram_id: int,
+        session: AsyncSession,
+        user_language: str,
     ) -> dict:
         transcribed_text = await transcribe_voice(voice_bytes, user_language)
         if not transcribed_text:
             return {"status": "error", "message": "voice_recognition_failed"}
 
         result = await self.process_text_log(
-            transcribed_text, user_telegram_id, session
+            transcribed_text, user_telegram_id, session, user_language
         )
         result["transcribed_text"] = transcribed_text
         return result

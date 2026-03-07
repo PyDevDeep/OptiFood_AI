@@ -1,4 +1,3 @@
-import inspect
 import json
 import time
 from typing import Any, Dict, List, Optional
@@ -6,9 +5,12 @@ from typing import Any, Dict, List, Optional
 from openai import AsyncOpenAI
 
 from app.config import settings
+from app.core.constants import NUTRITION_TEXT_PROMPT
 
 
-async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
+async def analyze_food_text(
+    text: str, user_language: str = "uk"
+) -> Optional[List[Dict[str, Any]]]:
     """
     Скіл: Використовує OpenAI для аналізу тексту про їжу.
     Повертає стандартизований список словників або None. [cite: 120]
@@ -18,38 +20,7 @@ async def analyze_food_text(text: str) -> Optional[List[Dict[str, Any]]]:
 
     client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY.get_secret_value())
 
-    # Оптимізований системний промпт для економії токенів та точності [cite: 13, 121]
-    prompt = inspect.cleandoc(f"""
-        Analyze food text and return ONLY a JSON object with "items".
-        
-        CRITICAL RULES:
-        1. Context & Exclusions: If the user says they DID NOT eat something, DO NOT include it.
-        2. Fractions & Math: Calculate actual eaten weight for `amount`.
-        3. Estimations & Volumes: Realistically estimate missing weights. Note that "0.5" or "0.33" of a drink means 500 ml or 330 ml respectively.
-        4. Metrics: If unit is "г" or "мл", grams_per_unit MUST be 1.0.
-        5. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion weight.
-        6. Inclusions (Drinks): ALWAYS include drinks (cola, juice, alcohol, coffee, tea). Only ignore literal medicine/pills. 
-        7. Language (CRITICAL): The `name` field MUST be in the EXACT SAME language as the input text (e.g., if input is Spanish, output Spanish; if Ukrainian, output Ukrainian).
-
-        Structure:
-        {{
-          "items": [
-            {{
-              "name": "string (in the same language as the input)",
-              "brand": "AI Estimate",
-              "calories_per_100g": float,
-              "protein_per_100g": float,
-              "fat_per_100g": float,
-              "carbs_per_100g": float,
-              "amount": float,
-              "unit": "г" | "шт" | "мл",
-              "grams_per_unit": float
-            }}
-          ]
-        }}
-
-        Input: "{text}"
-        """)
+    prompt = NUTRITION_TEXT_PROMPT.format(text=text, user_language=user_language)
 
     try:
         response = await client.chat.completions.create(

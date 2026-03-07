@@ -51,3 +51,39 @@ def get_edit_meal_keyboard(
 
     builder.adjust(1)
     return builder.as_markup()
+
+
+def get_edit_item_weight_keyboard(locale: str = "uk") -> InlineKeyboardMarkup:
+    """Генерує клавіатуру для швидкої зміни ваги існуючого запису."""
+    builder = InlineKeyboardBuilder()
+
+    # Кнопки зі стандартною вагою
+    builder.button(
+        text=i18n_core.get("kb-weight-50", locale=locale), callback_data="ew_val_50"
+    )
+    builder.button(
+        text=i18n_core.get("kb-weight-100", locale=locale), callback_data="ew_val_100"
+    )
+    builder.button(
+        text=i18n_core.get("kb-weight-200", locale=locale), callback_data="ew_val_200"
+    )
+    builder.button(
+        text=i18n_core.get("kb-weight-300", locale=locale), callback_data="ew_val_300"
+    )
+
+    # Кнопка для ручного вводу (перехід до вводу текстом)
+    builder.button(
+        text=i18n_core.get("kb-weight-custom", locale=locale),
+        callback_data="ew_val_custom",
+    )
+
+    # Кнопка скасування
+    builder.button(
+        text=i18n_core.get("kb-cancel", locale=locale, default="❌ Скасувати"),
+        callback_data="ew_cancel",
+    )
+
+    # Компонуємо: 2 кнопки в рядку, потім ще 2, потім 1, і ще 1 велика
+    builder.adjust(2, 2, 1, 1)
+
+    return builder.as_markup()

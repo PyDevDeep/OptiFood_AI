@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -37,7 +38,13 @@ bot = Bot(
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
 redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
-storage = RedisStorage(redis=redis_fsm)
+storage = RedisStorage(
+    redis=redis_fsm,
+    state_ttl=timedelta(hours=2),  # Стан FSM скинеться через 2 години
+    data_ttl=timedelta(
+        hours=2
+    ),  # Усі дані стану (наприклад, product_info) також видаляться
+)
 
 dp = Dispatcher(storage=storage)
 

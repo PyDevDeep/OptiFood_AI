@@ -1,5 +1,6 @@
 import io
 import logging
+from datetime import timedelta
 
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
@@ -169,7 +170,9 @@ async def process_food_image_task(
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
-    storage = RedisStorage(redis=redis_fsm)
+    storage = RedisStorage(
+        redis=redis_fsm, state_ttl=timedelta(hours=2), data_ttl=timedelta(hours=2)
+    )
 
     try:
         async with AsyncSessionLocal() as session:

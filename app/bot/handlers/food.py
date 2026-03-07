@@ -11,7 +11,10 @@ from arq.connections import ArqRedis
 from arq.jobs import JobStatus
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.bot.keyboards.inline import get_edit_meal_keyboard
+from app.bot.keyboards.inline import (
+    get_edit_item_weight_keyboard,
+    get_edit_meal_keyboard,
+)
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 
@@ -233,7 +236,7 @@ async def process_custom_weight_text(
 async def process_edit_meal_button(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Запускає процес редагування ваги існуючого запису."""
+    """Запускає процес редагування ваги, показуючи клавіатуру швидкого вибору."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
@@ -241,8 +244,73 @@ async def process_edit_meal_button(
     await state.update_data(edit_item_id=item_id)
     await state.set_state(EditWeightState.waiting_for_new_weight)
 
-    await callback.message.reply(i18n.get("edit-weight-prompt"))
+    user_language = callback.from_user.language_code or "uk"
+
+    # Замість простого тексту відправляємо клавіатуру з вибором
+    await callback.message.reply(
+        i18n.get("edit-weight-prompt"),
+        reply_markup=get_edit_item_weight_keyboard(locale=user_language),
+    )
     await callback.answer()
+
+
+@router.callback_query(
+    F.data.startswith("ew_val_"), StateFilter(EditWeightState.waiting_for_new_weight)
+)
+async def process_edit_weight_selection(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession, i18n: I18nContext
+):
+    """Обробляє натискання на кнопки зі швидкою вагою."""
+    if not callback.data or not isinstance(callback.message, Message):
+        return
+
+    action = callback.data.split("_")[-1]
+
+    # Якщо натиснули "Інша вага" - просто просимо ввести текст
+    if action == "custom":
+        await callback.message.edit_text(i18n.get("weight-prompt"))
+        return
+
+    try:
+        new_weight = float(action)
+    except ValueError:
+        return
+
+    data = await state.get_data()
+    item_id = data.get("edit_item_id")
+
+    if not isinstance(item_id, int):
+        await callback.answer(i18n.get("edit-not-found"), show_alert=True)
+        await state.clear()
+        return
+
+    orchestrator = FoodOrchestrator()
+    result = await orchestrator.update_meal_item_weight(item_id, new_weight, session)
+
+    if result.get("status") == "success":
+        await callback.message.edit_text(
+            i18n.get("edit-success", name=result["food_name"], weight=new_weight)
+        )
+    else:
+        await callback.message.edit_text(i18n.get("edit-error"))
+
+    await state.clear()
+
+
+@router.callback_query(
+    F.data == "ew_cancel", StateFilter(EditWeightState.waiting_for_new_weight)
+)
+async def process_edit_weight_cancel(
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+):
+    """Обробка кнопки 'Скасувати'."""
+    await state.clear()
+    if isinstance(callback.message, Message):
+        # Видаляємо повідомлення з кнопками, щоб не засмічувати чат
+        await callback.message.delete()
+
+    # Показуємо спливаюче повідомлення (Toast) про скасування
+    await callback.answer(i18n.get("cancel-success"))
 
 
 @router.message(EditWeightState.waiting_for_new_weight, F.text)
@@ -256,6 +324,9 @@ async def process_edit_meal_weight_text(
     try:
         new_weight = float(message.text.replace(",", ".").strip())
     except (ValueError, AttributeError):
+        # 🎯 SMART FALLBACK: Якщо користувач ввів не число (наприклад, передумав і надіслав новий текст з їжею),
+        # скидаємо стан і передаємо повідомлення у головний парсер
+        await state.clear()
         await message.reply(i18n.get("weight-invalid"))
         return
 

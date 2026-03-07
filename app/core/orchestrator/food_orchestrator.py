@@ -44,26 +44,37 @@ class FoodOrchestrator:
         items = None
         # 3. Стратегія пошуку (Кеш -> БД -> LLM)
         if not is_complex:
-            items = await FoodCache.get_cached_food(search_query)
-            if items:
-                # Оновлюємо вагу з parsed_data, якщо вона там є
-                self._apply_parsed_amounts(items, parsed_data)
+            cached_result = await FoodCache.get_cached_food(search_query)  # [cite: 88]
+
+            # Перевіряємо саме на None, оскільки порожній список [] — це валідний негативний кеш
+            if cached_result is not None:
+                if len(cached_result) == 0:
+                    # Спрацював негативний кеш: запит вже був визнаний сміттям
+                    return {"status": "error", "message": "recognition_failed"}
+
+                items = cached_result
+                self._apply_parsed_amounts(items, parsed_data)  # [cite: 89]
             else:
                 db_product = await MealRepository.find_product_by_name(
                     search_query, session
-                )
+                )  # [cite: 89-90]
                 if db_product:
                     items = [self._convert_db_to_item(db_product, parsed_data)]
 
         # 4. Fallback до LLM (Level 3)
-        if not items:
-            items = await analyze_food_text(text)
-            # ДОДАНО: передаємо user_language
+        if items is None:
             items = await analyze_food_text(text, user_language=user_language)
-            if not items:
-                return {"status": "error", "message": "recognition_failed"}
 
-            # Кешуємо тільки прості успішні запити
+            if not items:
+                # Негативне кешування: зберігаємо сміттєві запити на 15 хвилин
+                if not is_complex:
+                    await FoodCache.set_cached_food(search_query, [], ttl_seconds=900)
+                return {
+                    "status": "error",
+                    "message": "recognition_failed",
+                }  # [cite: 90-91]
+
+            # Кешуємо успішні запити на стандартні 24 години
             if not is_complex:
                 await FoodCache.set_cached_food(search_query, items)
 

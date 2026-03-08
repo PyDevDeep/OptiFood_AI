@@ -19,6 +19,11 @@ from app.infrastructure.database.session import AsyncSessionLocal
 
 logger = logging.getLogger(__name__)
 
+bot = Bot(
+    token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
+    default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+)
+
 
 async def _format_meal_response(
     result: dict, locale: str, title_prefix: str = ""
@@ -62,10 +67,19 @@ async def process_food_text_task(
     )
     try:
         async with AsyncSessionLocal() as session:
-            orchestrator = FoodOrchestrator()
-            # ДОДАНО: user_language у виклик
-            result = await orchestrator.process_text_log(
-                text, user_telegram_id, session, user_language
+            # 1. AI отримує дані (БЕЗ SESSION)
+            items = await FoodOrchestrator.process_text_log(text, user_language)
+
+            if not items:
+                err_text = i18n_core.get("error-recognition", locale=user_language)
+                await bot.send_message(chat_id, err_text)
+                return
+
+            # 2. NutritionService зберігає їх у БД (З SESSION)
+            from app.core.services.nutrition_service import NutritionService
+
+            result = await NutritionService.process_and_save_meal(
+                user_telegram_id, items, session
             )
 
             if result.get("status") == "success":
@@ -97,166 +111,91 @@ async def process_food_text_task(
 
 
 async def process_food_voice_task(
-    ctx,
-    voice_bytes: bytes,
-    user_telegram_id: int,
-    chat_id: int,
-    status_msg_id: int,
-    user_language: str,
+    ctx, voice_bytes: bytes, user_telegram_id: int, chat_id: int, user_language: str
 ):
-    bot = Bot(
-        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
+    """Обробка голосового повідомлення. Жодного прокидання сесії в AI-шар."""
     try:
+        # 1. AI отримує дані (БЕЗ SESSION)
+        result = await FoodOrchestrator.process_voice_log(voice_bytes, user_language)
+
+        if result.get("status") != "success" or not result.get("items"):
+            # Тут має бути твій імпорт локалізації, залишаю як у тебе було
+            err_text = i18n_core.get("error-recognition", locale=user_language)
+            await bot.send_message(chat_id, err_text)
+            return
+
+        items = result["items"]
+        transcribed_text = result.get("transcribed_text", "")
+
         async with AsyncSessionLocal() as session:
-            orchestrator = FoodOrchestrator()
-            result = await orchestrator.process_voice_log(
-                voice_bytes, user_telegram_id, session, user_language
+            # 2. NutritionService зберігає розраховані дані в БД (З SESSION)
+            from app.core.services.nutrition_service import NutritionService
+
+            save_result = await NutritionService.process_and_save_meal(
+                user_telegram_id, items, session
             )
 
-            if result.get("status") == "error":
-                err_text = i18n_core.get("error-recognition", locale=user_language)
-                await bot.send_message(chat_id, err_text)
-                return
-
-            transcribed_text = result.get("transcribed_text", "")
-
-            # Локалізований текст транскрипції
-            transcribed_msg = i18n_core.get(
-                "voice-transcribed", locale=user_language, text=transcribed_text
+        if save_result.get("status") == "success":
+            # Твоя стара логіка UI-відповіді (хоча її теж треба буде винести з часом)
+            meal_id = save_result["meal_id"]
+            formatted_response = await _format_meal_response(save_result, user_language)
+            success_text = f"🗣 <i>{transcribed_text}</i>\n\n" + formatted_response
+            keyboard = get_edit_meal_keyboard(meal_id, user_language)
+            await bot.send_message(chat_id, success_text, reply_markup=keyboard)
+        else:
+            await bot.send_message(
+                chat_id, i18n_core.get("error-db-save", locale=user_language)
             )
-            await bot.send_message(chat_id, transcribed_msg)
 
-            if result.get("status") == "success":
-                added_items_for_kb = [
-                    {"id": item["id"], "name": item["name"]} for item in result["items"]
-                ]
-                response_text = await _format_meal_response(
-                    result,
-                    locale=user_language,
-                    title_prefix=i18n_core.get(
-                        "from-voice", locale=user_language, default="з голосу"
-                    ),
-                )
-
-                await bot.send_message(
-                    chat_id=chat_id,
-                    text=response_text,
-                    reply_markup=get_edit_meal_keyboard(
-                        added_items_for_kb, locale=user_language
-                    ),
-                )
     except Exception as e:
-        logger.error(f"Помилка у фоновій задачі (голос): {e}")
+        logger.error(f"Voice task error: {e}", exc_info=True)
         await bot.send_message(
-            chat_id, i18n_core.get("error-internal-voice", locale=user_language)
+            chat_id, i18n_core.get("error-internal", locale=user_language)
         )
-    finally:
-        await bot.delete_message(chat_id, status_msg_id)
-        await bot.session.close()
 
 
 async def process_food_image_task(
-    ctx,
-    image_bytes: bytes,
-    user_telegram_id: int,
-    chat_id: int,
-    status_msg_id: int,
-    user_language: str,
+    ctx, image_bytes: bytes, user_telegram_id: int, chat_id: int, user_language: str
 ):
-    bot = Bot(
-        token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
-    redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
-    storage = RedisStorage(
-        redis=redis_fsm, state_ttl=timedelta(hours=2), data_ttl=timedelta(hours=2)
-    )
-
+    """Обробка фото та штрихкодів. Розділення логіки розпізнавання та збереження."""
     try:
+        # 1. AI / Barcode отримує дані (БЕЗ SESSION)
+        result = await FoodOrchestrator.process_image_log(image_bytes, user_language)
+
+        items_to_save = []
+        if result.get("status") == "barcode_found":
+            # Загортаємо один продукт у список для масового збереження
+            items_to_save = [result["product"]]
+        elif result.get("status") == "success" and result.get("items"):
+            items_to_save = result["items"]
+        else:
+            err_text = i18n_core.get("error-recognition-image", locale=user_language)
+            await bot.send_message(chat_id, err_text)
+            return
+
         async with AsyncSessionLocal() as session:
-            orchestrator = FoodOrchestrator()
-            result = await orchestrator.process_image_log(
-                image_bytes, user_telegram_id, session, user_language
+            # 2. NutritionService зберігає масив даних (З SESSION)
+            from app.core.services.nutrition_service import NutritionService
+
+            save_result = await NutritionService.process_and_save_meal(
+                user_telegram_id, items_to_save, session
             )
 
-            if result.get("status") == "barcode_found":
-                product_info = result["product"]
-                state = FSMContext(
-                    storage=storage,
-                    key=StorageKey(
-                        bot_id=bot.id, chat_id=chat_id, user_id=user_telegram_id
-                    ),
-                )
-                await state.update_data(product=product_info)
-                await state.set_state(FoodLogState.waiting_for_weight)
-
-                # Локалізований текст для знайденого штрих-коду
-                text = i18n_core.get(
-                    "barcode-found",
-                    locale=user_language,
-                    name=product_info["name"],
-                    brand=product_info.get("brand", "AI"),
-                    cal=product_info["calories_per_100g"],
-                    prot=product_info["protein_per_100g"],
-                )
-
-                await bot.send_message(
-                    chat_id,
-                    text,
-                    reply_markup=get_weight_keyboard(
-                        product_info.get("default_weight", 100.0), locale=user_language
-                    ),
-                )
-                return
-
-            if result.get("status") == "success":
-                added_items_for_kb = [
-                    {"id": item["id"], "name": item["name"]} for item in result["items"]
-                ]
-                response_text = await _format_meal_response(
-                    result,
-                    locale=user_language,
-                    title_prefix=i18n_core.get(
-                        "from-photo", locale=user_language, default="по фото"
-                    ),
-                )
-
-                await bot.send_message(
-                    chat_id=chat_id,
-                    text=response_text,
-                    reply_markup=get_edit_meal_keyboard(
-                        added_items_for_kb, locale=user_language
-                    ),
-                )
-            else:
-                msg = result.get("message")
-                err_text = i18n_core.get("error-recognition", locale=user_language)
-
-                # Локалізовані специфічні помилки
-                if msg == "user_not_found":
-                    err_text = i18n_core.get(
-                        "error-user-not-found", locale=user_language
-                    )
-                elif msg == "barcode_not_found_in_db":
-                    err_text = i18n_core.get(
-                        "error-barcode-not-found",
-                        locale=user_language,
-                        barcode=result.get("barcode", ""),
-                    )
-
-                await bot.send_message(chat_id, err_text)
+        if save_result.get("status") == "success":
+            meal_id = save_result["meal_id"]
+            success_text = await _format_meal_response(save_result, user_language)
+            keyboard = get_edit_meal_keyboard(meal_id, user_language)
+            await bot.send_message(chat_id, success_text, reply_markup=keyboard)
+        else:
+            await bot.send_message(
+                chat_id, i18n_core.get("error-db-save", locale=user_language)
+            )
 
     except Exception as e:
-        logger.error(f"Помилка у фоновій задачі (фото): {e}")
+        logger.error(f"Image task error: {e}", exc_info=True)
         await bot.send_message(
-            chat_id, i18n_core.get("error-internal-image", locale=user_language)
+            chat_id, i18n_core.get("error-internal", locale=user_language)
         )
-    finally:
-        await bot.delete_message(chat_id, status_msg_id)
-        await storage.close()
-        await bot.session.close()
 
 
 class WorkerSettings:

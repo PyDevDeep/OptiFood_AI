@@ -72,9 +72,12 @@ class NutritionService:
         meal_item, db_product, meal = await MealRepository.get_locked_item_data(
             item_id, session
         )
-        if not meal_item:
+
+        # ЖОРСТКА ПЕРЕВІРКА ВСІХ СУТНОСТЕЙ ДЛЯ PYLANCE
+        if not meal_item or not db_product or not meal:
             return {"status": "error", "message": "data_integrity_error"}
 
+        # Тепер Pylance гарантовано знає, що meal та db_product не None
         # 2. Віднімаємо старі значення
         meal.total_calories -= meal_item.calculated_calories
         meal.total_protein -= meal_item.calculated_protein
@@ -92,7 +95,7 @@ class NutritionService:
             new_weight,
         )
 
-        # 4. Застосовуємо оновлення до моделей (SQLAlchemy відстежить зміни)
+        # 4. Застосовуємо оновлення до моделей
         meal_item.grams = calc["weight"]
         meal_item.calculated_calories = calc["cal"]
         meal_item.calculated_protein = calc["prot"]

@@ -17,6 +17,8 @@ from app.bot.keyboards.inline import (
 )
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
+from app.core.services.nutrition_service import NutritionService
+from app.infrastructure.database.repositories.meal_repository import MealRepository
 
 router = Router()
 
@@ -171,9 +173,9 @@ async def process_weight_selection(
         await state.clear()
         return
 
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.save_custom_weight_meal(
-        callback.from_user.id, product_info, weight, session
+    calc = NutritionService.calculate_custom_weight(product_info, weight)
+    result = await MealRepository.save_custom_weight_meal(
+        callback.from_user.id, product_info, calc, session
     )
 
     if result.get("status") == "success":
@@ -216,9 +218,10 @@ async def process_custom_weight_text(
         await state.clear()
         return
 
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.save_custom_weight_meal(
-        message.from_user.id, product_info, weight, session
+    # Викликаємо сервіс для математики і репозиторій для збереження
+    calc = NutritionService.calculate_custom_weight(product_info, weight)
+    result = await MealRepository.save_custom_weight_meal(
+        message.from_user.id, product_info, calc, session
     )
 
     if result.get("status") == "success":
@@ -284,8 +287,7 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.update_meal_item_weight(item_id, new_weight, session)
+    result = await NutritionService.update_item_weight(item_id, new_weight, session)
 
     if result.get("status") == "success":
         await callback.message.edit_text(
@@ -338,8 +340,7 @@ async def process_edit_meal_weight_text(
         await state.clear()
         return
 
-    orchestrator = FoodOrchestrator()
-    result = await orchestrator.update_meal_item_weight(item_id, new_weight, session)
+    result = await NutritionService.update_item_weight(item_id, new_weight, session)
 
     if result.get("status") == "success":
         await message.reply(

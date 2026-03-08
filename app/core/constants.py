@@ -42,7 +42,10 @@ NUTRITION_VISION_PROMPT = inspect.cleandoc("""
         - AGGREGATE: Group mixed dishes (salads, soups, stews) into ONE item with a HIGHLY DESCRIPTIVE name.
         - DECOMPOSE: Strictly separate main dishes, side dishes, sauces, and drinks on the same plate (e.g., Meat, Fries, and Sauce are THREE items).
         - Ignore non-food items (bones, wrappers).
-    2. Portions: Estimate the ACTUAL visible amount. If half-eaten, estimate ONLY the remaining portion.
+    2. VISUAL SCALE & PORTIONS (MANDATORY): 
+        - DO NOT guess weight blindly. You MUST actively look for comparative objects (forks, spoons, hands, coins, plates, cups) to establish a visual scale.
+        - Estimate the ACTUAL visible amount based on these reference markers (e.g., if a standard fork is ~20cm, use it to calculate the volume of the steak).
+        - If the food is half-eaten, estimate ONLY the remaining portion.
     3. Weight & Units: `unit`="г" or "мл" -> `amount` is total weight, `grams_per_unit`=1.0. If `unit`="шт" -> `amount` is count, `grams_per_unit` is weight of 1 piece.
     4. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion size.
     5. Output Language (CRITICAL): ALL values in the `name` field MUST be translated into the language for locale '{user_language}'.

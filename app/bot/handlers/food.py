@@ -16,7 +16,6 @@ from app.bot.keyboards.inline import (
     get_edit_meal_keyboard,
 )
 from app.bot.states.food import EditWeightState, FoodLogState
-from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.database.repositories.meal_repository import MealRepository
 
@@ -26,7 +25,8 @@ router = Router()
 async def watchdog_task(
     bot: Bot, chat_id: int, message_id: int, job, i18n: I18nContext, timeout: int = 30
 ):
-    """Слідкує за виконанням задачі. Якщо воркер не впорався за таймаут - інформує користувача."""
+    """Слідкує за виконанням задачі.
+    Якщо воркер не впорався за таймаут - інформує користувача."""
     await asyncio.sleep(timeout)
     try:
         status = await job.status()
@@ -173,6 +173,7 @@ async def process_weight_selection(
         await state.clear()
         return
 
+    # ВИПРАВЛЕНО: Використовуємо ізольовану логіку NutritionService та MealRepository
     calc = NutritionService.calculate_custom_weight(product_info, weight)
     result = await MealRepository.save_custom_weight_meal(
         callback.from_user.id, product_info, calc, session
@@ -218,14 +219,13 @@ async def process_custom_weight_text(
         await state.clear()
         return
 
-    # Викликаємо сервіс для математики і репозиторій для збереження
+    # ВИПРАВЛЕНО: Використовуємо ізольовану логіку
     calc = NutritionService.calculate_custom_weight(product_info, weight)
     result = await MealRepository.save_custom_weight_meal(
         message.from_user.id, product_info, calc, session
     )
 
     if result.get("status") == "success":
-        # Використовуємо короткий i18n ключ
         await message.reply(
             i18n.get(
                 "save-success-short", name=result.get("product_name"), weight=weight
@@ -249,7 +249,6 @@ async def process_edit_meal_button(
 
     user_language = callback.from_user.language_code or "uk"
 
-    # Замість простого тексту відправляємо клавіатуру з вибором
     await callback.message.reply(
         i18n.get("edit-weight-prompt"),
         reply_markup=get_edit_item_weight_keyboard(locale=user_language),
@@ -269,7 +268,6 @@ async def process_edit_weight_selection(
 
     action = callback.data.split("_")[-1]
 
-    # Якщо натиснули "Інша вага" - просто просимо ввести текст
     if action == "custom":
         await callback.message.edit_text(i18n.get("weight-prompt"))
         return
@@ -287,6 +285,7 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
+    # ВИПРАВЛЕНО: Використовуємо доменний сервіс для перерахунку та оновлення
     result = await NutritionService.update_item_weight(item_id, new_weight, session)
 
     if result.get("status") == "success":
@@ -308,10 +307,8 @@ async def process_edit_weight_cancel(
     """Обробка кнопки 'Скасувати'."""
     await state.clear()
     if isinstance(callback.message, Message):
-        # Видаляємо повідомлення з кнопками, щоб не засмічувати чат
         await callback.message.delete()
 
-    # Показуємо спливаюче повідомлення (Toast) про скасування
     await callback.answer(i18n.get("cancel-success"))
 
 
@@ -319,15 +316,13 @@ async def process_edit_weight_cancel(
 async def process_edit_meal_weight_text(
     message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
 ):
-    """Оновлює вагу ітема в базі через Orchestrator."""
+    """Оновлює вагу ітема в базі."""
     if not message.text:
         return
 
     try:
         new_weight = float(message.text.replace(",", ".").strip())
     except (ValueError, AttributeError):
-        # 🎯 SMART FALLBACK: Якщо користувач ввів не число (наприклад, передумав і надіслав новий текст з їжею),
-        # скидаємо стан і передаємо повідомлення у головний парсер
         await state.clear()
         await message.reply(i18n.get("weight-invalid"))
         return
@@ -340,6 +335,7 @@ async def process_edit_meal_weight_text(
         await state.clear()
         return
 
+    # ВИПРАВЛЕНО: Використовуємо доменний сервіс для перерахунку та оновлення
     result = await NutritionService.update_item_weight(item_id, new_weight, session)
 
     if result.get("status") == "success":

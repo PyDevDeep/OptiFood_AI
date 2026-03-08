@@ -22,9 +22,15 @@ class Settings(BaseSettings):
 
     # AI & External APIs
     OPENAI_API_KEY: SecretStr | None = None
+
+    PINECONE_API_KEY: SecretStr | None = None
     LLM_TEXT_MODEL: str = "gpt-4o-mini"
     LLM_VISION_MODEL: str = "gpt-4o-mini"
     LLM_VOICE_MODEL: str = "whisper-1"
+
+    # Pinecone vector store settings
+    PINECONE_API_KEY: SecretStr | None = None
+    PINECONE_INDEX_NAME: str = "optifood"
 
     # Database Search settings
     FUZZY_SEARCH_THRESHOLD: float = 0.2

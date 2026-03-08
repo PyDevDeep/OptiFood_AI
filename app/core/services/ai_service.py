@@ -48,6 +48,19 @@ class AIService:
             return None
 
     @classmethod
+    async def generate_embedding(cls, text: str) -> Optional[list[float]]:
+        """Генерує векторне представлення тексту для семантичного пошуку."""
+        client = cls._get_client()
+        try:
+            response = await client.embeddings.create(
+                model="text-embedding-3-small", input=text, encoding_format="float"
+            )
+            return response.data[0].embedding
+        except Exception as e:
+            logger.error(f"Помилка LLM Embedding API: {e}")
+            return None
+
+    @classmethod
     async def analyze_image(
         cls, prompt: str, image_bytes: bytes, temperature: float = 0.1
     ) -> Optional[dict]:

@@ -32,11 +32,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-  # НАШ ОСНОВНИЙ СЕРВІС (FastAPI + Webhook)
+
+  # API ТА БОТ
   api:
     build: .
     container_name: optifood_api
-    # Спочатку міграції, потім запуск API
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     restart: always
     env_file: .env
@@ -51,11 +51,12 @@ services:
       redis:
         condition: service_healthy
 
-  # НАШ ФОНОВИЙ ВОРКЕР (ARQ)
+  # CELERY ВОРКЕР (ОБРОБКА ЗАВДАНЬ)
   worker:
     build: .
     container_name: optifood_worker
-    command: arq app.worker.tasks.WorkerSettings
+    # Використовуємо твою нову команду для Celery
+    command: celery -A app.worker.celery_app worker --loglevel=INFO -c 4
     restart: always
     env_file: .env
     environment:
@@ -66,6 +67,20 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  # CELERY BEAT (ПЛАНУВАЛЬНИК - необов'язково, але корисно для регулярних тасків)
+  beat:
+    build: .
+    container_name: optifood_beat
+    command: celery -A app.worker.celery_app beat --loglevel=INFO
+    restart: always
+    env_file: .env
+    environment:
+      - POSTGRES_HOST=db
+      - REDIS_HOST=redis
+    depends_on:
+      - redis
+      - worker
 
 volumes:
   postgres_data:

@@ -7,8 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
 from aiogram_i18n import I18nContext
-from arq.connections import ArqRedis
-from arq.jobs import JobStatus
+from celery.result import AsyncResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.inline import (
@@ -18,25 +17,69 @@ from app.bot.keyboards.inline import (
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.database.repositories.meal_repository import MealRepository
+from app.utils.formatter import TelegramFormatter
+from app.worker.tasks import (
+    process_food_image_task,
+    process_food_text_task,
+    process_food_voice_task,
+)
 
 router = Router()
 
 
 async def watchdog_task(
-    bot: Bot, chat_id: int, message_id: int, job, i18n: I18nContext, timeout: int = 30
+    bot: Bot,
+    chat_id: int,
+    message_id: int,
+    task_id: str,
+    i18n: I18nContext,
+    timeout: int = 30,
 ):
-    """Слідкує за виконанням задачі.
-    Якщо воркер не впорався за таймаут - інформує користувача."""
-    await asyncio.sleep(timeout)
-    try:
-        status = await job.status()
-        if status != JobStatus.complete:
-            await bot.edit_message_text(
-                chat_id=chat_id, message_id=message_id, text=i18n.get("status-timeout")
-            )
-    except Exception:
-        # Повідомлення вже видалено воркером (успіх) або його видалив сам користувач
-        pass
+    """Слідкує за Celery-задачею, забирає сирі дані і формує UI."""
+    task = AsyncResult(task_id)
+    elapsed = 0
+
+    # Асинхронний поллінг результату Celery
+    while not task.ready() and elapsed < timeout:
+        await asyncio.sleep(1)
+        elapsed += 1
+
+    await bot.delete_message(chat_id, message_id)
+
+    if not task.ready():
+        await bot.send_message(chat_id, i18n.get("status-timeout"))
+        return
+
+    result = task.result  # Отримуємо чистий dict від воркера
+
+    if result.get("status") == "success":
+        # Форматуємо текст тут, у контексті бота!
+        response_text = TelegramFormatter.format_meal_response(result, i18n)
+
+        added_items_for_kb = [
+            {"id": item["id"], "name": item["name"]} for item in result["items"]
+        ]
+        keyboard = get_edit_meal_keyboard(added_items_for_kb, locale=i18n.locale)
+
+        await bot.send_message(
+            chat_id=chat_id, text=response_text, reply_markup=keyboard
+        )
+    elif result.get("status") == "barcode_found":
+        # Специфічна обробка штрих-коду
+        product_info = result["product"]
+        text = i18n.get(
+            "barcode-found",
+            name=product_info["name"],
+            brand=product_info.get("brand", "AI"),
+            cal=product_info["calories_per_100g"],
+            prot=product_info["protein_per_100g"],
+        )
+        # Клавіатуру для ваги імпортуй і додай сюди, якщо вона є у твоєму inline.py
+        await bot.send_message(chat_id, text)
+    else:
+        # Форматуємо помилку
+        error_text = TelegramFormatter.format_meal_response(result, i18n)
+        await bot.send_message(chat_id=chat_id, text=error_text)
 
 
 # ==========================================
@@ -46,79 +89,64 @@ async def watchdog_task(
 
 @router.message(F.photo)
 async def handle_food_photo(
-    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext, i18n: I18nContext
+    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext
 ):
-    """Приймає фото, завантажує його в пам'ять і передає воркеру."""
+    """Приймає фото, завантажує його в пам'ять і передає Celery-воркеру."""
     if not message.photo or not isinstance(message.from_user, User):
         return
 
-    # Автоматично скидаємо будь-який завислий стан (запобігає "пасткам FSM")
     await state.clear()
-
-    # 🎯 Отримуємо мову клієнта (за замовчуванням "uk")
     user_language = message.from_user.language_code or "uk"
-
     status_msg = await message.reply(i18n.get("status-analyzing-photo"))
 
     file_in_memory = io.BytesIO()
     await bot.download(message.photo[-1], destination=file_in_memory)
     image_bytes = file_in_memory.getvalue()
 
-    job = await arq_pool.enqueue_job(
-        "process_food_image_task",
-        image_bytes=image_bytes,
-        user_telegram_id=message.from_user.id,
-        chat_id=message.chat.id,
-        status_msg_id=status_msg.message_id,
-        user_language=user_language,
-    )
-    if job:
-        asyncio.create_task(
-            watchdog_task(
-                bot, message.chat.id, status_msg.message_id, job, i18n, timeout=30
-            )
+    # Виклик Celery-таски
+    task = process_food_image_task.delay(
+        image_bytes, message.from_user.id, user_language
+    )  # type: ignore
+
+    asyncio.create_task(
+        watchdog_task(
+            bot, message.chat.id, status_msg.message_id, task.id, i18n, timeout=30
         )
+    )
 
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
 async def handle_food_text(
-    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext, i18n: I18nContext
+    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext
 ):
-    """Приймає текст і передає його воркеру для парсингу."""
+    """Приймає текст і передає його Celery-воркеру для парсингу."""
     if not message.text or not isinstance(message.from_user, User):
         return
 
     user_language = message.from_user.language_code or "uk"
-
     status_msg = await message.reply(i18n.get("status-analyzing-text"))
 
-    job = await arq_pool.enqueue_job(
-        "process_food_text_task",
-        text=message.text,
-        user_telegram_id=message.from_user.id,
-        chat_id=message.chat.id,
-        status_msg_id=status_msg.message_id,
-        user_language=user_language,
-    )
-    if job:
-        asyncio.create_task(
-            watchdog_task(
-                bot, message.chat.id, status_msg.message_id, job, i18n, timeout=15
-            )
+    # Виклик Celery-таски
+    task = process_food_text_task.delay(
+        message.text, message.from_user.id, user_language
+    )  # type: ignore
+
+    asyncio.create_task(
+        watchdog_task(
+            bot, message.chat.id, status_msg.message_id, task.id, i18n, timeout=15
         )
+    )
 
 
 @router.message(F.voice)
 async def handle_food_voice(
-    message: Message, bot: Bot, arq_pool: ArqRedis, state: FSMContext, i18n: I18nContext
+    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext
 ):
-    """Приймає голос, завантажує і передає на транскрибацію воркеру."""
+    """Приймає голос, завантажує і передає на транскрибацію Celery-воркеру."""
     if not message.voice or not isinstance(message.from_user, User):
         return
 
-    # Автоматично скидаємо будь-який завислий стан
     await state.clear()
-
     user_language = message.from_user.language_code or "uk"
     status_msg = await message.reply(i18n.get("status-listening-voice"))
 
@@ -126,20 +154,16 @@ async def handle_food_voice(
     await bot.download(message.voice, destination=file_in_memory)
     voice_bytes = file_in_memory.getvalue()
 
-    job = await arq_pool.enqueue_job(
-        "process_food_voice_task",
-        voice_bytes=voice_bytes,
-        user_telegram_id=message.from_user.id,
-        chat_id=message.chat.id,
-        status_msg_id=status_msg.message_id,
-        user_language=user_language,
-    )
-    if job:
-        asyncio.create_task(
-            watchdog_task(
-                bot, message.chat.id, status_msg.message_id, job, i18n, timeout=45
-            )
+    # Виклик Celery-таски
+    task = process_food_voice_task.delay(
+        voice_bytes, message.from_user.id, user_language
+    )  # type: ignore
+
+    asyncio.create_task(
+        watchdog_task(
+            bot, message.chat.id, status_msg.message_id, task.id, i18n, timeout=45
         )
+    )
 
 
 # ==========================================
@@ -173,14 +197,12 @@ async def process_weight_selection(
         await state.clear()
         return
 
-    # ВИПРАВЛЕНО: Використовуємо ізольовану логіку NutritionService та MealRepository
     calc = NutritionService.calculate_custom_weight(product_info, weight)
     result = await MealRepository.save_custom_weight_meal(
         callback.from_user.id, product_info, calc, session
     )
 
     if result.get("status") == "success":
-        # Використовуємо i18n з передачею всіх макросів як змінних
         text = i18n.get(
             "save-success-detailed",
             name=result["product_name"],
@@ -219,7 +241,6 @@ async def process_custom_weight_text(
         await state.clear()
         return
 
-    # ВИПРАВЛЕНО: Використовуємо ізольовану логіку
     calc = NutritionService.calculate_custom_weight(product_info, weight)
     result = await MealRepository.save_custom_weight_meal(
         message.from_user.id, product_info, calc, session
@@ -285,7 +306,6 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
-    # ВИПРАВЛЕНО: Використовуємо доменний сервіс для перерахунку та оновлення
     result = await NutritionService.update_item_weight(item_id, new_weight, session)
 
     if result.get("status") == "success":
@@ -335,7 +355,6 @@ async def process_edit_meal_weight_text(
         await state.clear()
         return
 
-    # ВИПРАВЛЕНО: Використовуємо доменний сервіс для перерахунку та оновлення
     result = await NutritionService.update_item_weight(item_id, new_weight, session)
 
     if result.get("status") == "success":

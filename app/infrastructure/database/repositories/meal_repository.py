@@ -32,41 +32,33 @@ class MealRepository:
         return (await session.execute(stmt)).scalar_one_or_none()
 
     @staticmethod
-    async def save_parsed_items(
-        telegram_id: int, items: list, session: AsyncSession
+    async def save_calculated_items(
+        telegram_id: int, calculated_items: list, session: AsyncSession
     ) -> dict:
-
         db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
         if not db_user:
             return {"status": "error", "message": "user_not_found"}
 
+        # Сумуємо вже розраховані значення
         new_meal = Meal(
             user_id=db_user.id,
-            total_calories=0.0,
-            total_protein=0.0,
-            total_fat=0.0,
-            total_carbs=0.0,
+            total_calories=sum(item["cal"] for item in calculated_items),
+            total_protein=sum(item["prot"] for item in calculated_items),
+            total_fat=sum(item["fat"] for item in calculated_items),
+            total_carbs=sum(item["carb"] for item in calculated_items),
         )
         session.add(new_meal)
         await session.flush()
 
-        # 1. Збираємо всі унікальні штрих-коди та назви для BULK-запиту
-        barcodes_to_search = set()
-        names_to_search = set()
-        valid_items = []
+        barcodes_to_search = {
+            str(i["barcode"]).strip() for i in calculated_items if i.get("barcode")
+        }
+        names_to_search = {i["name"] for i in calculated_items if i.get("name")}
 
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            valid_items.append(item)
-            if item.get("barcode"):
-                barcodes_to_search.add(str(item["barcode"]).strip())
-            if item.get("name"):
-                names_to_search.add(item["name"])
-
-        # 2. Робимо ОДИН запит до БД замість N+1
         existing_products = {}
         if barcodes_to_search or names_to_search:
+            from sqlalchemy import or_
+
             conditions = []
             if barcodes_to_search:
                 conditions.append(Product.barcode.in_(barcodes_to_search))
@@ -74,42 +66,16 @@ class MealRepository:
                 conditions.append(Product.name.in_(names_to_search))
 
             prod_stmt = select(Product).where(or_(*conditions))
-            result = await session.execute(prod_stmt)
-
-            # Будуємо словник для швидкого пошуку в пам'яті (пріоритет штрих-коду)
-            for prod in result.scalars().all():
+            for prod in (await session.execute(prod_stmt)).scalars().all():
                 if prod.barcode:
                     existing_products[f"bc_{prod.barcode}"] = prod
                 existing_products[f"nm_{prod.name}"] = prod
 
         added_items = []
-
-        # 3. Обробляємо ітеми
-        for item in valid_items:
-            amount = float(item.get("amount", 1.0))
-            unit = item.get("unit", "г").lower()
-
-            if unit in ["г", "гр", "грам", "мл", "ml", "g"]:
-                weight = round(amount, 1)
-            else:
-                grams_per_unit = float(item.get("grams_per_unit", 100.0))
-                weight = round(amount * grams_per_unit, 1)
-
-            multiplier = weight / 100.0
-            cal = round(item.get("calories_per_100g", 0) * multiplier, 1)
-            prot = round(item.get("protein_per_100g", 0) * multiplier, 1)
-            fat = round(item.get("fat_per_100g", 0) * multiplier, 1)
-            carb = round(item.get("carbs_per_100g", 0) * multiplier, 1)
-
-            new_meal.total_calories += cal
-            new_meal.total_protein += prot
-            new_meal.total_fat += fat
-            new_meal.total_carbs += carb
-
+        for item in calculated_items:
             barcode = str(item.get("barcode", "")).strip()
             food_name = item.get("name", "Невідомо")
 
-            # Шукаємо в пам'яті (за O(1))
             db_product = existing_products.get(
                 f"bc_{barcode}"
             ) or existing_products.get(f"nm_{food_name}")
@@ -128,21 +94,18 @@ class MealRepository:
                     confidence_score=1.0,
                 )
                 session.add(db_product)
-                await (
-                    session.flush()
-                )  # Flush потрібен, щоб отримати db_product.id для MealItem
-                # Додаємо в локальний кеш, щоб не дублювати, якщо в одному масиві два однакових нових продукти
+                await session.flush()
                 existing_products[f"nm_{food_name}"] = db_product
 
             meal_item = MealItem(
                 meal_id=new_meal.id,
                 product_id=db_product.id,
                 food_name=db_product.name,
-                grams=weight,
-                calculated_calories=cal,
-                calculated_protein=prot,
-                calculated_fat=fat,
-                calculated_carbs=carb,
+                grams=item["weight"],
+                calculated_calories=item["cal"],
+                calculated_protein=item["prot"],
+                calculated_fat=item["fat"],
+                calculated_carbs=item["carb"],
             )
             session.add(meal_item)
             await session.flush()
@@ -151,11 +114,11 @@ class MealRepository:
                 {
                     "id": meal_item.id,
                     "name": meal_item.food_name,
-                    "weight": weight,
-                    "cal": cal,
-                    "prot": prot,
-                    "fat": fat,
-                    "carb": carb,
+                    "weight": item["weight"],
+                    "cal": item["cal"],
+                    "prot": item["prot"],
+                    "fat": item["fat"],
+                    "carb": item["carb"],
                 }
             )
 
@@ -169,18 +132,11 @@ class MealRepository:
 
     @staticmethod
     async def save_custom_weight_meal(
-        telegram_id: int, product: dict, weight: float, session: AsyncSession
+        telegram_id: int, product: dict, calc: dict, session: AsyncSession
     ) -> dict:
-        """Збереження продукту з ручним введенням ваги (наприклад, після вибору з кнопок)."""
         db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
         if not db_user:
             return {"status": "error", "message": "user_not_found"}
-
-        multiplier = weight / 100.0
-        cal_portion = round(product["calories_per_100g"] * multiplier, 1)
-        prot_portion = round(product["protein_per_100g"] * multiplier, 1)
-        fat_portion = round(product["fat_per_100g"] * multiplier, 1)
-        carb_portion = round(product["carbs_per_100g"] * multiplier, 1)
 
         raw_barcode = product.get("barcode")
         barcode = str(raw_barcode).strip() if raw_barcode else ""
@@ -203,18 +159,18 @@ class MealRepository:
                 fat_per_100g=product["fat_per_100g"],
                 carbs_per_100g=product["carbs_per_100g"],
                 source=product.get("source", "barcode_api"),
-                default_weight=100.0,  # Захист NOT NULL
-                confidence_score=1.0,  # Захист NOT NULL
+                default_weight=100.0,
+                confidence_score=1.0,
             )
             session.add(db_product)
             await session.flush()
 
         new_meal = Meal(
             user_id=db_user.id,
-            total_calories=cal_portion,
-            total_protein=prot_portion,
-            total_fat=fat_portion,
-            total_carbs=carb_portion,
+            total_calories=calc["cal"],
+            total_protein=calc["prot"],
+            total_fat=calc["fat"],
+            total_carbs=calc["carb"],
         )
         session.add(new_meal)
         await session.flush()
@@ -223,33 +179,20 @@ class MealRepository:
             meal_id=new_meal.id,
             product_id=db_product.id,
             food_name=db_product.name,
-            grams=weight,
-            calculated_calories=cal_portion,
-            calculated_protein=prot_portion,
-            calculated_fat=fat_portion,
-            calculated_carbs=carb_portion,
+            grams=calc["weight"],
+            calculated_calories=calc["cal"],
+            calculated_protein=calc["prot"],
+            calculated_fat=calc["fat"],
+            calculated_carbs=calc["carb"],
         )
         session.add(meal_item)
         await session.commit()
 
-        return {
-            "status": "success",
-            "product_name": product["name"],
-            "weight": weight,
-            "cal": cal_portion,
-            "prot": prot_portion,
-            "fat": fat_portion,
-            "carb": carb_portion,
-        }
+        return {"status": "success", "product_name": product["name"], **calc}
 
     @staticmethod
-    async def update_item_weight(
-        item_id: int, new_weight: float, session: AsyncSession
-    ) -> dict:
-        """Оновлення ваги вже існуючого ітема з перерахунком макросів прийому їжі."""
-
-        # ОПТИМІЗАЦІЯ + БЛОКУВАННЯ: Витягуємо MealItem, Product та Meal одним JOIN-запитом
-        # та блокуємо ці рядки (Pessimistic Locking) для уникнення Race Conditions.
+    async def get_locked_item_data(item_id: int, session: AsyncSession):
+        """Тупий запит з Pessimistic Locking для безпечного оновлення."""
         stmt = (
             select(MealItem, Product, Meal)
             .join(Product, MealItem.product_id == Product.id)
@@ -257,47 +200,5 @@ class MealRepository:
             .where(MealItem.id == item_id)
             .with_for_update()
         )
-
-        result = await session.execute(stmt)
-        row = result.first()
-
-        if not row:
-            return {"status": "error", "message": "data_integrity_error"}
-
-        # Розпаковуємо результат
-        meal_item, db_product, meal = row.tuple()
-
-        # Віднімаємо старі значення від загальної суми прийому їжі [cite: 210]
-        meal.total_calories -= meal_item.calculated_calories
-        meal.total_protein -= meal_item.calculated_protein
-        meal.total_fat -= meal_item.calculated_fat
-        meal.total_carbs -= meal_item.calculated_carbs
-
-        # Розраховуємо нові значення на основі нової ваги [cite: 210-211]
-        multiplier = new_weight / 100.0
-        new_cal = round(db_product.calories_per_100g * multiplier, 1)
-        new_prot = round(db_product.protein_per_100g * multiplier, 1)
-        new_fat = round(db_product.fat_per_100g * multiplier, 1)
-        new_carb = round(db_product.carbs_per_100g * multiplier, 1)
-
-        # Оновлюємо сам MealItem [cite: 211]
-        meal_item.grams = new_weight
-        meal_item.calculated_calories = new_cal
-        meal_item.calculated_protein = new_prot
-        meal_item.calculated_fat = new_fat
-        meal_item.calculated_carbs = new_carb
-
-        # Додаємо нові значення до загальної суми прийому їжі [cite: 211-212]
-        meal.total_calories += new_cal
-        meal.total_protein += new_prot
-        meal.total_fat += new_fat
-        meal.total_carbs += new_carb
-
-        await session.commit()
-
-        return {
-            "status": "success",
-            "food_name": meal_item.food_name,
-            "new_weight": new_weight,
-            "new_cal": new_cal,
-        }
+        row = (await session.execute(stmt)).first()
+        return row.tuple() if row else (None, None, None)

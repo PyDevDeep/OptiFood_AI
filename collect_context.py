@@ -1,7 +1,7 @@
 import os
 
 OUTPUT_FILE = "project_context.txt"
-INCLUDE_EXTENSIONS = (".py",)
+INCLUDE_EXTENSIONS = (".py", ".txt", ".ftl", ".md", ".yml", ".yaml", ".ini")
 INCLUDE_FILES = (
     "requirements.txt",
     "Dockerfile",
@@ -18,6 +18,8 @@ EXCLUDE_DIRS = {
     "dist",
     "build",
     ".idea",
+    "project_context.txt",
+    "collect_context.py",
     ".vscode",
 }
 

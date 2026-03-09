@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from aiogram_i18n.cores.fluent_runtime_core import FluentRuntimeCore
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,7 +25,6 @@ class Settings(BaseSettings):
     # AI & External APIs
     OPENAI_API_KEY: SecretStr | None = None
 
-    PINECONE_API_KEY: SecretStr | None = None
     LLM_TEXT_MODEL: str = "gpt-4o-mini"
     LLM_VISION_MODEL: str = "gpt-4o-mini"
     LLM_VOICE_MODEL: str = "whisper-1"
@@ -48,9 +49,13 @@ class Settings(BaseSettings):
         """Формує DSN для asyncpg."""
         return f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
+    @property
+    def i18n_core(self) -> FluentRuntimeCore:
+        """Ледача ініціалізація ядра перекладів."""
+        if not hasattr(self, "_i18n_core"):
+            self._i18n_core = FluentRuntimeCore(path="app/locales/{locale}/LC_MESSAGES")
+        return self._i18n_core
+
 
 # Створюємо глобальний об'єкт налаштувань
 settings = Settings()  # type: ignore
-
-# Глобальне ядро перекладів (використовується і в Middleware, і у фонових задачах)
-i18n_core = FluentRuntimeCore(path="app/locales/{locale}/messages.ftl")

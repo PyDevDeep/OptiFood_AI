@@ -35,11 +35,12 @@ class VectorStore:
         cls, query_embedding: list[float], top_k: int = 1
     ) -> Optional[dict]:
         """Виконує пошук найближчого вектора в Pinecone."""
-        index = cls._get_index()
-        if not index:
-            return None
-
         try:
+            # Виклик перенесено В СЕРЕДИНУ try-except
+            index = cls._get_index()
+            if not index:
+                return None
+
             result = cast(
                 Any,
                 index.query(vector=query_embedding, top_k=top_k, include_metadata=True),
@@ -49,7 +50,38 @@ class VectorStore:
             if result.matches and result.matches[0].score > 0.85:
                 return result.matches[0].metadata
             return None
-            return None
         except Exception as e:
             logger.error(f"Vector DB search error: {e}")
             return None
+
+    @classmethod
+    async def upsert_food(
+        cls, food_id: str, embedding: list[float], metadata: dict
+    ) -> bool:
+        """Зберігає новий вектор та метадані продукту в Pinecone."""
+        try:
+            index = cls._get_index()
+            if not index:
+                return False
+
+            # Pinecone падає, якщо передати None або вкладені словники.
+            # Робимо жорстку зачистку і кастинг типів.
+            clean_metadata = {
+                k: float(v) if isinstance(v, (int, float)) else str(v)
+                for k, v in metadata.items()
+                if v is not None
+            }
+
+            index.upsert(
+                vectors=[
+                    {
+                        "id": food_id,
+                        "values": embedding,
+                        "metadata": clean_metadata,
+                    }
+                ]
+            )
+            return True
+        except Exception as e:
+            logger.error(f"Vector DB upsert error: {e}")
+            return False

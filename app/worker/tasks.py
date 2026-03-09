@@ -13,7 +13,7 @@ from redis.asyncio import Redis
 
 from app.bot.keyboards.inline import get_edit_meal_keyboard, get_weight_keyboard
 from app.bot.states.food import FoodLogState
-from app.config import i18n_core, settings
+from app.config import settings
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.database.session import AsyncSessionLocal
@@ -27,11 +27,11 @@ async def _format_meal_response(
     result: dict, locale: str, title_prefix: str = ""
 ) -> str:
     """Уніфікована функція для створення тексту відповіді про прийом їжі."""
-    header = i18n_core.get("meal-saved", locale=locale, prefix=title_prefix)
+    header = settings.i18n_core.get("meal-saved", locale=locale, prefix=title_prefix)
     response_text = f"{header}\n\n"
 
     for item in result.get("items", []):
-        item_text = i18n_core.get(
+        item_text = settings.i18n_core.get(
             "meal-item-row",
             locale=locale,
             name=item["name"],
@@ -43,7 +43,7 @@ async def _format_meal_response(
         )
         response_text += f"{item_text}\n"
 
-    footer = i18n_core.get(
+    footer = settings.i18n_core.get(
         "total-per-meal", locale=locale, cals=result.get("total_calories", 0)
     )
     response_text += f"\n{footer}"
@@ -55,18 +55,20 @@ async def _format_meal_response(
 # ==========================================
 
 
-async def _process_food_text_async(text: str, user_telegram_id: int) -> dict:
+async def _process_food_text_async(
+    text: str, user_telegram_id: int, user_language: str
+) -> dict:
     """Жодного Telegram, жодної мови, жодного HTML."""
     try:
-        recognition_result = await FoodOrchestrator.process_text_log(text)
+        recognition_result = await FoodOrchestrator.process_text_log(
+            text, user_language=user_language
+        )
 
         if isinstance(recognition_result, dict):
             if recognition_result.get("status") == "error":
                 return recognition_result
-            # Витягуємо items, якщо це успішний dict
             items = recognition_result.get("items", [])
         else:
-            # Якщо це вже список, використовуємо як є
             items = recognition_result
 
         async with AsyncSessionLocal() as session:
@@ -79,13 +81,13 @@ async def _process_food_text_async(text: str, user_telegram_id: int) -> dict:
         return {"status": "error", "message": "internal_error"}
 
 
-async def _process_food_voice_async(voice_bytes: bytes, user_telegram_id: int) -> dict:
+async def _process_food_voice_async(
+    voice_bytes: bytes, user_telegram_id: int, user_language: str
+) -> dict:
     """Сліпий воркер для голосу. Тільки AI та БД."""
     try:
-        # Для AI залишаємо дефолтну мову розпізнавання (можна жорстко задати "uk",
-        # оскільки перекладом інтерфейсу тепер займається UI-шар)
         voice_result = await FoodOrchestrator.process_voice_log(
-            voice_bytes, user_language="uk"
+            voice_bytes, user_language=user_language
         )
 
         if voice_result.get("status") == "error":
@@ -98,7 +100,6 @@ async def _process_food_voice_async(voice_bytes: bytes, user_telegram_id: int) -
                 user_telegram_id, items, session
             )
 
-        # Зберігаємо транскрибований текст, щоб UI міг його показати
         if result.get("status") == "success":
             result["transcribed_text"] = voice_result.get("transcribed_text", "")
             result["source"] = "voice"
@@ -110,14 +111,15 @@ async def _process_food_voice_async(voice_bytes: bytes, user_telegram_id: int) -
         return {"status": "error", "message": "internal_error"}
 
 
-async def _process_food_image_async(image_bytes: bytes, user_telegram_id: int) -> dict:
+async def _process_food_image_async(
+    image_bytes: bytes, user_telegram_id: int, user_language: str
+) -> dict:
     """Сліпий воркер для фото. Обробляє Vision та штрих-коди."""
     try:
         vision_result = await FoodOrchestrator.process_image_log(
-            image_bytes, user_language="uk"
+            image_bytes, user_language=user_language
         )
 
-        # Якщо знайдено штрих-код або сталася помилка — просто прокидаємо словник в UI
         if vision_result.get("status") in ["error", "barcode_found"]:
             return vision_result
 
@@ -142,20 +144,45 @@ async def _process_food_image_async(image_bytes: bytes, user_telegram_id: int) -
 # СИНХРОННІ ОБГОРТКИ CELERY (БЕЗ ctx)
 # ==========================================
 
+# Глобальна змінна на рівні worker-процесу
+_worker_loop = None
+
+
+def run_async(coro):
+    """
+    Менеджер Event Loop для Celery-воркера.
+    Зберігає єдиний цикл подій для процесу, запобігаючи краху глобальних пулів (Redis, AsyncPG).
+    """
+    global _worker_loop
+    if _worker_loop is None or _worker_loop.is_closed():
+        _worker_loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(_worker_loop)
+    return _worker_loop.run_until_complete(coro)
+
 
 @shared_task(name="process_food_text_task")
-def process_food_text_task(text: str, user_telegram_id: int) -> dict:
+def process_food_text_task(
+    text: str, user_telegram_id: int, user_language: str
+) -> dict:
     """Сліпий воркер. Тільки дані."""
-    return asyncio.run(_process_food_text_async(text, user_telegram_id))
+    return run_async(_process_food_text_async(text, user_telegram_id, user_language))
 
 
 @shared_task(name="process_food_voice_task")
-def process_food_voice_task(voice_bytes: bytes, user_telegram_id: int) -> dict:
+def process_food_voice_task(
+    voice_bytes: bytes, user_telegram_id: int, user_language: str
+) -> dict:
     """Celery-воркер для обробки аудіо."""
-    return asyncio.run(_process_food_voice_async(voice_bytes, user_telegram_id))
+    return run_async(
+        _process_food_voice_async(voice_bytes, user_telegram_id, user_language)
+    )
 
 
 @shared_task(name="process_food_image_task")
-def process_food_image_task(image_bytes: bytes, user_telegram_id: int) -> dict:
+def process_food_image_task(
+    image_bytes: bytes, user_telegram_id: int, user_language: str
+) -> dict:
     """Celery-воркер для обробки зображень."""
-    return asyncio.run(_process_food_image_async(image_bytes, user_telegram_id))
+    return run_async(
+        _process_food_image_async(image_bytes, user_telegram_id, user_language)
+    )

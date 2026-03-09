@@ -1,3 +1,4 @@
+import hashlib
 import re
 
 from app.core.services.ai_service import AIService
@@ -38,6 +39,7 @@ class FoodOrchestrator:
         )
 
         items = None
+        embedding = None
 
         # 3. Стратегія пошуку (Кеш -> Vector DB -> LLM)
         if not is_complex:
@@ -71,9 +73,33 @@ class FoodOrchestrator:
                     await FoodCache.set_cached_food(search_query, [], ttl_seconds=900)
                 return {"status": "error", "message": "recognition_failed"}
 
-            # Кешуємо успішні запити
+            # Кешуємо успішні запити в Redis та Pinecone
             if not is_complex:
                 await FoodCache.set_cached_food(search_query, items)
+
+                # --- ДОДАНО: ЗБЕРЕЖЕННЯ У ВЕКТОРНУ БАЗУ ---
+                # Якщо ми маємо вектор (він згенерований вище) і це одиночний продукт
+                if embedding and len(items) == 1:
+                    item = items[0]
+
+                    # Формуємо плоский словник метаданих для Pinecone
+                    metadata = {
+                        "name": item.get("name", "Unknown"),
+                        "brand": item.get("brand", "AI_Generated"),
+                        "calories_per_100g": item.get("calories_per_100g", 0.0),
+                        "protein_per_100g": item.get("protein_per_100g", 0.0),
+                        "fat_per_100g": item.get("fat_per_100g", 0.0),
+                        "carbs_per_100g": item.get("carbs_per_100g", 0.0),
+                        "default_weight": float(item.get("grams_per_unit", 100.0)),
+                    }
+
+                    # Створюємо унікальний ID для вектора на основі нормалізованого запиту
+                    import hashlib
+
+                    vector_id = f"vec_{hashlib.md5(search_query.encode()).hexdigest()}"
+
+                    # ВИПРАВЛЕНО: Жодних create_task. Чекаємо завершення запису.
+                    await VectorStore.upsert_food(vector_id, embedding, metadata)
 
         return items
 

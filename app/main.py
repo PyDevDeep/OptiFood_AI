@@ -8,16 +8,14 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import Update
 from aiogram_i18n import I18nMiddleware
-from aiogram_i18n.cores.fluent_runtime_core import FluentRuntimeCore
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import FastAPI, Request
 from redis.asyncio import Redis
 
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.db import DbSessionMiddleware
-from app.config import i18n_core, settings
+from app.config import settings
+from app.worker.celery_app import celery_app
 
 # Налаштування логування
 logging.basicConfig(
@@ -49,11 +47,15 @@ storage = RedisStorage(
 dp = Dispatcher(storage=storage)
 
 # --- ДОДАНО: Налаштування i18n ---
-i18n_middleware = I18nMiddleware(core=i18n_core, default_locale="uk")
+i18n_middleware = I18nMiddleware(
+    core=settings.i18n_core,  # Тепер це з config
+    default_locale="uk",  # Не забудь, це важливо для дефолтної мови
+)
 i18n_middleware.setup(dispatcher=dp)
 # ---------------------------------
 
 # Реєстрація Middleware та роутерів
+dp.message.middleware(i18n_middleware)
 dp.update.middleware(DbSessionMiddleware())
 dp.include_router(common_router)
 dp.include_router(food_router)
@@ -61,7 +63,7 @@ dp.include_router(food_router)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Керує життєвим циклом додатка: Webhook та Redis Pool. [cite: 54]"""
+    """Керує життєвим циклом додатка: Webhook та Redis Pool."""
     # STARTUP
     webhook_url = f"{settings.WEBHOOK_URL}{settings.WEBHOOK_PATH}"
     logger.info(f"Setting webhook to {webhook_url}")
@@ -72,19 +74,18 @@ async def lifespan(app: FastAPI):
         drop_pending_updates=True,
     )
 
-    # Ініціалізація пулу ARQ
-    redis_pool = await create_pool(
-        RedisSettings(host=settings.REDIS_HOST, port=settings.REDIS_PORT)
-    )
-    dp["arq_pool"] = redis_pool
+    # Обов'язково передаємо bot у контекст
+    await dp.emit_startup(dispatcher=dp, bot=bot)
 
     yield
 
     # SHUTDOWN
     logger.info("Closing sessions and removing webhook")
+
+    # Симетричне закриття диспетчера ДО закриття сесії бота
+    await dp.emit_shutdown(dispatcher=dp, bot=bot)
     await bot.delete_webhook(drop_pending_updates=True)
     await bot.session.close()
-    await redis_pool.close()
     await redis_fsm.close()
 
 
@@ -93,14 +94,20 @@ app = FastAPI(lifespan=lifespan, title="OptiFood AI API")
 
 @app.post(settings.WEBHOOK_PATH)
 async def telegram_webhook(request: Request):
-    """Обробка вхідних повідомлень від Telegram."""
-    update_data = await request.json()
-    update = Update(**update_data)
-    await dp.feed_update(bot=bot, update=update)
-    return {"status": "ok"}
+    """
+    Реальна обробка вхідних повідомлень від Telegram.
+    Жодних заглушок.
+    """
+    try:
+        update_data = await request.json()
+        update = Update(**update_data)
 
+        # Передаємо апдейт у диспетчер aiogram
+        await dp.feed_update(bot, update)
 
-@app.get("/health")
-async def health_check():
-    """Перевірка працездатності сервісу."""
-    return {"status": "healthy"}
+    except Exception as e:
+        # Жорстке логування критичних збоїв парсингу або маршрутизації
+        logger.error(f"КРИТИЧНА ПОМИЛКА WEBHOOK: {e}", exc_info=True)
+
+    # Завжди повертаємо 200 OK, щоб Telegram не повторював відправку "отруєних" апдейтів
+    return {"ok": True}

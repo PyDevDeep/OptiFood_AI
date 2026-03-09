@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
@@ -67,21 +65,24 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-
-  # CELERY BEAT (ПЛАНУВАЛЬНИК - необов'язково, але корисно для регулярних тасків)
-  beat:
+  flower:
     build: .
-    container_name: optifood_beat
-    command: celery -A app.worker.celery_app beat --loglevel=INFO
-    restart: always
+    container_name: optifood_flower
+    # Вказуємо робочу директорію, де лежить папка app
+    working_dir: /app
+    command: celery -A app.worker.celery_app flower --port=5555
+    ports:
+      - "5555:5555"
     env_file: .env
     environment:
-      - POSTGRES_HOST=db
       - REDIS_HOST=redis
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - PYTHONPATH=/app
     depends_on:
-      - redis
-      - worker
-
+      redis:
+        condition: service_healthy
+      worker:
+        condition: service_started
 volumes:
   postgres_data:
-  redis_data:
+  redis_data:        

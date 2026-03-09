@@ -1,4 +1,4 @@
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -191,14 +191,67 @@ class MealRepository:
         return {"status": "success", "product_name": product["name"], **calc}
 
     @staticmethod
-    async def get_locked_item_data(item_id: int, session: AsyncSession):
-        """Тупий запит з Pessimistic Locking для безпечного оновлення."""
+    async def get_item_and_product_data(
+        item_id: int, session: AsyncSession
+    ) -> dict | None:
+        """Повертає сирий словник (DTO), ховаючи ORM від сервісу. Жодних блокувань."""
         stmt = (
-            select(MealItem, Product, Meal)
+            select(MealItem, Product)
             .join(Product, MealItem.product_id == Product.id)
-            .join(Meal, MealItem.meal_id == Meal.id)
             .where(MealItem.id == item_id)
-            .with_for_update()
         )
         row = (await session.execute(stmt)).first()
-        return row.tuple() if row else (None, None, None)
+        if not row:
+            return None
+
+        meal_item, product = row
+        return {
+            "meal_id": meal_item.meal_id,
+            "food_name": meal_item.food_name,
+            "old_cal": meal_item.calculated_calories,
+            "old_prot": meal_item.calculated_protein,
+            "old_fat": meal_item.calculated_fat,
+            "old_carb": meal_item.calculated_carbs,
+            "product_cal": product.calories_per_100g,
+            "product_prot": product.protein_per_100g,
+            "product_fat": product.fat_per_100g,
+            "product_carb": product.carbs_per_100g,
+        }
+
+    @staticmethod
+    async def apply_weight_update(
+        item_id: int,
+        meal_id: int,
+        new_item_macros: dict,
+        deltas: dict,
+        session: AsyncSession,
+    ) -> None:
+        """Атомарно оновлює БД на рівні SQL. Блокування (Pessimistic Locking) більше не потрібне."""
+
+        # 1. Оновлюємо сам ітем
+        await session.execute(
+            update(MealItem)
+            .where(MealItem.id == item_id)
+            .values(
+                grams=new_item_macros["weight"],
+                calculated_calories=new_item_macros["cal"],
+                calculated_protein=new_item_macros["prot"],
+                calculated_fat=new_item_macros["fat"],
+                calculated_carbs=new_item_macros["carb"],
+            )
+        )
+
+        # 2. Атомарно оновлюємо сумарні макроси прийому їжі (SQL: SET total = total + delta)
+        await session.execute(
+            update(Meal)
+            .where(Meal.id == meal_id)
+            .values(
+                total_calories=Meal.total_calories + deltas["cal"],
+                total_protein=Meal.total_protein + deltas["prot"],
+                total_fat=Meal.total_fat + deltas["fat"],
+                total_carbs=Meal.total_carbs + deltas["carb"],
+            )
+        )
+
+        # Репозиторій сам керує фіксацією своєї транзакції
+        await session.commit()

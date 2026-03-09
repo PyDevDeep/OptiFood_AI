@@ -1,7 +1,9 @@
 import hashlib
 import re
 
+from app.core.constants import CACHE_TTL_NEGATIVE_SEC, CACHE_TTL_SUCCESS_SEC
 from app.core.services.ai_service import AIService
+from app.core.services.nutrition_service import NutritionService
 from app.core.skills.barcode import detect_barcode
 from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.ocr import analyze_food_image
@@ -10,6 +12,7 @@ from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.redis_client import FoodCache
+from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.vector_store import VectorStore
 
 
@@ -178,6 +181,10 @@ class FoodOrchestrator:
         grams_per_unit = 1.0
         if unit != "г":
             grams_per_unit = float(vector_metadata.get("default_weight", 100.0))
+
+            # ЖОРСТКИЙ ФІКС: Захист від отруєної ваги у векторній базі
+            if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
+                grams_per_unit = 100.0
 
         return {
             "name": vector_metadata.get("name", "Unknown"),

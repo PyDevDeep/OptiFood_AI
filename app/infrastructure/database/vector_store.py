@@ -47,7 +47,10 @@ class VectorStore:
             result = cast(Any, raw_result)
 
             # Жорсткий поріг відсікання
-            if result.matches and result.matches[0].score > 0.85:
+            if (
+                result.matches
+                and result.matches[0].score > settings.PINECONE_SIMILARITY_THRESHOLD
+            ):
                 return result.matches[0].metadata
             return None
         except Exception as e:

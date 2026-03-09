@@ -56,6 +56,10 @@ class Settings(BaseSettings):
             self._i18n_core = FluentRuntimeCore(path="app/locales/{locale}/LC_MESSAGES")
         return self._i18n_core
 
+    # Знайти блок "AI & External APIs" і додати:
+    LLM_EMBEDDING_MODEL: str = "text-embedding-3-small"
+    PINECONE_SIMILARITY_THRESHOLD: float = 0.85
+
 
 # Створюємо глобальний об'єкт налаштувань
 settings = Settings()  # type: ignore

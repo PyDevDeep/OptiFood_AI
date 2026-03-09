@@ -1,3 +1,6 @@
+import html
+import re
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.database.repositories.meal_repository import MealRepository
@@ -114,3 +117,84 @@ class NutritionService:
             "new_weight": new_weight,
             "new_cal": calc["cal"],
         }
+
+    @staticmethod
+    def validate_atwater(item: dict) -> bool:
+        """
+        Жорстка валідація галюцинацій LLM за системою Етвотера.
+        Відсікає сміття до того, як воно потрапить у БД.
+        """
+        try:
+            cal = float(item.get("calories_per_100g", 0))
+            prot = float(item.get("protein_per_100g", 0))
+            fat = float(item.get("fat_per_100g", 0))
+            carb = float(item.get("carbs_per_100g", 0))
+        except (ValueError, TypeError):
+            return False
+
+        calculated_cal = (prot * 4) + (carb * 4) + (fat * 9)
+
+        # 1. Захист від критичних галюцинацій: калорії є, а макросів нуль
+        if cal > 50 and calculated_cal == 0:
+            return False
+
+        # 2. Допуск на похибку: 30% (через клітковину, алкоголь або округлення LLM)
+        if cal > 0:
+            error_margin = abs(cal - calculated_cal) / cal
+            if error_margin > 0.30:
+                return False
+
+        # 3. Захист від від'ємних значень
+        if any(v < 0 for v in [cal, prot, fat, carb]):
+            return False
+
+        return True
+
+    @staticmethod
+    def sanitize_llm_text(item: dict) -> dict:
+        """
+        Броня від галюцинацій у текстових полях.
+        Захищає БД від переповнення та Telegram від HTML-ін'єкцій.
+        """
+        name = str(item.get("name", "Невідомий продукт"))
+        brand = str(item.get("brand", "AI_Generated"))
+
+        # 1. Вирізаємо потенційно небезпечні для Telegram HTML-теги
+        name = re.sub(r"<[^>]*>", "", name)
+        brand = re.sub(r"<[^>]*>", "", brand)
+
+        # 2. Екрануємо залишки спецсимволів (&, <, >), щоб не зламати ParseMode.HTML
+        name = html.escape(name)
+        brand = html.escape(brand)
+
+        # 3. Жорстко обрізаємо довжину під ліміти SQLAlchemy (String(255) та String(100))
+        # Залишаємо запас у кілька символів
+        item["name"] = name[:250].strip()
+        item["brand"] = brand[:95].strip()
+
+        return item
+
+    @staticmethod
+    def map_openfoodfacts_data(barcode: str, raw_product: dict) -> dict:
+        """Адаптер: перетворює сирі дані OFF у внутрішній стандартизований словник."""
+        nutriments = raw_product.get("nutriments", {})
+
+        # Бізнес-логіка дефолтної ваги
+        default_weight = raw_product.get("product_quantity")
+        if not default_weight:
+            default_weight = 100.0
+
+        item = {
+            "name": str(raw_product.get("product_name", "Невідомий продукт")),
+            "brand": str(raw_product.get("brands", "Невідомий бренд")),
+            "barcode": barcode,
+            "calories_per_100g": float(nutriments.get("energy-kcal_100g", 0.0)),
+            "protein_per_100g": float(nutriments.get("proteins_100g", 0.0)),
+            "fat_per_100g": float(nutriments.get("fat_100g", 0.0)),
+            "carbs_per_100g": float(nutriments.get("carbohydrates_100g", 0.0)),
+            "default_weight": float(default_weight),
+            "source": "openfoodfacts",
+        }
+
+        # Проганяємо через наш створений раніше санітайзер тексту!
+        return NutritionService.sanitize_llm_text(item)

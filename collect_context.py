@@ -21,6 +21,8 @@ EXCLUDE_DIRS = {
     "project_context.txt",
     "collect_context.py",
     ".vscode",
+    "test_results.txt",
+    "parser_test.txt",
 }
 
 

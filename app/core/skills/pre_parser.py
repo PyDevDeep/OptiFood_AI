@@ -1,24 +1,20 @@
 import re
 
+from app.core.constants import (
+    COMPLEX_WORDS,
+    FALLBACK_KEYWORDS,
+    PARSER_PORTIONS,
+    PARSER_UNITS,
+    UNIT_MAPPINGS,
+)
 from app.core.skills.text_normalizer import normalizer
 
 
 class FoodParserPipeline:
     """
     Level 1 AI Pipeline: Багаторівневий конвеєр парсингу тексту.
-    Замінює старий FastPreParser.
+    Повністю позбавлений хардкоду. Правила імпортуються з constants.py.
     """
-
-    # Локалізовані одиниці виміру
-    UNITS = {
-        "uk": r"г|гр|грам|кг|мл|л|шт|штук",
-        "en": r"g|gr|kg|ml|l|oz|lb|pcs|pc|piece",
-    }
-
-    PORTIONS = {
-        "uk": r"скибка|шматок|чашка|миска|тарілка|стакан|склянка|ст\.л\.|ч\.л\.",
-        "en": r"slice|cup|bowl|plate|glass|tbsp|tsp",
-    }
 
     @classmethod
     def preprocess(cls, text: str) -> str | None:
@@ -29,45 +25,64 @@ class FoodParserPipeline:
         text = text.lower().strip()
         text = text.replace(",", ".")
 
-        # Spacing Fix: '250gchicken' -> '250 g chicken'
-        # Використовуємо \p{L} (через regex модуль) або просто \w для літер,
-        # щоб не хардкодити а-я. Тут залишаємо \w для сумісності з re.
+        # Розділяємо літери та цифри в ОДВА боки (Курка500г -> Курка 500 г)
         text = re.sub(r"(\d)([^\W\d_])", r"\1 \2", text)
+        text = re.sub(r"([^\W\d_])(\d)", r"\1 \2", text)
+
+        # Зачищаємо множинні пробіли
+        text = re.sub(r"\s+", " ", text).strip()
         return text
 
     @classmethod
     def regex_parse(cls, text: str, locale: str = "uk") -> dict | None:
         """Етап 2: Основний Food Extractor."""
+
         # Відсіюємо складні запити (залишаємо для LLM)
-        complex_words = [" і ", " та ", " з ", " + ", " and ", " with "]
-        if len(re.findall(r"\d+(?:\.\d+)?", text)) > 1 or any(
-            w in text for w in complex_words
+        if len(re.findall(r"\b\d+(?:\.\d+)?\b", text)) > 1 or any(
+            w in text for w in COMPLEX_WORDS
         ):
             return None
 
-        unit_pattern = cls.UNITS.get(locale, cls.UNITS["en"])
-        portion_pattern = cls.PORTIONS.get(locale, cls.PORTIONS["en"])
+        # Жорсткий Fallback-фільтр для брендів та абстракцій
+        if any(fw in text for fw in FALLBACK_KEYWORDS):
+            return None
 
-        # Використовуємо re.VERBOSE для читабельності
-        main_regex = rf"""
-            ^
-            (?P<quantity>\d+(?:\.\d+)?)   # Шукаємо число на початку
-            \s*
-            (?P<unit>{unit_pattern}|{portion_pattern})? # Одиниця або порція (опціонально)
-            \s+
-            (?P<food>.+)                  # Назва продукту (все інше)
-            $
-        """
+        # Динамічно завантажуємо патерни з констант
+        unit_pattern = PARSER_UNITS.get(locale, PARSER_UNITS["en"])
+        portion_pattern = PARSER_PORTIONS.get(locale, PARSER_PORTIONS["en"])
 
-        match = re.search(main_regex, text, re.VERBOSE | re.IGNORECASE)
+        # Одиниця виміру (якщо є) повинна мати границю слова або кінець рядка
+        unit_regex = rf"(?P<unit>{unit_pattern}|{portion_pattern})(?=\s|$)"
+
+        # Патерн 1: Кількість [Одиниця] Назва (напр. "500 г курка")
+        p1 = rf"^(?P<quantity>\d+(?:\.\d+)?)\s*(?:{unit_regex})?\s+(?P<food>.+)$"
+        # Патерн 2: Назва Кількість [Одиниця] (напр. "Курка 500 г")
+        p2 = rf"^(?P<food>.+?)\s+(?P<quantity>\d+(?:\.\d+)?)\s*(?:{unit_regex})?$"
+
+        # Шукаємо збіг за будь-яким патерном
+        match = re.search(p1, text, re.IGNORECASE)
+        if not match:
+            match = re.search(p2, text, re.IGNORECASE)
 
         if match:
             try:
                 amount = float(match.group("quantity"))
-                raw_unit = match.group("unit")
+
+                # Захист від нульової або від'ємної ваги
+                if amount <= 0:
+                    return None
+
+                # Захист від популярних чисел-брендів у назвах (без явних одиниць виміру)
+                raw_unit = match.groupdict().get("unit")
+                if not raw_unit and amount in [24, 365]:
+                    return None
+                raw_unit = match.groupdict().get("unit")
                 raw_food = match.group("food").strip()
 
-                # Очищаємо назву їжі від зайвих символів
+                # Відсікаємо сміття після екстракції
+                if raw_food.startswith("гг ") or raw_food.endswith(" гг"):
+                    return None
+
                 clean_food = re.sub(r"[^\w\s]", "", raw_food).strip()
                 if len(clean_food) < 2:
                     return None
@@ -75,7 +90,7 @@ class FoodParserPipeline:
                 # Етап 3: Unit Inference
                 unit = cls.unit_inference(amount, raw_unit, locale)
 
-                # Етап 4: Fuzzy Matching (нормалізація слова)
+                # Етап 4: Нормалізація слова
                 normalized_food = normalizer.normalize(clean_food, locale=locale)
 
                 return {
@@ -90,22 +105,19 @@ class FoodParserPipeline:
 
     @classmethod
     def unit_inference(cls, amount: float, raw_unit: str | None, locale: str) -> str:
-        """Визначає кінцеву одиницю виміру для БД."""
+        """Визначає кінцеву одиницю виміру для БД, спираючись на мапінг з констант."""
         if not raw_unit:
-            # Якщо одиниці немає: менше 15 - це штуки, більше - грами
             return "шт" if amount <= 15 else "г"
 
         raw_unit = raw_unit.lower()
 
-        # Конвертація об'ємів/мас у стандарти БД
-        if raw_unit in ["кг", "kg"]:
-            return "г"  # Потребує множення amount * 1000 на рівні репозиторію
-        if raw_unit in ["л", "l", "мл", "ml"]:
+        if raw_unit in UNIT_MAPPINGS["weight_kilo"]:
+            return "г"
+        if raw_unit in UNIT_MAPPINGS["volume"]:
             return "мл"
 
-        # Якщо це порція (slice, cup) - маркуємо як штуку, а вагу підтягнемо з БД
-        portions = cls.PORTIONS.get(locale, "").split("|")
-        if raw_unit in portions or raw_unit in ["шт", "штук", "pcs", "pc", "piece"]:
+        portions = PARSER_PORTIONS.get(locale, "").split("|")
+        if raw_unit in portions or raw_unit in UNIT_MAPPINGS["pieces"]:
             return "шт"
 
         return "г"

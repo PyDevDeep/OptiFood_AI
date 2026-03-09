@@ -8,6 +8,8 @@ env.bak/
 venv.bak/
 collect_context.py
 project_context.txt
+test_results.txt
+parser_test.txt
 
 Byte-compiled / optimized / DLL files
 pycache/

@@ -1,3 +1,4 @@
+import html
 import logging
 
 from aiogram_i18n import I18nContext
@@ -8,7 +9,7 @@ logger = logging.getLogger(__name__)
 class TelegramFormatter:
     """
     Ізольована логіка формування UI для Telegram.
-    Тільки цей клас займається локалізацією та HTML-розміткою.
+    Тільки цей клас займається підготовкою даних для ParseMode.HTML.
     """
 
     @staticmethod
@@ -16,7 +17,6 @@ class TelegramFormatter:
         result: dict, i18n: I18nContext, title_prefix: str = ""
     ) -> str:
         if result.get("status") == "error":
-            # Динамічний маппінг із жорстким fallback-ом
             error_msg = result.get("message", "internal")
             error_key = f"error-{error_msg}"
 
@@ -24,24 +24,36 @@ class TelegramFormatter:
                 return i18n.get(error_key)
             except Exception as e:
                 logger.warning(f"Відсутній ключ локалізації '{error_key}': {e}")
-                # Fallback на базову помилку, яка ТОЧНО є в messages.ftl
                 return i18n.get("error-recognition")
 
-        header = i18n.get("meal-saved", prefix=title_prefix)
-        response_text = f"{header}\n\n"
+        # Екрануємо заголовок, якщо він містить користувацький ввід
+        safe_prefix = html.escape(title_prefix) if title_prefix else ""
+        header = i18n.get("meal-saved", prefix=safe_prefix)
+
+        response_lines = [f"{header}\n"]
 
         for item in result.get("items", []):
+            # Броня від HTML-ін'єкцій на рівні UI
+            safe_name = html.escape(str(item.get("name", "Невідомо")))
+
             item_text = i18n.get(
                 "meal-item-row",
-                name=item["name"],
-                weight=item["weight"],
-                cal=item["cal"],
-                prot=item["prot"],
-                fat=item["fat"],
-                carb=item["carb"],
+                name=safe_name,
+                weight=item.get("weight", 0),
+                cal=item.get("cal", 0),
+                prot=item.get("prot", 0),
+                fat=item.get("fat", 0),
+                carb=item.get("carb", 0),
             )
-            response_text += f"{item_text}\n"
+            response_lines.append(item_text)
 
         footer = i18n.get("total-per-meal", cals=result.get("total_calories", 0))
-        response_text += f"\n{footer}"
-        return response_text
+        response_lines.append(f"\n{footer}")
+
+        return "\n".join(response_lines)
+
+    @staticmethod
+    def generate_progress_bar(percent: int, length: int = 10) -> str:
+        """Генерує текстовий прогрес-бар для UI."""
+        filled_blocks = int((percent / 100) * length)
+        return "█" * filled_blocks + "░" * (length - filled_blocks)

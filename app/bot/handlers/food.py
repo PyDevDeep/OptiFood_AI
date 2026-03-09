@@ -7,7 +7,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
 from aiogram_i18n import I18nContext
-from celery.result import AsyncResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.inline import (
@@ -16,13 +15,9 @@ from app.bot.keyboards.inline import (
 )
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.services.nutrition_service import NutritionService
+from app.core.services.task_service import TaskService
 from app.infrastructure.database.repositories.meal_repository import MealRepository
 from app.utils.formatter import TelegramFormatter
-from app.worker.tasks import (
-    process_food_image_task,
-    process_food_text_task,
-    process_food_voice_task,
-)
 
 router = Router()
 
@@ -36,21 +31,22 @@ async def watchdog_task(
     timeout: int = 30,
 ):
     """Слідкує за Celery-задачею, забирає сирі дані і формує UI."""
-    task = AsyncResult(task_id)
     elapsed = 0
+    result = None
 
-    # Асинхронний поллінг результату Celery
-    while not task.ready() and elapsed < timeout:
+    # Асинхронний поллінг через абстракцію TaskService
+    while elapsed < timeout:
+        result = TaskService.get_task_result(task_id)
+        if result is not None:
+            break
         await asyncio.sleep(1)
         elapsed += 1
 
     await bot.delete_message(chat_id, message_id)
 
-    if not task.ready():
+    if result is None:
         await bot.send_message(chat_id, i18n.get("status-timeout"))
         return
-
-    result = task.result  # Отримуємо чистий dict від воркера
 
     if result.get("status") == "success":
         # Форматуємо текст тут, у контексті бота!
@@ -104,13 +100,13 @@ async def handle_food_photo(
     image_bytes = file_in_memory.getvalue()
 
     # Виклик Celery-таски
-    task = process_food_image_task.delay(
+    task_id = TaskService.submit_image_task(
         image_bytes, message.from_user.id, user_language
-    )  # type: ignore
+    )
 
     asyncio.create_task(
         watchdog_task(
-            bot, message.chat.id, status_msg.message_id, task.id, i18n, timeout=30
+            bot, message.chat.id, status_msg.message_id, task_id, i18n, timeout=30
         )
     )
 
@@ -127,13 +123,13 @@ async def handle_food_text(
     status_msg = await message.reply(i18n.get("status-analyzing-text"))
 
     # Виклик Celery-таски
-    task = process_food_text_task.delay(
+    task_id = TaskService.submit_text_task(
         message.text, message.from_user.id, user_language
-    )  # type: ignore
+    )
 
     asyncio.create_task(
         watchdog_task(
-            bot, message.chat.id, status_msg.message_id, task.id, i18n, timeout=15
+            bot, message.chat.id, status_msg.message_id, task_id, i18n, timeout=15
         )
     )
 
@@ -154,14 +150,13 @@ async def handle_food_voice(
     await bot.download(message.voice, destination=file_in_memory)
     voice_bytes = file_in_memory.getvalue()
 
-    # Виклик Celery-таски
-    task = process_food_voice_task.delay(
+    task_id = TaskService.submit_voice_task(
         voice_bytes, message.from_user.id, user_language
-    )  # type: ignore
+    )
 
     asyncio.create_task(
         watchdog_task(
-            bot, message.chat.id, status_msg.message_id, task.id, i18n, timeout=45
+            bot, message.chat.id, status_msg.message_id, task_id, i18n, timeout=45
         )
     )
 

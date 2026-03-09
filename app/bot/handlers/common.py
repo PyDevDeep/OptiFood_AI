@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.bot.states.settings import SettingsState
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
+from app.utils.formatter import TelegramFormatter
 
 # Створюємо роутер для спільних команд
 router = Router()
@@ -47,22 +48,23 @@ async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
 async def process_calorie_goal(
     message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
 ):
-    """Обробка введення цілі калорій."""
     if not message.text or not message.from_user:
         return
 
     try:
         goal = int(message.text.strip())
-        if goal < 500 or goal > 20000:
-            raise ValueError
+        success = await UserService.update_calorie_goal(
+            message.from_user.id, goal, session
+        )
     except ValueError:
+        # Сервіс відкинув значення
         return await message.answer(i18n.get("settings-invalid-goal"))
 
-    success = await UserService.update_calorie_goal(message.from_user.id, goal, session)
     if success:
         await message.answer(i18n.get("settings-success", goal=goal))
     else:
         await message.answer(i18n.get("settings-error"))
+
     await state.clear()
 
 
@@ -77,12 +79,13 @@ async def cmd_log(message: Message, session: AsyncSession, i18n: I18nContext):
         return await message.answer(i18n.get("log-user-not-found"))
     if not stats["has_meals"]:
         return await message.answer(i18n.get("log-no-meals"))
+    ui_progress_bar = TelegramFormatter.generate_progress_bar(stats["percent"])
 
     await message.answer(
         i18n.get(
             "log-stats",
             date=stats["date_str"],
-            progress=stats["progress_bar"],
+            progress=ui_progress_bar,
             percent=stats["percent"],
             total_cal=stats["total_cal"],
             goal=stats["goal"],

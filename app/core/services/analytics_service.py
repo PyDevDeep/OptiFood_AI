@@ -36,8 +36,6 @@ class AnalyticsService:
         goal = user.daily_calorie_goal
 
         percent = min(int((total_cal / goal) * 100), 100) if goal > 0 else 0
-        filled_blocks = int((percent / 100) * 10)
-        progress_bar = "█" * filled_blocks + "░" * (10 - filled_blocks)
 
         return {
             "date_str": now_local.strftime("%d.%m.%Y"),
@@ -49,5 +47,4 @@ class AnalyticsService:
             "goal": goal,
             "left_cal": max(0, goal - total_cal),
             "percent": percent,
-            "progress_bar": progress_bar,
         }

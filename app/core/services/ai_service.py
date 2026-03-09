@@ -53,7 +53,9 @@ class AIService:
         client = cls._get_client()
         try:
             response = await client.embeddings.create(
-                model="text-embedding-3-small", input=text, encoding_format="float"
+                model=settings.LLM_EMBEDDING_MODEL,
+                input=text,
+                encoding_format="float",
             )
             return response.data[0].embedding
         except Exception as e:

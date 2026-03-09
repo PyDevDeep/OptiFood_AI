@@ -3,13 +3,13 @@ import re
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import ATWATER_ERROR_MARGIN, MAX_BRAND_NAME_LENGTH, MAX_FOOD_NAME_LENGTH, STANDARD_METRIC_UNITS
 from app.infrastructure.database.repositories.meal_repository import MealRepository
 
 
 class NutritionService:
     """
-    Ізольована бізнес-логіка.
-    Жодних SQL-запитів, тільки розрахунки макросів та підготовка даних для БД.
+    Ізольована бізнес-логіка, тільки розрахунки макросів.
     """
 
     @staticmethod
@@ -18,7 +18,7 @@ class NutritionService:
         amount = float(item.get("amount", 1.0))
         unit = item.get("unit", "г").lower()
 
-        if unit in ["г", "гр", "грам", "мл", "ml", "g"]:
+        if unit in STANDARD_METRIC_UNITS:
             weight = round(amount, 1)
         else:
             grams_per_unit = float(item.get("grams_per_unit", 100.0))
@@ -70,50 +70,44 @@ class NutritionService:
     async def update_item_weight(
         cls, item_id: int, new_weight: float, session: AsyncSession
     ) -> dict:
-        """Бізнес-логіка перерахунку макросів прийому їжі при зміні ваги."""
-        # 1. Отримуємо заблоковані дані з тупого репозиторію
-        meal_item, db_product, meal = await MealRepository.get_locked_item_data(
-            item_id, session
-        )
+        """Бізнес-логіка перерахунку макросів при зміні ваги. Жодного ORM."""
+        # 1. Отримуємо сирі дані з тупого репозиторію (DTO)
+        item_data = await MealRepository.get_item_and_product_data(item_id, session)
 
-        # ЖОРСТКА ПЕРЕВІРКА ВСІХ СУТНОСТЕЙ ДЛЯ PYLANCE
-        if not meal_item or not db_product or not meal:
+        if not item_data:
             return {"status": "error", "message": "data_integrity_error"}
 
-        # Тепер Pylance гарантовано знає, що meal та db_product не None
-        # 2. Віднімаємо старі значення
-        meal.total_calories -= meal_item.calculated_calories
-        meal.total_protein -= meal_item.calculated_protein
-        meal.total_fat -= meal_item.calculated_fat
-        meal.total_carbs -= meal_item.calculated_carbs
-
-        # 3. Рахуємо нові значення
+        # 2. Рахуємо нові макроси (БІЗНЕС-ЛОГІКА)
         calc = cls.calculate_custom_weight(
             {
-                "calories_per_100g": db_product.calories_per_100g,
-                "protein_per_100g": db_product.protein_per_100g,
-                "fat_per_100g": db_product.fat_per_100g,
-                "carbs_per_100g": db_product.carbs_per_100g,
+                "calories_per_100g": item_data["product_cal"],
+                "protein_per_100g": item_data["product_prot"],
+                "fat_per_100g": item_data["product_fat"],
+                "carbs_per_100g": item_data["product_carb"],
             },
             new_weight,
         )
 
-        # 4. Застосовуємо оновлення до моделей
-        meal_item.grams = calc["weight"]
-        meal_item.calculated_calories = calc["cal"]
-        meal_item.calculated_protein = calc["prot"]
-        meal_item.calculated_fat = calc["fat"]
-        meal_item.calculated_carbs = calc["carb"]
+        # 3. Вираховуємо дельту (різницю) для атомарного оновлення
+        deltas = {
+            "cal": calc["cal"] - item_data["old_cal"],
+            "prot": calc["prot"] - item_data["old_prot"],
+            "fat": calc["fat"] - item_data["old_fat"],
+            "carb": calc["carb"] - item_data["old_carb"],
+        }
 
-        meal.total_calories += calc["cal"]
-        meal.total_protein += calc["prot"]
-        meal.total_fat += calc["fat"]
-        meal.total_carbs += calc["carb"]
+        # 4. Віддаємо репозиторію команду на зміну
+        await MealRepository.apply_weight_update(
+            item_id=item_id,
+            meal_id=item_data["meal_id"],
+            new_item_macros=calc,
+            deltas=deltas,
+            session=session,
+        )
 
-        await session.commit()
         return {
             "status": "success",
-            "food_name": meal_item.food_name,
+            "food_name": item_data["food_name"],
             "new_weight": new_weight,
             "new_cal": calc["cal"],
         }
@@ -141,7 +135,7 @@ class NutritionService:
         # 2. Допуск на похибку: 30% (через клітковину, алкоголь або округлення LLM)
         if cal > 0:
             error_margin = abs(cal - calculated_cal) / cal
-            if error_margin > 0.30:
+            if error_margin > ATWATER_ERROR_MARGIN:
                 return False
 
         # 3. Захист від від'ємних значень
@@ -159,18 +153,10 @@ class NutritionService:
         name = str(item.get("name", "Невідомий продукт"))
         brand = str(item.get("brand", "AI_Generated"))
 
-        # 1. Вирізаємо потенційно небезпечні для Telegram HTML-теги
-        name = re.sub(r"<[^>]*>", "", name)
-        brand = re.sub(r"<[^>]*>", "", brand)
-
-        # 2. Екрануємо залишки спецсимволів (&, <, >), щоб не зламати ParseMode.HTML
-        name = html.escape(name)
-        brand = html.escape(brand)
-
-        # 3. Жорстко обрізаємо довжину під ліміти SQLAlchemy (String(255) та String(100))
+        # Жорстко обрізаємо довжину під ліміти SQLAlchemy (String(255) та String(100))
         # Залишаємо запас у кілька символів
-        item["name"] = name[:250].strip()
-        item["brand"] = brand[:95].strip()
+        item["name"] = name[:MAX_FOOD_NAME_LENGTH].strip()
+        item["brand"] = brand[:MAX_BRAND_NAME_LENGTH].strip()
 
         return item
 

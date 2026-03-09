@@ -1,54 +1,14 @@
 import asyncio
 import logging
-from datetime import timedelta
 
-from aiogram import Bot
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.base import StorageKey
-from aiogram.fsm.storage.redis import RedisStorage
 from celery import shared_task
-from redis.asyncio import Redis
 
-from app.bot.keyboards.inline import get_edit_meal_keyboard, get_weight_keyboard
-from app.bot.states.food import FoodLogState
 from app.config import settings
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.database.session import AsyncSessionLocal
 
 logger = logging.getLogger(__name__)
-
-logger = logging.getLogger(__name__)
-
-
-async def _format_meal_response(
-    result: dict, locale: str, title_prefix: str = ""
-) -> str:
-    """Уніфікована функція для створення тексту відповіді про прийом їжі."""
-    header = settings.i18n_core.get("meal-saved", locale=locale, prefix=title_prefix)
-    response_text = f"{header}\n\n"
-
-    for item in result.get("items", []):
-        item_text = settings.i18n_core.get(
-            "meal-item-row",
-            locale=locale,
-            name=item["name"],
-            weight=item["weight"],
-            cal=item["cal"],
-            prot=item["prot"],
-            fat=item["fat"],
-            carb=item["carb"],
-        )
-        response_text += f"{item_text}\n"
-
-    footer = settings.i18n_core.get(
-        "total-per-meal", locale=locale, cals=result.get("total_calories", 0)
-    )
-    response_text += f"\n{footer}"
-    return response_text
-
 
 # ==========================================
 # АСИНХРОННЕ ЯДРО ТАСОК

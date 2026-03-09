@@ -24,7 +24,7 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
           "fat_per_100g": float,
           "carbs_per_100g": float,
           "amount": float,
-          "unit": "г" | "шт" | "мл",
+          "unit": "string (strictly use local metric: 'г'/'мл'/'шт' for uk, 'g'/'ml'/'pcs' for en)",
           "grams_per_unit": float
         }}
       ]

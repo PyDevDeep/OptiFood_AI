@@ -15,7 +15,7 @@ from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.db import DbSessionMiddleware
 from app.config import settings
-from app.worker.celery_app import celery_app
+from app.worker.broker import broker
 
 # Налаштування логування
 logging.basicConfig(
@@ -63,8 +63,10 @@ dp.include_router(food_router)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Керує життєвим циклом додатка: Webhook та Redis Pool."""
+    """Керує життєвим циклом додатка: Webhook, Redis Pool та TaskIQ."""
     # STARTUP
+    await broker.startup()  # <--- ДОДАНО
+
     webhook_url = f"{settings.WEBHOOK_URL}{settings.WEBHOOK_PATH}"
     logger.info(f"Setting webhook to {webhook_url}")
 
@@ -73,20 +75,18 @@ async def lifespan(app: FastAPI):
         allowed_updates=dp.resolve_used_update_types(),
         drop_pending_updates=True,
     )
-
-    # Обов'язково передаємо bot у контекст
     await dp.emit_startup(dispatcher=dp, bot=bot)
 
     yield
 
     # SHUTDOWN
     logger.info("Closing sessions and removing webhook")
-
-    # Симетричне закриття диспетчера ДО закриття сесії бота
     await dp.emit_shutdown(dispatcher=dp, bot=bot)
     await bot.delete_webhook(drop_pending_updates=True)
     await bot.session.close()
     await redis_fsm.close()
+
+    await broker.shutdown()  # <--- ДОДАНО
 
 
 app = FastAPI(lifespan=lifespan, title="OptiFood AI API")

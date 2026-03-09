@@ -16,7 +16,6 @@ from app.bot.keyboards.inline import (
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
-from app.infrastructure.database.repositories.meal_repository import MealRepository
 from app.utils.formatter import TelegramFormatter
 
 router = Router()
@@ -34,9 +33,8 @@ async def watchdog_task(
     elapsed = 0
     result = None
 
-    # Асинхронний поллінг через абстракцію TaskService
     while elapsed < timeout:
-        result = TaskService.get_task_result(task_id)
+        result = await TaskService.get_task_result(task_id)
         if result is not None:
             break
         await asyncio.sleep(1)
@@ -100,7 +98,7 @@ async def handle_food_photo(
     image_bytes = file_in_memory.getvalue()
 
     # Виклик Celery-таски
-    task_id = TaskService.submit_image_task(
+    task_id = await TaskService.submit_image_task(
         image_bytes, message.from_user.id, user_language
     )
 
@@ -123,7 +121,7 @@ async def handle_food_text(
     status_msg = await message.reply(i18n.get("status-analyzing-text"))
 
     # Виклик Celery-таски
-    task_id = TaskService.submit_text_task(
+    task_id = await TaskService.submit_text_task(
         message.text, message.from_user.id, user_language
     )
 
@@ -150,7 +148,7 @@ async def handle_food_voice(
     await bot.download(message.voice, destination=file_in_memory)
     voice_bytes = file_in_memory.getvalue()
 
-    task_id = TaskService.submit_voice_task(
+    task_id = await TaskService.submit_voice_task(
         voice_bytes, message.from_user.id, user_language
     )
 
@@ -192,9 +190,8 @@ async def process_weight_selection(
         await state.clear()
         return
 
-    calc = NutritionService.calculate_custom_weight(product_info, weight)
-    result = await MealRepository.save_custom_weight_meal(
-        callback.from_user.id, product_info, calc, session
+    result = await NutritionService.save_custom_weight(
+        callback.from_user.id, product_info, weight, session
     )
 
     if result.get("status") == "success":
@@ -236,9 +233,8 @@ async def process_custom_weight_text(
         await state.clear()
         return
 
-    calc = NutritionService.calculate_custom_weight(product_info, weight)
-    result = await MealRepository.save_custom_weight_meal(
-        message.from_user.id, product_info, calc, session
+    result = await NutritionService.save_custom_weight(
+        message.from_user.id, product_info, weight, session
     )
 
     if result.get("status") == "success":

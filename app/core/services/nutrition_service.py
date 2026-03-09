@@ -3,7 +3,12 @@ import re
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import ATWATER_ERROR_MARGIN, MAX_BRAND_NAME_LENGTH, MAX_FOOD_NAME_LENGTH, STANDARD_METRIC_UNITS
+from app.core.constants import (
+    ATWATER_ERROR_MARGIN,
+    MAX_BRAND_NAME_LENGTH,
+    MAX_FOOD_NAME_LENGTH,
+    STANDARD_METRIC_UNITS,
+)
 from app.infrastructure.database.repositories.meal_repository import MealRepository
 
 
@@ -184,3 +189,13 @@ class NutritionService:
 
         # Проганяємо через наш створений раніше санітайзер тексту!
         return NutritionService.sanitize_llm_text(item)
+
+    @classmethod
+    async def save_custom_weight(
+        cls, telegram_id: int, product_info: dict, weight: float, session: AsyncSession
+    ) -> dict:
+        """Інкапсулює розрахунок та збереження, щоб не світити репозиторій у хендлерах."""
+        calc = cls.calculate_custom_weight(product_info, weight)
+        return await MealRepository.save_custom_weight_meal(
+            telegram_id, product_info, calc, session
+        )

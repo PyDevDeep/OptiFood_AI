@@ -9,7 +9,6 @@ pydantic-settings>=2.2.0
 sqlalchemy[asyncio]>=2.0.29
 asyncpg>=0.29.0
 alembic>=1.13.1
-redis>=5.0.3
 pinecone>=3.0.0
 
 # NLP & Lemmatization
@@ -18,8 +17,8 @@ pymorphy3-dicts-uk>=2.4.1.1
 nltk>=3.8.1
 
 # Background Worker
-celery>=5.3.6
-flower>=2.0.1
+taskiq
+taskiq-redis
 # AI & Image Processing
 litellm>=1.35.0
 zxing-cpp>=2.2.0

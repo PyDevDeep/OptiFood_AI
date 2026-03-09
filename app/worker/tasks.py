@@ -1,12 +1,11 @@
 import asyncio
 import logging
 
-from celery import shared_task
-
 from app.config import settings
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.database.session import AsyncSessionLocal
+from app.worker.broker import broker
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +14,8 @@ logger = logging.getLogger(__name__)
 # ==========================================
 
 
-async def _process_food_text_async(
+@broker.task(task_name="process_food_text_task")
+async def process_food_text_task(
     text: str, user_telegram_id: int, user_language: str
 ) -> dict:
     """Жодного Telegram, жодної мови, жодного HTML."""
@@ -41,7 +41,8 @@ async def _process_food_text_async(
         return {"status": "error", "message": "internal_error"}
 
 
-async def _process_food_voice_async(
+@broker.task(task_name="process_food_voice_task")
+async def process_food_voice_task(
     voice_bytes: bytes, user_telegram_id: int, user_language: str
 ) -> dict:
     """Сліпий воркер для голосу. Тільки AI та БД."""
@@ -71,7 +72,8 @@ async def _process_food_voice_async(
         return {"status": "error", "message": "internal_error"}
 
 
-async def _process_food_image_async(
+@broker.task(task_name="process_food_image_task")
+async def process_food_image_task(
     image_bytes: bytes, user_telegram_id: int, user_language: str
 ) -> dict:
     """Сліпий воркер для фото. Обробляє Vision та штрих-коди."""
@@ -98,51 +100,3 @@ async def _process_food_image_async(
     except Exception as e:
         logger.error(f"Image task error: {e}")
         return {"status": "error", "message": "internal_error"}
-
-
-# ==========================================
-# СИНХРОННІ ОБГОРТКИ CELERY (БЕЗ ctx)
-# ==========================================
-
-# Глобальна змінна на рівні worker-процесу
-_worker_loop = None
-
-
-def run_async(coro):
-    """
-    Менеджер Event Loop для Celery-воркера.
-    Зберігає єдиний цикл подій для процесу, запобігаючи краху глобальних пулів (Redis, AsyncPG).
-    """
-    global _worker_loop
-    if _worker_loop is None or _worker_loop.is_closed():
-        _worker_loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(_worker_loop)
-    return _worker_loop.run_until_complete(coro)
-
-
-@shared_task(name="process_food_text_task")
-def process_food_text_task(
-    text: str, user_telegram_id: int, user_language: str
-) -> dict:
-    """Сліпий воркер. Тільки дані."""
-    return run_async(_process_food_text_async(text, user_telegram_id, user_language))
-
-
-@shared_task(name="process_food_voice_task")
-def process_food_voice_task(
-    voice_bytes: bytes, user_telegram_id: int, user_language: str
-) -> dict:
-    """Celery-воркер для обробки аудіо."""
-    return run_async(
-        _process_food_voice_async(voice_bytes, user_telegram_id, user_language)
-    )
-
-
-@shared_task(name="process_food_image_task")
-def process_food_image_task(
-    image_bytes: bytes, user_telegram_id: int, user_language: str
-) -> dict:
-    """Celery-воркер для обробки зображень."""
-    return run_async(
-        _process_food_image_async(image_bytes, user_telegram_id, user_language)
-    )

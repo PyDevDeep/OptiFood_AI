@@ -24,7 +24,7 @@ class OpenFoodFactsClient:
                         return None
 
                     data = await response.json()
-
+                    logger.info(f"OpenFoodFacts API: fetched barcode {barcode}, status: {data.get('status')}")
                     # OFF повертає status = 1, якщо продукт знайдено
                     if data.get("status") != 1:
                         return None

@@ -184,9 +184,13 @@ class NutritionService:
         if not default_weight:
             default_weight = 100.0
 
+        # Безпечне витягування рядків (якщо OFF повернув порожній рядок "")
+        raw_name = raw_product.get("product_name") or raw_product.get("generic_name")
+        raw_brand = raw_product.get("brands")
+
         item = {
-            "name": raw_product.get("product_name"),
-            "brand": raw_product.get("brands"),
+            "name": raw_name.strip() if raw_name else None,
+            "brand": raw_brand.strip() if raw_brand else None,
             "barcode": barcode,
             "calories_per_100g": float(nutriments.get("energy-kcal_100g", 0.0)),
             "protein_per_100g": float(nutriments.get("proteins_100g", 0.0)),
@@ -196,7 +200,7 @@ class NutritionService:
             "source": "openfoodfacts",
         }
 
-        # Проганяємо через наш створений раніше санітайзер тексту!
+        # Санітайзер має приймати None і не псувати його!
         return NutritionService.sanitize_llm_text(item)
 
     @classmethod

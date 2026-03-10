@@ -53,13 +53,18 @@ async def watchdog_task(
     elif result.get("status") == "success":
         text, keyboard = UIBuilder.build_success_meal_response(result["items"], i18n)
         await bot.send_message(chat_id, text, reply_markup=keyboard)
-    
+
     elif result.get("status") == "barcode_found":
         product_info = result["product"]
+
+        # Тут UI вирішує, що показати, якщо база повернула None
+        display_name = product_info.get("name") or i18n.get("fallback-unknown-product")
+        display_brand = product_info.get("brand") or i18n.get("fallback-brand-ai")
+
         text = i18n.get(
             "barcode-found",
-            name=product_info["name"],
-            brand=product_info.get("brand", "AI"),
+            name=display_name,
+            brand=display_brand,
             cal=product_info["calories_per_100g"],
             prot=product_info["protein_per_100g"],
         )

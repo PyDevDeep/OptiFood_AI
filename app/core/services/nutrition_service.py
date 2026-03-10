@@ -150,20 +150,29 @@ class NutritionService:
         return True
 
     @staticmethod
-    def sanitize_llm_text(item: dict) -> dict:
+    def sanitize_llm_text(items: dict) -> dict:
         """
         Броня від галюцинацій у текстових полях.
         Захищає БД від переповнення та Telegram від HTML-ін'єкцій.
         """
-        name = str(item.get("name", "Невідомий продукт"))
-        brand = str(item.get("brand", "AI_Generated"))
+        # Дістаємо значення, якщо пусто або пробіли — робимо None
+        name = items.get("name")
+        brand = items.get("brand")
 
-        # Жорстко обрізаємо довжину під ліміти SQLAlchemy (String(255) та String(100))
-        # Залишаємо запас у кілька символів
-        item["name"] = name[:MAX_FOOD_NAME_LENGTH].strip()
-        item["brand"] = brand[:MAX_BRAND_NAME_LENGTH].strip()
+        # Чистимо name, ТІЛЬКИ якщо воно існує
+        if name and str(name).strip():
+            items["name"] = str(name)[:MAX_FOOD_NAME_LENGTH].strip()
+        else:
+            items["name"] = None
 
-        return item
+        # Чистимо brand, ТІЛЬКИ якщо воно існує
+        if brand and str(brand).strip():
+            items["brand"] = str(brand)[:MAX_BRAND_NAME_LENGTH].strip()
+        else:
+            items["brand"] = None
+
+        # Повертаємо ВЕСЬ словник (разом з макросами), а не тільки ім'я
+        return items
 
     @staticmethod
     def map_openfoodfacts_data(barcode: str, raw_product: dict) -> dict:
@@ -176,8 +185,8 @@ class NutritionService:
             default_weight = 100.0
 
         item = {
-            "name": str(raw_product.get("product_name", "Невідомий продукт")),
-            "brand": str(raw_product.get("brands", "Невідомий бренд")),
+            "name": raw_product.get("product_name"),
+            "brand": raw_product.get("brands"),
             "barcode": barcode,
             "calories_per_100g": float(nutriments.get("energy-kcal_100g", 0.0)),
             "protein_per_100g": float(nutriments.get("proteins_100g", 0.0)),

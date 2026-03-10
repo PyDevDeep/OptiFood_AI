@@ -15,10 +15,11 @@ from app.bot.keyboards.inline import (
     get_weight_keyboard,
 )
 from app.bot.states.food import EditWeightState, FoodLogState
+from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
-from app.utils.formatter import TelegramFormatter
+from app.utils.formatter import TelegramFormatter, UIBuilder
 
 router = Router()
 
@@ -49,18 +50,10 @@ async def watchdog_task(
         await bot.send_message(chat_id, i18n.get("status-timeout"))
         return
 
-    if result.get("status") == "success":
-        # Форматуємо текст тут, у контексті бота!
-        response_text = TelegramFormatter.format_meal_response(result, i18n)
-
-        added_items_for_kb = [
-            {"id": item["id"], "name": item["name"]} for item in result["items"]
-        ]
-        keyboard = get_edit_meal_keyboard(added_items_for_kb, locale=i18n.locale)
-
-        await bot.send_message(
-            chat_id=chat_id, text=response_text, reply_markup=keyboard
-        )
+    elif result.get("status") == "success":
+        text, keyboard = UIBuilder.build_success_meal_response(result["items"], i18n)
+        await bot.send_message(chat_id, text, reply_markup=keyboard)
+    
     elif result.get("status") == "barcode_found":
         product_info = result["product"]
         text = i18n.get(
@@ -122,7 +115,7 @@ async def handle_food_photo(
             task_id,
             i18n,
             state,
-            timeout=30,
+            TASK_TIMEOUT_PHOTO,
         )
     )
 
@@ -151,7 +144,7 @@ async def handle_food_text(
             task_id,
             i18n,
             state,
-            timeout=15,
+            TASK_TIMEOUT_TEXT,
         )
     )
 
@@ -186,7 +179,7 @@ async def handle_food_voice(
             task_id,
             i18n,
             state,
-            timeout=45,
+            TASK_TIMEOUT_VOICE,
         )
     )
 

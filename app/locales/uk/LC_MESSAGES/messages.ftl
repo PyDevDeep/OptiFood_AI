@@ -85,3 +85,5 @@ meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }г)
    🔥 { $cal } ккал | 🥩 { $prot }г | 🧈 { $fat }г | 🍞 { $carb }г
 error-recognition_failed = ❌ Не вдалося розпізнати їжу. Впевнений, що це можна їсти? Спробуй описати інакше.
 kb-cancel = ❌ Скасувати
+fallback-brand-ai = 🤖 Штучний інтелект
+fallback-unknown-product = ❓ Невідомий продукт

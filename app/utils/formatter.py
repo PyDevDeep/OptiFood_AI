@@ -1,7 +1,10 @@
 import html
 import logging
 
+from aiogram.types import InlineKeyboardMarkup
 from aiogram_i18n import I18nContext
+
+from app.bot.keyboards.inline import get_edit_meal_keyboard
 
 logger = logging.getLogger(__name__)
 
@@ -57,3 +60,19 @@ class TelegramFormatter:
         """Генерує текстовий прогрес-бар для UI."""
         filled_blocks = int((percent / 100) * length)
         return "█" * filled_blocks + "░" * (length - filled_blocks)
+
+
+class UIBuilder:
+    @staticmethod
+    def build_success_meal_response(
+        result: dict, i18n: I18nContext
+    ) -> tuple[str, InlineKeyboardMarkup]:
+        """Інкапсулює логіку створення тексту і кнопок для успішного збереження їжі."""
+        # 1. Форматтеру віддаємо ВЕСЬ словник result, як він і просить
+        text = TelegramFormatter.format_meal_response(result, i18n)
+
+        # 2. А от для клавіатури дістаємо лише масив items
+        items_list = result.get("items", [])
+        keyboard = get_edit_meal_keyboard(items_list, i18n.locale)
+
+        return text, keyboard

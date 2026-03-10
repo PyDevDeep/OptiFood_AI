@@ -91,3 +91,5 @@ meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }g)
    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
 error-recognition_failed = ❌ Could not recognize the food. Are you sure it's edible? Try describing it differently.
 kb-cancel = ❌ Cancel
+fallback-brand-ai = 🤖 AI
+fallback-unknown-product = ❓ Unknown Product

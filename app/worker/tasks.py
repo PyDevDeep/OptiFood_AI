@@ -3,6 +3,7 @@ import logging
 
 from app.config import settings
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
+from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.worker.broker import broker
@@ -43,10 +44,14 @@ async def process_food_text_task(
 
 @broker.task(task_name="process_food_voice_task")
 async def process_food_voice_task(
-    voice_bytes: bytes, user_telegram_id: int, user_language: str
+    file_path: str, user_telegram_id: int, user_language: str
 ) -> dict:
     """Сліпий воркер для голосу. Тільки AI та БД."""
+    # 1. Читаємо файл зі спільного тому
     try:
+        voice_bytes = await MediaService.get_file_bytes(file_path)
+        
+        # 2. Обробляємо як і раніше
         voice_result = await FoodOrchestrator.process_voice_log(
             voice_bytes, user_language=user_language
         )
@@ -68,16 +73,22 @@ async def process_food_voice_task(
         return result
 
     except Exception as e:
-        logger.error(f"Voice task error: {e}")
+        logger.error(f"Image task error: {e}")
         return {"status": "error", "message": "internal_error"}
+    finally:
+        # 3. ОБОВ'ЯЗКОВО: Прибираємо за собою, щоб не забити диск!
+        MediaService.delete_file(file_path)
 
 
 @broker.task(task_name="process_food_image_task")
 async def process_food_image_task(
-    image_bytes: bytes, user_telegram_id: int, user_language: str
+    file_path: str, user_telegram_id: int, user_language: str
 ) -> dict:
-    """Сліпий воркер для фото. Обробляє Vision та штрих-коди."""
     try:
+        # 1. Читаємо файл зі спільного тому
+        image_bytes = await MediaService.get_file_bytes(file_path)
+
+        # 2. Обробляємо як і раніше
         vision_result = await FoodOrchestrator.process_image_log(
             image_bytes, user_language=user_language
         )
@@ -100,3 +111,6 @@ async def process_food_image_task(
     except Exception as e:
         logger.error(f"Image task error: {e}")
         return {"status": "error", "message": "internal_error"}
+    finally:
+        # 3. ОБОВ'ЯЗКОВО: Прибираємо за собою, щоб не забити диск!
+        MediaService.delete_file(file_path)

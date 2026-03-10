@@ -11,21 +11,27 @@ def get_weight_keyboard(
     sizes = []
 
     if default_weight and default_weight not in [50.0, 100.0, 200.0, 300.0]:
-        btn_text = settings.i18n_core.get("kb-weight-pack", locale=locale, weight=default_weight)
+        btn_text = settings.i18n_core.get(
+            "kb-weight-pack", locale=locale, weight=default_weight
+        )
         builder.button(text=btn_text, callback_data=f"weight_{default_weight}")
         sizes.append(1)
 
     builder.button(
-        text=settings.i18n_core.get("kb-weight-50", locale=locale), callback_data="weight_50"
+        text=settings.i18n_core.get("kb-weight-50", locale=locale),
+        callback_data="weight_50",
     )
     builder.button(
-        text=settings.i18n_core.get("kb-weight-100", locale=locale), callback_data="weight_100"
+        text=settings.i18n_core.get("kb-weight-100", locale=locale),
+        callback_data="weight_100",
     )
     builder.button(
-        text=settings.i18n_core.get("kb-weight-200", locale=locale), callback_data="weight_200"
+        text=settings.i18n_core.get("kb-weight-200", locale=locale),
+        callback_data="weight_200",
     )
     builder.button(
-        text=settings.i18n_core.get("kb-weight-300", locale=locale), callback_data="weight_300"
+        text=settings.i18n_core.get("kb-weight-300", locale=locale),
+        callback_data="weight_300",
     )
     sizes.extend([2, 2])
 
@@ -46,7 +52,9 @@ def get_edit_meal_keyboard(
     builder = InlineKeyboardBuilder()
 
     for item in items:
-        btn_text = settings.i18n_core.get("kb-edit-weight", locale=locale, name=item["name"])
+        btn_text = settings.i18n_core.get(
+            "kb-edit-weight", locale=locale, name=item["name"]
+        )
         builder.button(text=btn_text, callback_data=f"edit_weight_{item['id']}")
 
     builder.adjust(1)
@@ -59,16 +67,20 @@ def get_edit_item_weight_keyboard(locale: str = "uk") -> InlineKeyboardMarkup:
 
     # Кнопки зі стандартною вагою
     builder.button(
-        text=settings.i18n_core.get("kb-weight-50", locale=locale), callback_data="ew_val_50"
+        text=settings.i18n_core.get("kb-weight-50", locale=locale),
+        callback_data="ew_val_50",
     )
     builder.button(
-        text=settings.i18n_core.get("kb-weight-100", locale=locale), callback_data="ew_val_100"
+        text=settings.i18n_core.get("kb-weight-100", locale=locale),
+        callback_data="ew_val_100",
     )
     builder.button(
-        text=settings.i18n_core.get("kb-weight-200", locale=locale), callback_data="ew_val_200"
+        text=settings.i18n_core.get("kb-weight-200", locale=locale),
+        callback_data="ew_val_200",
     )
     builder.button(
-        text=settings.i18n_core.get("kb-weight-300", locale=locale), callback_data="ew_val_300"
+        text=settings.i18n_core.get("kb-weight-300", locale=locale),
+        callback_data="ew_val_300",
     )
 
     # Кнопка для ручного вводу (перехід до вводу текстом)
@@ -79,7 +91,7 @@ def get_edit_item_weight_keyboard(locale: str = "uk") -> InlineKeyboardMarkup:
 
     # Кнопка скасування
     builder.button(
-        text=settings.  i18n_core.get("kb-cancel", locale=locale, default="❌ Скасувати"),
+        text=settings.i18n_core.get("kb-cancel", locale=locale),
         callback_data="ew_cancel",
     )
 

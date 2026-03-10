@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+
+# Git
+.git/
+.gitignore
+
+# Docker & Logs
+docker-compose.yml
+.dockerignore
+*.log
+
+# Тести та оточення
+.pytest_cache/

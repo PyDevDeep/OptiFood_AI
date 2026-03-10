@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.bot.keyboards.inline import (
     get_edit_item_weight_keyboard,
     get_edit_meal_keyboard,
+    get_weight_keyboard,
 )
 from app.bot.states.food import EditWeightState, FoodLogState
+from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
 from app.utils.formatter import TelegramFormatter
@@ -27,6 +29,7 @@ async def watchdog_task(
     message_id: int,
     task_id: str,
     i18n: I18nContext,
+    state: FSMContext,
     timeout: int = 30,
 ):
     """Слідкує за Celery-задачею, забирає сирі дані і формує UI."""
@@ -59,7 +62,6 @@ async def watchdog_task(
             chat_id=chat_id, text=response_text, reply_markup=keyboard
         )
     elif result.get("status") == "barcode_found":
-        # Специфічна обробка штрих-коду
         product_info = result["product"]
         text = i18n.get(
             "barcode-found",
@@ -68,8 +70,17 @@ async def watchdog_task(
             cal=product_info["calories_per_100g"],
             prot=product_info["protein_per_100g"],
         )
-        # Клавіатуру для ваги імпортуй і додай сюди, якщо вона є у твоєму inline.py
-        await bot.send_message(chat_id, text)
+
+        # 1. Зберігаємо продукт у пам'ять
+        await state.update_data(product=product_info)
+        # 2. Переводимо бота в режим очікування цифр
+        await state.set_state(FoodLogState.waiting_for_weight)
+
+        # 3. Виводимо клавіатуру
+        default_w = product_info.get("default_weight", 100.0)
+        keyboard = get_weight_keyboard(default_weight=default_w, locale=i18n.locale)
+
+        await bot.send_message(chat_id, text, reply_markup=keyboard)
     else:
         # Форматуємо помилку
         error_text = TelegramFormatter.format_meal_response(result, i18n)
@@ -95,16 +106,23 @@ async def handle_food_photo(
 
     file_in_memory = io.BytesIO()
     await bot.download(message.photo[-1], destination=file_in_memory)
-    image_bytes = file_in_memory.getvalue()
+    # Віддаємо збереження сервісу
+    file_path = await MediaService.save_file(file_in_memory.getvalue(), "jpg")
 
-    # Виклик Celery-таски
+    # Відправляємо в Redis ТІЛЬКИ шлях!
     task_id = await TaskService.submit_image_task(
-        image_bytes, message.from_user.id, user_language
+        file_path, message.from_user.id, user_language
     )
 
     asyncio.create_task(
         watchdog_task(
-            bot, message.chat.id, status_msg.message_id, task_id, i18n, timeout=30
+            bot,
+            message.chat.id,
+            status_msg.message_id,
+            task_id,
+            i18n,
+            state,
+            timeout=30,
         )
     )
 
@@ -127,7 +145,13 @@ async def handle_food_text(
 
     asyncio.create_task(
         watchdog_task(
-            bot, message.chat.id, status_msg.message_id, task_id, i18n, timeout=15
+            bot,
+            message.chat.id,
+            status_msg.message_id,
+            task_id,
+            i18n,
+            state,
+            timeout=15,
         )
     )
 
@@ -146,15 +170,23 @@ async def handle_food_voice(
 
     file_in_memory = io.BytesIO()
     await bot.download(message.voice, destination=file_in_memory)
-    voice_bytes = file_in_memory.getvalue()
+    # Віддаємо збереження сервісу
+    file_path = await MediaService.save_file(file_in_memory.getvalue(), "ogg")
 
+    # Відправляємо в Redis ТІЛЬКИ шлях!
     task_id = await TaskService.submit_voice_task(
-        voice_bytes, message.from_user.id, user_language
+        file_path, message.from_user.id, user_language
     )
 
     asyncio.create_task(
         watchdog_task(
-            bot, message.chat.id, status_msg.message_id, task_id, i18n, timeout=45
+            bot,
+            message.chat.id,
+            status_msg.message_id,
+            task_id,
+            i18n,
+            state,
+            timeout=45,
         )
     )
 

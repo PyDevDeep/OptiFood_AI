@@ -83,3 +83,5 @@ error-internal-voice = ❌ Виникла внутрішня помилка пр
 error-internal-image = ❌ Виникла внутрішня помилка при обробці фото.
 meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }г)
    🔥 { $cal } ккал | 🥩 { $prot }г | 🧈 { $fat }г | 🍞 { $carb }г
+error-recognition_failed = ❌ Не вдалося розпізнати їжу. Впевнений, що це можна їсти? Спробуй описати інакше.
+kb-cancel = ❌ Скасувати

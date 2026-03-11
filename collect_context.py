@@ -1,7 +1,7 @@
 import os
 
 OUTPUT_FILE = "project_context.txt"
-INCLUDE_EXTENSIONS = (".py", ".txt", ".ftl", ".md", ".yml", ".yaml", ".ini")
+INCLUDE_EXTENSIONS = (".py", ".ftl", ".yaml", ".ini")
 INCLUDE_FILES = (
     "requirements.txt",
     "Dockerfile",

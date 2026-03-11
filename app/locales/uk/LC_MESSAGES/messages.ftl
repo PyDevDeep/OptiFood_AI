@@ -71,7 +71,7 @@ voice-transcribed = 🗣 <b>Ти сказав:</b> <i>«{ $text }»</i>
 barcode-found = 🍏 <b>{ $name }</b> ({ $brand })
     
     📊 <b>На 100г:</b>
-    🔥 { $cal } ккал | 🥩 { $prot }г
+    🔥 { $cal } ккал | 🥩 { $prot }г | 🧈 { $fat }г | 🍞 { $carb }г
     
     👇 <b>Обери вагу, яку ти з'їв:</b>
 

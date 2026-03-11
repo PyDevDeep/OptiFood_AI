@@ -129,3 +129,10 @@ class FoodParserPipeline:
         if not processed_text:
             return None
         return cls.regex_parse(processed_text, locale)
+
+    @classmethod
+    def is_complex_query(cls, text: str) -> bool:
+        """Ізольована логіка визначення потреби в LLM."""
+        return len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
+            w in text for w in COMPLEX_WORDS
+        )

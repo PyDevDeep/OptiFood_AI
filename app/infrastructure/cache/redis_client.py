@@ -3,6 +3,7 @@ import json
 from redis.asyncio import Redis
 
 from app.config import settings
+from app.core.constants import CACHE_TTL_SUCCESS_SEC    , CACHE_TTL_NEGATIVE_SEC
 
 # Ініціалізуємо асинхронний клієнт Redis.
 redis_client = Redis(
@@ -30,13 +31,12 @@ class FoodCache:
         return None
 
     @staticmethod
-    async def set_cached_food(text: str, items: list, ttl_seconds: int = 86400):
-        """
-        Зберігає результат парсингу в Redis.
-        За замовчуванням TTL (час життя) = 24 години (86400 секунд).
-        """
+    async def set_cached_food(text: str, items: list, is_negative: bool = False):
+        """Інкапсулює політику TTL."""
         normalized_text = " ".join(text.lower().split())
         key = f"food_cache:{normalized_text}"
-
-        # Конвертуємо список словників у JSON і зберігаємо з терміном дії
-        await redis_client.setex(key, ttl_seconds, json.dumps(items))
+        
+        # TTL зашитий в інфраструктурі, оркестратор про нього не знає
+        ttl = CACHE_TTL_NEGATIVE_SEC if is_negative or not items else CACHE_TTL_SUCCESS_SEC
+        
+        await redis_client.setex(key, ttl, json.dumps(items))

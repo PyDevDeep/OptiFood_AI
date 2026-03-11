@@ -76,10 +76,10 @@ voice-transcribed = 🗣 <b>You said:</b> <i>"{ $text }"</i>
 
 barcode-found = 🍏 <b>{ $name }</b> ({ $brand })
     
-    📊 <b>Per 100g:</b>
-    🔥 { $cal } kcal | 🥩 { $prot }g
+    📊 <b>На 100г:</b>
+    🔥 { $cal } ккал | 🥩 { $prot }г | 🧈 { $fat }г | 🍞 { $carb }г
     
-    👇 <b>Choose the weight you ate:</b>
+    👇 <b>Обери вагу, яку ти з'їв:</b>
 
 error-barcode-not-found = 🔍 Barcode <code>{ $barcode }</code> not found.
 error-user-not-found = ❌ I couldn't find you in the database. Press /start.

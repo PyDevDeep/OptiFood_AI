@@ -19,39 +19,30 @@ class TelegramFormatter:
     def format_meal_response(
         result: dict, i18n: I18nContext, title_prefix: str = ""
     ) -> str:
-        if result.get("status") == "error":
-            error_msg = result.get("message", "internal")
-            error_key = f"error-{error_msg}"
-
-            try:
-                return i18n.get(error_key)
-            except Exception as e:
-                logger.warning(f"Відсутній ключ локалізації '{error_key}': {e}")
-                return i18n.get("error-recognition")
-
+        
         # Екрануємо заголовок, якщо він містить користувацький ввід
         safe_prefix = html.escape(title_prefix) if title_prefix else ""
         header = i18n.get("meal-saved", prefix=safe_prefix)
 
-        response_lines = [f"{header}\n"]
+        response_lines = [header, ""]  # Порожній рядок для відступу перед списком
 
         for item in result.get("items", []):
-            # Броня від HTML-ін'єкцій на рівні UI
             safe_name = html.escape(str(item.get("name", "Невідомо")))
 
+            # Якщо ключа немає, краще отримати KeyError або None, ніж мовчки ставити 0
             item_text = i18n.get(
                 "meal-item-row",
                 name=safe_name,
-                weight=item.get("weight", 0),
-                cal=item.get("cal", 0),
-                prot=item.get("prot", 0),
-                fat=item.get("fat", 0),
-                carb=item.get("carb", 0),
+                weight=item.get("weight"),
+                cal=item.get("cal"),
+                prot=item.get("prot"),
+                fat=item.get("fat"),
+                carb=item.get("carb"),
             )
             response_lines.append(item_text)
 
-        footer = i18n.get("total-per-meal", cals=result.get("total_calories", 0))
-        response_lines.append(f"\n{footer}")
+        footer = i18n.get("total-per-meal", cals=result.get("total_calories"))
+        response_lines.extend(["", footer])  # Порожній рядок для відступу перед футером
 
         return "\n".join(response_lines)
 

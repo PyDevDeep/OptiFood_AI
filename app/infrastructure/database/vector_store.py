@@ -88,3 +88,22 @@ class VectorStore:
         except Exception as e:
             logger.error(f"Vector DB upsert error: {e}")
             return False
+
+    @classmethod
+    async def save_food_from_dto(
+        cls, search_query: str, embedding: list[float], item: dict
+    ) -> bool:
+        """Створює вектор з DTO та ізолює логіку генерації ID."""
+        import hashlib
+
+        metadata = {
+            "name": item.get("name", "Unknown"),
+            "brand": item.get("brand", "AI_Generated"),
+            "calories_per_100g": item.get("calories_per_100g", 0.0),
+            "protein_per_100g": item.get("protein_per_100g", 0.0),
+            "fat_per_100g": item.get("fat_per_100g", 0.0),
+            "carbs_per_100g": item.get("carbs_per_100g", 0.0),
+            "default_weight": float(item.get("grams_per_unit", 100.0)),
+        }
+        vector_id = f"vec_{hashlib.md5(search_query.encode()).hexdigest()}"
+        return await cls.upsert_food(vector_id, embedding, metadata)

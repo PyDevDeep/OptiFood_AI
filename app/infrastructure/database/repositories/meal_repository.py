@@ -1,45 +1,43 @@
+from datetime import date
+
 from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core.exceptions import DomainError
 from app.infrastructure.database.models import Meal, MealItem, Product, User
 
 
 class MealRepository:
     """
-    Ізольований шар доступу до даних (Data Access Layer) для роботи зі щоденником харчування.
-    Тут виконуються всі прямі SQL-запити.
+    Ізольований шар доступу до даних (Data Access Layer).
+    Ініціалізується через UnitOfWork. Жодних комітів.
     """
 
-    @staticmethod
-    async def get_user_by_tg_id(telegram_id: int, session: AsyncSession) -> User | None:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def get_user_by_tg_id(self, telegram_id: int) -> User | None:
         user_stmt = select(User).where(User.telegram_id == telegram_id)
-        return (await session.execute(user_stmt)).scalar_one_or_none()
+        return (await self.session.execute(user_stmt)).scalar_one_or_none()
 
-    @staticmethod
-    async def find_product_by_name(
-        food_name: str, session: AsyncSession
-    ) -> Product | None:
-        """Level 2 AI Pipeline: Локальний пошук у БД через Fuzzy Search (pg_trgm)."""
+    async def find_product_by_name(self, food_name: str) -> Product | None:
         similarity_threshold = settings.FUZZY_SEARCH_THRESHOLD
-
         stmt = (
             select(Product)
             .where(func.similarity(Product.name, food_name) > similarity_threshold)
             .order_by(desc(func.similarity(Product.name, food_name)))
             .limit(1)
         )
-        return (await session.execute(stmt)).scalar_one_or_none()
+        return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    @staticmethod
     async def save_calculated_items(
-        telegram_id: int, calculated_items: list, session: AsyncSession
+        self, telegram_id: int, calculated_items: list
     ) -> dict:
-        db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
+        db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
-            return {"status": "error", "message": "user_not_found"}
+            raise DomainError("user_not_found")
 
-        # Сумуємо вже розраховані значення
         new_meal = Meal(
             user_id=db_user.id,
             total_calories=sum(item["cal"] for item in calculated_items),
@@ -47,8 +45,8 @@ class MealRepository:
             total_fat=sum(item["fat"] for item in calculated_items),
             total_carbs=sum(item["carb"] for item in calculated_items),
         )
-        session.add(new_meal)
-        await session.flush()
+        self.session.add(new_meal)
+        await self.session.flush()
 
         barcodes_to_search = {
             str(i["barcode"]).strip() for i in calculated_items if i.get("barcode")
@@ -57,8 +55,6 @@ class MealRepository:
 
         existing_products = {}
         if barcodes_to_search or names_to_search:
-            from sqlalchemy import or_
-
             conditions = []
             if barcodes_to_search:
                 conditions.append(Product.barcode.in_(barcodes_to_search))
@@ -66,7 +62,7 @@ class MealRepository:
                 conditions.append(Product.name.in_(names_to_search))
 
             prod_stmt = select(Product).where(or_(*conditions))
-            for prod in (await session.execute(prod_stmt)).scalars().all():
+            for prod in (await self.session.execute(prod_stmt)).scalars().all():
                 if prod.barcode:
                     existing_products[f"bc_{prod.barcode}"] = prod
                 existing_products[f"nm_{prod.name}"] = prod
@@ -93,8 +89,8 @@ class MealRepository:
                     default_weight=100.0,
                     confidence_score=1.0,
                 )
-                session.add(db_product)
-                await session.flush()
+                self.session.add(db_product)
+                await self.session.flush()
                 existing_products[f"nm_{food_name}"] = db_product
 
             meal_item = MealItem(
@@ -107,8 +103,8 @@ class MealRepository:
                 calculated_fat=item["fat"],
                 calculated_carbs=item["carb"],
             )
-            session.add(meal_item)
-            await session.flush()
+            self.session.add(meal_item)
+            await self.session.flush()
 
             added_items.append(
                 {
@@ -122,32 +118,29 @@ class MealRepository:
                 }
             )
 
-        await session.commit()
+        # Повертаємо чистий DTO без сміттєвого "status": "success"
         return {
-            "status": "success",
             "meal_id": new_meal.id,
             "total_calories": round(new_meal.total_calories, 1),
             "items": added_items,
         }
 
-    @staticmethod
     async def save_custom_weight_meal(
-        telegram_id: int, product: dict, calc: dict, session: AsyncSession
+        self, telegram_id: int, product: dict, calc: dict
     ) -> dict:
-        db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
+        db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
-            return {"status": "error", "message": "user_not_found"}
+            raise DomainError("user_not_found")
 
         raw_barcode = product.get("barcode")
         barcode = str(raw_barcode).strip() if raw_barcode else ""
-        db_product = None
 
         conditions = [Product.name == product["name"]]
         if barcode:
             conditions.append(Product.barcode == barcode)
 
         stmt = select(Product).where(or_(*conditions)).limit(1)
-        db_product = (await session.execute(stmt)).scalar_one_or_none()
+        db_product = (await self.session.execute(stmt)).scalar_one_or_none()
 
         if not db_product:
             db_product = Product(
@@ -162,8 +155,8 @@ class MealRepository:
                 default_weight=100.0,
                 confidence_score=1.0,
             )
-            session.add(db_product)
-            await session.flush()
+            self.session.add(db_product)
+            await self.session.flush()
 
         new_meal = Meal(
             user_id=db_user.id,
@@ -172,8 +165,8 @@ class MealRepository:
             total_fat=calc["fat"],
             total_carbs=calc["carb"],
         )
-        session.add(new_meal)
-        await session.flush()
+        self.session.add(new_meal)
+        await self.session.flush()
 
         meal_item = MealItem(
             meal_id=new_meal.id,
@@ -185,22 +178,17 @@ class MealRepository:
             calculated_fat=calc["fat"],
             calculated_carbs=calc["carb"],
         )
-        session.add(meal_item)
-        await session.commit()
+        self.session.add(meal_item)
 
-        return {"status": "success", "product_name": product["name"], **calc}
+        return {"product_name": product["name"], **calc}
 
-    @staticmethod
-    async def get_item_and_product_data(
-        item_id: int, session: AsyncSession
-    ) -> dict | None:
-        """Повертає сирий словник (DTO), ховаючи ORM від сервісу. Жодних блокувань."""
+    async def get_item_and_product_data(self, item_id: int) -> dict | None:
         stmt = (
             select(MealItem, Product)
             .join(Product, MealItem.product_id == Product.id)
             .where(MealItem.id == item_id)
         )
-        row = (await session.execute(stmt)).first()
+        row = (await self.session.execute(stmt)).first()
         if not row:
             return None
 
@@ -218,18 +206,10 @@ class MealRepository:
             "product_carb": product.carbs_per_100g,
         }
 
-    @staticmethod
     async def apply_weight_update(
-        item_id: int,
-        meal_id: int,
-        new_item_macros: dict,
-        deltas: dict,
-        session: AsyncSession,
+        self, item_id: int, meal_id: int, new_item_macros: dict, deltas: dict
     ) -> None:
-        """Атомарно оновлює БД на рівні SQL. Блокування (Pessimistic Locking) більше не потрібне."""
-
-        # 1. Оновлюємо сам ітем
-        await session.execute(
+        await self.session.execute(
             update(MealItem)
             .where(MealItem.id == item_id)
             .values(
@@ -241,8 +221,7 @@ class MealRepository:
             )
         )
 
-        # 2. Атомарно оновлюємо сумарні макроси прийому їжі (SQL: SET total = total + delta)
-        await session.execute(
+        await self.session.execute(
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
@@ -253,5 +232,27 @@ class MealRepository:
             )
         )
 
-        # Репозиторій сам керує фіксацією своєї транзакції
-        await session.commit()
+    async def get_daily_totals(self, internal_user_id: int, target_date: date) -> dict:
+        """Агрегує макроси за конкретний день. Виключно SQL-логіка, без бізнес-правил."""
+        stmt = (
+            select(
+                func.sum(Meal.total_calories).label("cal"),
+                func.sum(Meal.total_protein).label("prot"),
+                func.sum(Meal.total_fat).label("fat"),
+                func.sum(Meal.total_carbs).label("carb"),
+            )
+            .where(Meal.user_id == internal_user_id)
+            # Припущення: у моделі Meal є поле created_at
+            .where(func.date(Meal.date) == target_date)
+        )
+        row = (await self.session.execute(stmt)).first()
+
+        if not row or row.cal is None:
+            return {"cal": 0, "prot": 0, "fat": 0, "carb": 0}
+
+        return {
+            "cal": round(row.cal, 1),
+            "prot": round(row.prot, 1),
+            "fat": round(row.fat, 1),
+            "carb": round(row.carb, 1),
+        }

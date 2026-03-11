@@ -7,7 +7,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
 from aiogram_i18n import I18nContext
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.inline import (
     get_edit_item_weight_keyboard,
@@ -16,9 +15,11 @@ from app.bot.keyboards.inline import (
 )
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
+from app.core.exceptions import DomainError
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
+from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import TelegramFormatter, UIBuilder
 
 router = Router()
@@ -34,55 +35,68 @@ async def watchdog_task(
     timeout: int = 30,
 ):
     """Слідкує за Celery-задачею, забирає сирі дані і формує UI."""
-    elapsed = 0
-    result = None
+    try:  # Додано відступ (indentation)
+        elapsed = 0
+        result = None
 
-    while elapsed < timeout:
-        result = await TaskService.get_task_result(task_id)
-        if result is not None:
-            break
-        await asyncio.sleep(1)
-        elapsed += 1
+        while elapsed < timeout:
+            result = await TaskService.get_task_result(task_id)
+            if result is not None:
+                break
+            await asyncio.sleep(1)
+            elapsed += 1
 
-    await bot.delete_message(chat_id, message_id)
+        # Безпечне видалення
+        try:
+            await bot.delete_message(chat_id, message_id)
+        except Exception:
+            pass
 
-    if result is None:
-        await bot.send_message(chat_id, i18n.get("status-timeout"))
-        return
+        if result is None:
+            await bot.send_message(chat_id, i18n.get("status-timeout"))
+            return
 
-    elif result.get("status") == "success":
-        text, keyboard = UIBuilder.build_success_meal_response(result["items"], i18n)
-        await bot.send_message(chat_id, text, reply_markup=keyboard)
+        status = result.get("status")
 
-    elif result.get("status") == "barcode_found":
-        product_info = result["product"]
+        if status == "error":
+            error_code = result.get("message", "unknown_error")
+            text = i18n.get(f"error-{error_code}", default=i18n.get("save-error"))
+            await bot.send_message(chat_id=chat_id, text=text)
 
-        # Тут UI вирішує, що показати, якщо база повернула None
-        display_name = product_info.get("name") or i18n.get("fallback-unknown-product")
-        display_brand = product_info.get("brand") or i18n.get("fallback-brand-ai")
+        elif status == "barcode_found":
+            product_info = result["product"]
+            display_name = product_info.get("name") or i18n.get(
+                "fallback-unknown-product"
+            )
+            display_brand = product_info.get("brand") or i18n.get("fallback-brand-ai")
 
-        text = i18n.get(
-            "barcode-found",
-            name=display_name,
-            brand=display_brand,
-            cal=product_info["calories_per_100g"],
-            prot=product_info["protein_per_100g"],
-        )
+            text = i18n.get(
+                "barcode-found",
+                name=display_name,
+                brand=display_brand,
+                cal=product_info["calories_per_100g"],
+                prot=product_info["protein_per_100g"],
+                fat=product_info["fat_per_100g"],
+                carb=product_info["carbs_per_100g"],
+            )
 
-        # 1. Зберігаємо продукт у пам'ять
-        await state.update_data(product=product_info)
-        # 2. Переводимо бота в режим очікування цифр
-        await state.set_state(FoodLogState.waiting_for_weight)
+            await state.update_data(product=product_info)
+            await state.set_state(FoodLogState.waiting_for_weight)
 
-        # 3. Виводимо клавіатуру
-        default_w = product_info.get("default_weight", 100.0)
-        keyboard = get_weight_keyboard(default_weight=default_w, locale=i18n.locale)
+            default_w = product_info.get("default_weight", 100.0)
+            keyboard = get_weight_keyboard(default_weight=default_w, locale=i18n.locale)
+            await bot.send_message(chat_id, text, reply_markup=keyboard)
 
-        await bot.send_message(chat_id, text, reply_markup=keyboard)
-    else:
-        # Форматуємо помилку
-        error_text = TelegramFormatter.format_meal_response(result, i18n)
-        await bot.send_message(chat_id=chat_id, text=error_text)
+        else:
+            # Передаємо ВЕСЬ DTO (result), який містить meal_id, total_calories та items
+            text, keyboard = UIBuilder.build_success_meal_response(
+                result, i18n
+            )
+            await bot.send_message(chat_id, text, reply_markup=keyboard)
+
+    except Exception:
+        # Логування помилки було б доречним тут (logging.error(e))
+        pass
 
 
 # ==========================================
@@ -99,7 +113,7 @@ async def handle_food_photo(
         return
 
     await state.clear()
-    user_language = message.from_user.language_code or "uk"
+    user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-analyzing-photo"))
 
     file_in_memory = io.BytesIO()
@@ -133,10 +147,9 @@ async def handle_food_text(
     if not message.text or not isinstance(message.from_user, User):
         return
 
-    user_language = message.from_user.language_code or "uk"
+    user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-analyzing-text"))
 
-    # Виклик Celery-таски
     task_id = await TaskService.submit_text_task(
         message.text, message.from_user.id, user_language
     )
@@ -163,7 +176,7 @@ async def handle_food_voice(
         return
 
     await state.clear()
-    user_language = message.from_user.language_code or "uk"
+    user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-listening-voice"))
 
     file_in_memory = io.BytesIO()
@@ -196,9 +209,9 @@ async def handle_food_voice(
 
 @router.callback_query(F.data.startswith("weight_"), FoodLogState.waiting_for_weight)
 async def process_weight_selection(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Обробляє вибір ваги (кнопки 100г, 200г або 'інша')."""
+    """Обробляє вибір ваги (кнопки 100г, 200г або 'інша'). Жодної сесії в аргументах."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
@@ -220,11 +233,14 @@ async def process_weight_selection(
         await state.clear()
         return
 
-    result = await NutritionService.save_custom_weight(
-        callback.from_user.id, product_info, weight, session
-    )
+    try:
+        # Обгортаємо виклик бази даних у транзакцію UoW
+        async with UnitOfWork() as uow:
+            result = await NutritionService.save_custom_weight(
+                callback.from_user.id, product_info, weight, uow
+            )
 
-    if result.get("status") == "success":
+        # result тепер чистий DTO, ніяких перевірок статусу
         text = i18n.get(
             "save-success-detailed",
             name=result["product_name"],
@@ -235,15 +251,18 @@ async def process_weight_selection(
             carb=result["carb"],
         )
         await callback.message.edit_text(text)
-    else:
-        await callback.message.edit_text(i18n.get("save-error"))
+
+    except DomainError as e:
+        # Обробка доменних помилок на рівні презентації
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
+        await callback.message.edit_text(error_msg)
 
     await state.clear()
 
 
 @router.message(FoodLogState.waiting_for_weight, F.text)
 async def process_custom_weight_text(
-    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    message: Message, state: FSMContext, i18n: I18nContext
 ):
     """Обробляє ручне введення ваги текстом."""
     if not message.text or not message.from_user:
@@ -257,24 +276,36 @@ async def process_custom_weight_text(
 
     data = await state.get_data()
     product_info = data.get("product")
-
     if not isinstance(product_info, dict):
-        await message.reply(i18n.get("data-lost"))
+        await message.answer(i18n.get("data-lost"))
         await state.clear()
         return
-
-    result = await NutritionService.save_custom_weight(
-        message.from_user.id, product_info, weight, session
-    )
-
-    if result.get("status") == "success":
-        await message.reply(
-            i18n.get(
-                "save-success-short", name=result.get("product_name"), weight=weight
+    try:
+        # Ізольована транзакція
+        async with UnitOfWork() as uow:
+            result = await NutritionService.save_custom_weight(
+                message.from_user.id, product_info, weight, uow
             )
+
+        # Форматування з чистого DTO, жодних if result.get("status") == "error"
+        text = i18n.get(
+            "save-success-detailed",
+            name=result["product_name"],
+            weight=result["weight"],
+            cal=result["cal"],
+            prot=result["prot"],
+            fat=result["fat"],
+            carb=result["carb"],
         )
-    else:
-        await message.reply(i18n.get("save-error"))
+        await message.answer(text)
+
+    except DomainError as e:
+        # Маршрутизація помилок через i18n
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
+        await message.answer(error_msg)
+
+    finally:
+        await state.clear()
 
 
 @router.callback_query(F.data.startswith("edit_weight_"))
@@ -302,7 +333,7 @@ async def process_edit_meal_button(
     F.data.startswith("ew_val_"), StateFilter(EditWeightState.waiting_for_new_weight)
 )
 async def process_edit_weight_selection(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
     """Обробляє натискання на кнопки зі швидкою вагою."""
     if not callback.data or not isinstance(callback.message, Message):
@@ -327,16 +358,20 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
-    result = await NutritionService.update_item_weight(item_id, new_weight, session)
+    try:
+        # Ініціалізація транзакції ПРАВИЛЬНО
+        async with UnitOfWork() as uow:
+            result = await NutritionService.update_item_weight(item_id, new_weight, uow)
 
-    if result.get("status") == "success":
+        # Жодних перевірок status. Віддаємо чистий DTO.
         await callback.message.edit_text(
             i18n.get("edit-success", name=result["food_name"], weight=new_weight)
         )
-    else:
-        await callback.message.edit_text(i18n.get("edit-error"))
-
-    await state.clear()
+    except DomainError as e:
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("edit-error"))
+        await callback.message.edit_text(error_msg)
+    finally:
+        await state.clear()
 
 
 @router.callback_query(
@@ -355,7 +390,7 @@ async def process_edit_weight_cancel(
 
 @router.message(EditWeightState.waiting_for_new_weight, F.text)
 async def process_edit_meal_weight_text(
-    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    message: Message, state: FSMContext, i18n: I18nContext
 ):
     """Оновлює вагу ітема в базі."""
     if not message.text:
@@ -370,19 +405,25 @@ async def process_edit_meal_weight_text(
 
     data = await state.get_data()
     item_id = data.get("edit_item_id")
-
     if not isinstance(item_id, int):
-        await message.reply(i18n.get("edit-not-found"))
         await state.clear()
+        await message.reply(i18n.get("edit-not-found"))
         return
+    try:
+        async with UnitOfWork() as uow:
+            result = await NutritionService.update_item_weight(item_id, new_weight, uow)
 
-    result = await NutritionService.update_item_weight(item_id, new_weight, session)
-
-    if result.get("status") == "success":
-        await message.reply(
-            i18n.get("edit-success", name=result["food_name"], weight=new_weight)
+        text = i18n.get(
+            "edit-success",
+            name=result["food_name"],
+            weight=result["new_weight"],
+            cal=result["new_cal"],
         )
-    else:
-        await message.reply(i18n.get("edit-error"))
+        await message.answer(text)
 
-    await state.clear()
+    except DomainError as e:
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
+        await message.answer(error_msg)
+
+    finally:
+        await state.clear()

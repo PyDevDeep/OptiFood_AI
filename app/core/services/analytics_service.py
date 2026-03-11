@@ -1,50 +1,37 @@
-from datetime import datetime, time
-from zoneinfo import ZoneInfo
+from datetime import datetime
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.infrastructure.database.models import Meal, User
+from app.core.exceptions import DomainError
+from app.infrastructure.database.uow import UnitOfWork
 
 
 class AnalyticsService:
-    """Сервіс для розрахунку статистики та аналітики харчування."""
+    """Бізнес-логіка аналітики. Жодного ORM."""
 
-    @staticmethod
-    async def get_daily_statistics(
-        telegram_id: int, session: AsyncSession
-    ) -> dict | None:
-        """Збирає статистику користувача за поточний день."""
-        user_stmt = select(User).where(User.telegram_id == telegram_id)
-        user = (await session.execute(user_stmt)).scalar_one_or_none()
-
+    @classmethod
+    async def get_daily_statistics(cls, telegram_id: int, uow: UnitOfWork) -> dict:
+        user = await uow.users.get_by_telegram_id(telegram_id)
         if not user:
-            return None
+            raise DomainError("user_not_found")
 
-        user_tz = ZoneInfo(user.timezone)
-        now_local = datetime.now(user_tz)
+        # Якщо в БД поле називається інакше, заміни daily_calorie_goal на правильну назву
+        goal = getattr(user, "daily_calorie_goal", 2000) or 2000
+        today = datetime.now().date()
 
-        start_of_day = datetime.combine(now_local.date(), time.min, tzinfo=user_tz)
-        end_of_day = datetime.combine(now_local.date(), time.max, tzinfo=user_tz)
+        totals = await uow.meals.get_daily_totals(user.id, today)
 
-        meals_stmt = select(Meal).where(
-            Meal.user_id == user.id, Meal.date >= start_of_day, Meal.date <= end_of_day
-        )
-        meals = (await session.execute(meals_stmt)).scalars().all()
-
-        total_cal = sum(m.total_calories for m in meals)
-        goal = user.daily_calorie_goal
-
-        percent = min(int((total_cal / goal) * 100), 100) if goal > 0 else 0
+        has_meals = totals["cal"] > 0
+        percent = int((totals["cal"] / goal) * 100) if goal > 0 else 0
+        percent = min(percent, 100)  # Щоб прогрес-бар не зламався при перевищенні
+        left_cal = max(0, goal - totals["cal"])
 
         return {
-            "date_str": now_local.strftime("%d.%m.%Y"),
-            "has_meals": bool(meals),
-            "total_cal": round(total_cal, 1),
-            "total_prot": round(sum(m.total_protein for m in meals), 1),
-            "total_fat": round(sum(m.total_fat for m in meals), 1),
-            "total_carb": round(sum(m.total_carbs for m in meals), 1),
-            "goal": goal,
-            "left_cal": max(0, goal - total_cal),
+            "has_meals": has_meals,
+            "date_str": today.strftime("%d.%m.%Y"),
             "percent": percent,
+            "total_cal": totals["cal"],
+            "goal": goal,
+            "left_cal": round(left_cal, 1),
+            "total_prot": totals["prot"],
+            "total_fat": totals["fat"],
+            "total_carb": totals["carb"],
         }

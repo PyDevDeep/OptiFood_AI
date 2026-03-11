@@ -25,6 +25,9 @@ class User(Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
     timezone: Mapped[str] = mapped_column(String(50), server_default="Europe/Kyiv")
     daily_calorie_goal: Mapped[int] = mapped_column(Integer, server_default="2000")
+    language_code: Mapped[str | None] = mapped_column(
+        String(10), nullable=True, default="uk"
+    )
 
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)

@@ -13,7 +13,6 @@ from redis.asyncio import Redis
 
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
-from app.bot.middlewares.db import DbSessionMiddleware
 from app.config import settings
 from app.worker.broker import broker
 
@@ -56,7 +55,6 @@ i18n_middleware.setup(dispatcher=dp)
 
 # Реєстрація Middleware та роутерів
 dp.message.middleware(i18n_middleware)
-dp.update.middleware(DbSessionMiddleware())
 dp.include_router(common_router)
 dp.include_router(food_router)
 

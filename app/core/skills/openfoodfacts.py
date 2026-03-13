@@ -1,6 +1,6 @@
 from typing import Any, Dict, Optional
 
-from app.core.services.nutrition_service import NutritionService
+from app.core.skills.dto_builder import FoodItemMapper
 from app.infrastructure.external_api.openfoodfacts_client import OpenFoodFactsClient
 
 
@@ -16,4 +16,4 @@ async def fetch_from_openfoodfacts(barcode: str) -> Optional[Dict[str, Any]]:
         return None
 
     # 2. Мапінг та санітизація (Бізнес-логіка)
-    return NutritionService.map_openfoodfacts_data(barcode, raw_data)
+    return FoodItemMapper.map_openfoodfacts_data(barcode, raw_data)

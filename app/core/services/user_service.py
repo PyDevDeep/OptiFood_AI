@@ -43,8 +43,8 @@ class UserService:
             raise DomainError("user_not_found")
             
         # Бізнес-валідація
-        if new_goal < 500 or new_goal > 10000:
-            raise ValueError("unrealistic_calorie_goal")
+        if new_goal < MIN_CALORIE_GOAL or new_goal > MAX_CALORIE_GOAL:
+            raise DomainError("invalid_goal")
             
         user.daily_calorie_goal = new_goal
         # Завдяки UnitOfWork, flush/commit відбудеться автоматично при виході з блоку контексту

@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 from app.core.constants import NUTRITION_TEXT_PROMPT
 from app.core.services.ai_service import AIService
 from app.core.services.nutrition_service import NutritionService
-
+from app.core.skills.dto_builder import FoodItemMapper
 
 async def analyze_food_text(
     text: str, user_language: str = "uk"
@@ -23,7 +23,7 @@ async def analyze_food_text(
             continue  # Ігноруємо галюцинацію
 
         # 2. Зачистка тексту (Броня від переповнення та HTML-крашу)
-        clean_item = NutritionService.sanitize_llm_text(item)
+        clean_item = FoodItemMapper.sanitize_llm_text(item)
 
         clean_item["source"] = "openai_text"  # або openai_vision
         clean_item["barcode"] = f"txt_{int(time.time())}_{i}"

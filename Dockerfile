@@ -1,32 +1,38 @@
-# Використовуємо офіційний легкий образ Python
 FROM python:3.11-slim
 
-# Встановлюємо змінні середовища для Python
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=off \
     PIP_DISABLE_PIP_VERSION_CHECK=on
 
 WORKDIR /app
-# Створюємо непривілейованого користувача для безпеки
-RUN groupadd -r appuser && useradd -r -g appuser appuser
-RUN mkdir -p /tmp/optifood_media && chown appuser:appuser /tmp/optifood_media
-# Встановлюємо системні залежності для збірки
+
+# 1. Встановлюємо системні залежності ОДНИМ шаром
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Копіюємо та встановлюємо залежності
-COPY --chown=appuser:appuser requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# 2. Створюємо користувача ТУТ, але не міняємо власника папок, які будуть монтуватися
+RUN groupadd -r appuser && useradd -r -g appuser appuser
 
-# Копіюємо код
-COPY --chown=appuser:appuser . .
+# 3. Створюємо папку для медіа. 
+# ЯКЩО ти монтуєш її через docker-compose, chown у Dockerfile ПЕРЕКРИЄТЬСЯ правами хоста.
+RUN mkdir -p /tmp/optifood_media && chown appuser:appuser /tmp/optifood_media
 
-# Передаємо права власності
+# 4. Спочатку тільки залежності (кешування)
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt
 
-# Перемикаємось на безпечного користувача
+# 5. Копіюємо код
+COPY . .
+
+# 6. ВАЖЛИВО: Якщо ти розробляєш на Linux, UID твого хост-користувача має збігатися з appuser.
+# Для розробки часто краще залишатися під root або забити на chown у Dockerfile, 
+# бо bind mount (. : /app) все одно виставить права твого ПК.
+RUN chown -R appuser:appuser /app
+
 USER appuser
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

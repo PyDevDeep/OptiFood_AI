@@ -1,4 +1,3 @@
-import asyncio
 import io
 
 from aiogram import Bot, F, Router
@@ -8,11 +7,7 @@ from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
 from aiogram_i18n import I18nContext
 
-from app.bot.keyboards.inline import (
-    get_edit_item_weight_keyboard,
-    get_edit_meal_keyboard,
-    get_weight_keyboard,
-)
+from app.bot.keyboards.inline import get_edit_item_weight_keyboard
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
 from app.core.exceptions import DomainError
@@ -20,84 +15,8 @@ from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
 from app.infrastructure.database.uow import UnitOfWork
-from app.utils.formatter import TelegramFormatter, UIBuilder
 
 router = Router()
-
-
-async def watchdog_task(
-    bot: Bot,
-    chat_id: int,
-    message_id: int,
-    task_id: str,
-    i18n: I18nContext,
-    state: FSMContext,
-    timeout: int = 30,
-):
-    """Слідкує за Celery-задачею, забирає сирі дані і формує UI."""
-    try:  # Додано відступ (indentation)
-        elapsed = 0
-        result = None
-
-        while elapsed < timeout:
-            result = await TaskService.get_task_result(task_id)
-            if result is not None:
-                break
-            await asyncio.sleep(1)
-            elapsed += 1
-
-        # Безпечне видалення
-        try:
-            await bot.delete_message(chat_id, message_id)
-        except Exception:
-            pass
-
-        if result is None:
-            await bot.send_message(chat_id, i18n.get("status-timeout"))
-            return
-
-        status = result.get("status")
-
-        if status == "error":
-            error_code = result.get("message", "unknown_error")
-            text = i18n.get(f"error-{error_code}", default=i18n.get("save-error"))
-            await bot.send_message(chat_id=chat_id, text=text)
-
-        elif status == "barcode_found":
-            product_info = result["product"]
-            display_name = product_info.get("name") or i18n.get(
-                "fallback-unknown-product"
-            )
-            display_brand = product_info.get("brand") or i18n.get("fallback-brand-ai")
-
-            text = i18n.get(
-                "barcode-found",
-                name=display_name,
-                brand=display_brand,
-                cal=product_info["calories_per_100g"],
-                prot=product_info["protein_per_100g"],
-                fat=product_info["fat_per_100g"],
-                carb=product_info["carbs_per_100g"],
-            )
-
-            await state.update_data(product=product_info)
-            await state.set_state(FoodLogState.waiting_for_weight)
-
-            default_w = product_info.get("default_weight", 100.0)
-            keyboard = get_weight_keyboard(default_weight=default_w, locale=i18n.locale)
-            await bot.send_message(chat_id, text, reply_markup=keyboard)
-
-        else:
-            # Передаємо ВЕСЬ DTO (result), який містить meal_id, total_calories та items
-            text, keyboard = UIBuilder.build_success_meal_response(
-                result, i18n
-            )
-            await bot.send_message(chat_id, text, reply_markup=keyboard)
-
-    except Exception:
-        # Логування помилки було б доречним тут (logging.error(e))
-        pass
-
 
 # ==========================================
 # ОБРОБКА ВХІДНИХ ДАНИХ (PHOTO, TEXT, VOICE)
@@ -121,21 +40,12 @@ async def handle_food_photo(
     # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "jpg")
 
-    # Відправляємо в Redis ТІЛЬКИ шлях!
-    task_id = await TaskService.submit_image_task(
-        file_path, message.from_user.id, user_language
-    )
-
-    asyncio.create_task(
-        watchdog_task(
-            bot,
-            message.chat.id,
-            status_msg.message_id,
-            task_id,
-            i18n,
-            state,
-            TASK_TIMEOUT_PHOTO,
-        )
+    await TaskService.submit_image_task(
+        file_path,
+        message.from_user.id,
+        user_language,
+        message.chat.id,
+        status_msg.message_id,
     )
 
 
@@ -150,20 +60,12 @@ async def handle_food_text(
     user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-analyzing-text"))
 
-    task_id = await TaskService.submit_text_task(
-        message.text, message.from_user.id, user_language
-    )
-
-    asyncio.create_task(
-        watchdog_task(
-            bot,
-            message.chat.id,
-            status_msg.message_id,
-            task_id,
-            i18n,
-            state,
-            TASK_TIMEOUT_TEXT,
-        )
+    await TaskService.submit_text_task(
+        text=message.text,
+        user_id=message.from_user.id,
+        language=user_language,
+        chat_id=message.chat.id,
+        message_id=status_msg.message_id,
     )
 
 
@@ -184,21 +86,12 @@ async def handle_food_voice(
     # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "ogg")
 
-    # Відправляємо в Redis ТІЛЬКИ шлях!
-    task_id = await TaskService.submit_voice_task(
-        file_path, message.from_user.id, user_language
-    )
-
-    asyncio.create_task(
-        watchdog_task(
-            bot,
-            message.chat.id,
-            status_msg.message_id,
-            task_id,
-            i18n,
-            state,
-            TASK_TIMEOUT_VOICE,
-        )
+    await TaskService.submit_voice_task(
+        file_path,
+        message.from_user.id,
+        user_language,
+        message.chat.id,
+        status_msg.message_id,
     )
 
 
@@ -324,7 +217,8 @@ async def process_edit_meal_button(
 
     await callback.message.reply(
         i18n.get("edit-weight-prompt"),
-        reply_markup=get_edit_item_weight_keyboard(locale=user_language),
+        # Жорстка ін'єкція методу перекладу з локального контексту aiogram_i18n
+        reply_markup=get_edit_item_weight_keyboard(_get=i18n.get, locale=user_language),
     )
     await callback.answer()
 

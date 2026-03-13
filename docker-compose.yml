@@ -35,7 +35,7 @@ services:
   api:
     build: .
     container_name: optifood_api
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     restart: always
     env_file: .env
     environment:
@@ -49,6 +49,7 @@ services:
       redis:
         condition: service_healthy
     volumes:
+      - .:/app
       - media_data:/tmp/optifood_media
   # TASKIQ ВОРКЕР (ОБРОБКА ЗАВДАНЬ)
   worker:
@@ -61,6 +62,7 @@ services:
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
     volumes:
+      - .:/app
       - media_data:/tmp/optifood_media
     depends_on:
       db:

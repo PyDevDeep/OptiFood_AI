@@ -28,7 +28,9 @@ class User(Base):
     language_code: Mapped[str | None] = mapped_column(
         String(10), nullable=True, default="uk"
     )
-
+    username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    first_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)
     goal_type: Mapped[Optional[str]] = mapped_column(String(50))

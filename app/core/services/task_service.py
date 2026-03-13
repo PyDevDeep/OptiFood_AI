@@ -16,18 +16,18 @@ class TaskService:
     """
 
     @staticmethod
-    async def submit_image_task(file_path: str, user_id: int, language: str) -> str:
-        task = await process_food_image_task.kiq(file_path, user_id, language)
+    async def submit_image_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
+        task = await process_food_image_task.kiq(file_path, user_id, language, chat_id, message_id)
         return task.task_id
 
     @staticmethod
-    async def submit_text_task(text: str, user_id: int, language: str) -> str:
-        task = await process_food_text_task.kiq(text, user_id, language)
+    async def submit_text_task(text: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
+        task = await process_food_text_task.kiq(text, user_id, language, chat_id, message_id)
         return task.task_id
 
     @staticmethod
-    async def submit_voice_task(file_path: str, user_id: int, language: str) -> str:
-        task = await process_food_voice_task.kiq(file_path, user_id, language)
+    async def submit_voice_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
+        task = await process_food_voice_task.kiq(file_path, user_id, language, chat_id, message_id)
         return task.task_id
 
     @staticmethod

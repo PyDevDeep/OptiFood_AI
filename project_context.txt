@@ -13,8 +13,10 @@ PROJECT STRUCTURE:
         env.py
         versions/
             11f112a1b406_fix_server_defaults.py
+            19a4461e97c4_add_username_and_firstname_to_user.py
             467747dfbcd0_add_daily_calorie_goal.py
             5a8003ed5f73_add_timezone_to_user.py
+            766a9a474c17_add_language_code_to_user.py
             924cce6ff63d_fix_server_defaults.py
             b4860187dfb9_add_default_weight_to_product.py
             d919c33e53cd_add_pg_trgm_extension.py
@@ -24,6 +26,7 @@ PROJECT STRUCTURE:
         main.py
         __init__.py
         bot/
+            pubsub.py
             __init__.py
             callbacks/
             filters/
@@ -35,12 +38,12 @@ PROJECT STRUCTURE:
                 inline.py
             middlewares/
                 db.py
-                DbSessionMiddleware.py
             states/
                 food.py
                 settings.py
         core/
             constants.py
+            exceptions.py
             __init__.py
             nutrition/
             orchestrator/
@@ -55,6 +58,7 @@ PROJECT STRUCTURE:
                 user_service.py
             skills/
                 barcode.py
+                dto_builder.py
                 nutrition_calc.py
                 ocr.py
                 openfoodfacts.py
@@ -69,10 +73,12 @@ PROJECT STRUCTURE:
             database/
                 models.py
                 session.py
+                uow.py
                 vector_store.py
                 __init__.py
                 repositories/
                     meal_repository.py
+                    user_repository.py
             external_api/
                 openfoodfacts_client.py
         locales/
@@ -215,7 +221,7 @@ services:
   api:
     build: .
     container_name: optifood_api
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     restart: always
     env_file: .env
     environment:
@@ -229,6 +235,7 @@ services:
       redis:
         condition: service_healthy
     volumes:
+    - .:/app
       - media_data:/tmp/optifood_media
   # TASKIQ ВОРКЕР (ОБРОБКА ЗАВДАНЬ)
   worker:
@@ -241,6 +248,7 @@ services:
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
     volumes:
+    - .:/app
       - media_data:/tmp/optifood_media
     depends_on:
       db:
@@ -253,35 +261,41 @@ volumes:
   media_data:
 
 --- FILE: Dockerfile ---
-# Використовуємо офіційний легкий образ Python
 FROM python:3.11-slim
 
-# Встановлюємо змінні середовища для Python
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=off \
     PIP_DISABLE_PIP_VERSION_CHECK=on
 
 WORKDIR /app
-# Створюємо непривілейованого користувача для безпеки
-RUN groupadd -r appuser && useradd -r -g appuser appuser
-RUN mkdir -p /tmp/optifood_media && chown appuser:appuser /tmp/optifood_media
-# Встановлюємо системні залежності для збірки
+
+# 1. Встановлюємо системні залежності ОДНИМ шаром
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Копіюємо та встановлюємо залежності
-COPY --chown=appuser:appuser requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# 2. Створюємо користувача ТУТ, але не міняємо власника папок, які будуть монтуватися
+RUN groupadd -r appuser && useradd -r -g appuser appuser
 
-# Копіюємо код
-COPY --chown=appuser:appuser . .
+# 3. Створюємо папку для медіа. 
+# ЯКЩО ти монтуєш її через docker-compose, chown у Dockerfile ПЕРЕКРИЄТЬСЯ правами хоста.
+RUN mkdir -p /tmp/optifood_media && chown appuser:appuser /tmp/optifood_media
 
-# Передаємо права власності
+# 4. Спочатку тільки залежності (кешування)
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt
 
-# Перемикаємось на безпечного користувача
+# 5. Копіюємо код
+COPY . .
+
+# 6. ВАЖЛИВО: Якщо ти розробляєш на Linux, UID твого хост-користувача має збігатися з appuser.
+# Для розробки часто краще залишатися під root або забити на chown у Dockerfile, 
+# бо bind mount (. : /app) все одно виставить права твого ПК.
+RUN chown -R appuser:appuser /app
+
 USER appuser
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
@@ -431,6 +445,40 @@ def downgrade() -> None:
     pass
     # ### end Alembic commands ###
 
+--- FILE: alembic\versions\19a4461e97c4_add_username_and_firstname_to_user.py ---
+"""add_username_and_firstname_to_user
+
+Revision ID: 19a4461e97c4
+Revises: 766a9a474c17
+Create Date: 2026-03-11 13:26:04.733766
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+
+# revision identifiers, used by Alembic.
+revision: str = '19a4461e97c4'
+down_revision: Union[str, None] = '766a9a474c17'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # ### commands auto generated by Alembic - please adjust! ###
+    op.add_column('users', sa.Column('username', sa.String(length=255), nullable=True))
+    op.add_column('users', sa.Column('first_name', sa.String(length=255), nullable=True))
+    # ### end Alembic commands ###
+
+
+def downgrade() -> None:
+    # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_column('users', 'first_name')
+    op.drop_column('users', 'username')
+    # ### end Alembic commands ###
+
 --- FILE: alembic\versions\467747dfbcd0_add_daily_calorie_goal.py ---
 """add daily_calorie_goal
 
@@ -493,6 +541,38 @@ def upgrade() -> None:
 def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
     op.drop_column('users', 'timezone')
+    # ### end Alembic commands ###
+
+--- FILE: alembic\versions\766a9a474c17_add_language_code_to_user.py ---
+"""add_language_code_to_user
+
+Revision ID: 766a9a474c17
+Revises: 11f112a1b406
+Create Date: 2026-03-11 04:45:17.295855
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+
+# revision identifiers, used by Alembic.
+revision: str = '766a9a474c17'
+down_revision: Union[str, None] = '11f112a1b406'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    # ### commands auto generated by Alembic - please adjust! ###
+    op.add_column('users', sa.Column('language_code', sa.String(length=10), nullable=True))
+    # ### end Alembic commands ###
+
+
+def downgrade() -> None:
+    # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_column('users', 'language_code')
     # ### end Alembic commands ###
 
 --- FILE: alembic\versions\924cce6ff63d_fix_server_defaults.py ---
@@ -757,6 +837,7 @@ settings = Settings()  # type: ignore
 
 
 --- FILE: app\main.py ---
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -772,13 +853,13 @@ from redis.asyncio import Redis
 
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
-from app.bot.middlewares.db import DbSessionMiddleware
+from app.bot.pubsub import listen_task_results
 from app.config import settings
 from app.worker.broker import broker
 
 # Налаштування логування
 logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL),
+    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 
@@ -807,25 +888,40 @@ dp = Dispatcher(storage=storage)
 
 # --- ДОДАНО: Налаштування i18n ---
 i18n_middleware = I18nMiddleware(
-    core=settings.i18n_core,  # Тепер це з config
-    default_locale="uk",  # Не забудь, це важливо для дефолтної мови
+    core=settings.i18n_core,
+    default_locale="uk",
 )
 i18n_middleware.setup(dispatcher=dp)
 # ---------------------------------
 
 # Реєстрація Middleware та роутерів
-dp.message.middleware(i18n_middleware)
-dp.update.middleware(DbSessionMiddleware())
 dp.include_router(common_router)
 dp.include_router(food_router)
 
 
+listener_task: asyncio.Task | None = None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Керує життєвим циклом додатка: Webhook, Redis Pool та TaskIQ."""
-    # STARTUP
-    await broker.startup()  # <--- ДОДАНО
+    """Керує життєвим циклом додатка: Webhook, Redis Pool, TaskIQ та Pub/Sub."""
+    global listener_task
 
+    # STARTUP
+    await broker.startup()
+
+    # Запуск Consumer'а у фоновому режимі (передаємо вже створені об'єкти)
+    listener_task = asyncio.create_task(listen_task_results(bot, storage))
+
+    def task_done_callback(t: asyncio.Task):
+        try:
+            t.result()
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            logger.error(f"Background task failed: {e}")
+
+    listener_task.add_done_callback(task_done_callback)
     webhook_url = f"{settings.WEBHOOK_URL}{settings.WEBHOOK_PATH}"
     logger.info(f"Setting webhook to {webhook_url}")
 
@@ -842,10 +938,19 @@ async def lifespan(app: FastAPI):
     logger.info("Closing sessions and removing webhook")
     await dp.emit_shutdown(dispatcher=dp, bot=bot)
     await bot.delete_webhook(drop_pending_updates=True)
+
+    if listener_task:
+        listener_task.cancel()
+        try:
+            await listener_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            listener_task = None
+
     await bot.session.close()
     await redis_fsm.close()
-
-    await broker.shutdown()  # <--- ДОДАНО
+    await broker.shutdown()
 
 
 app = FastAPI(lifespan=lifespan, title="OptiFood AI API")
@@ -875,6 +980,124 @@ async def telegram_webhook(request: Request):
 --- FILE: app\__init__.py ---
 
 
+--- FILE: app\bot\pubsub.py ---
+import asyncio
+import json
+import logging
+from typing import Any, cast
+
+from aiogram import Bot
+from aiogram.fsm.storage.base import StorageKey
+from aiogram.fsm.storage.redis import RedisStorage
+from aiogram_i18n import I18nContext
+
+from app.bot.keyboards.inline import get_weight_keyboard
+from app.bot.states.food import FoodLogState
+from app.config import settings
+from app.infrastructure.cache.redis_client import redis_client
+from app.utils.formatter import UIBuilder
+
+logger = logging.getLogger(__name__)
+
+
+async def listen_task_results(bot: Bot, storage: RedisStorage) -> None:
+    """Фоновий процес для прослуховування Pub/Sub подій від воркера."""
+    pubsub = redis_client.pubsub()
+    await pubsub.subscribe("task_results")
+    logger.info("Started Redis Pub/Sub listener for 'task_results'")
+
+    try:
+        async for message in pubsub.listen():
+            if message["type"] != "message":
+                continue
+
+            try:
+                payload = json.loads(message["data"])
+                await _process_payload(payload, bot, storage)
+            except Exception as e:
+                logger.error(f"Failed to process pubsub message: {e}", exc_info=True)
+
+    except asyncio.CancelledError:
+        logger.info("Pub/Sub listener cancelled and shutting down.")
+        await pubsub.unsubscribe("task_results")
+
+
+async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> None:
+    """Маршрутизатор подій. Формує UI та взаємодіє з Telegram."""
+    event = payload.get("event")
+    chat_id = payload["chat_id"]
+    message_id = payload.get("message_id")
+    user_id = payload["user_id"]
+    locale = payload.get("locale") or "uk"
+
+    # 1. СТВОРЕННЯ КОНТЕКСТУ (Те, що задовольнило Pylance)
+    i18n_ctx = I18nContext(
+        locale=locale, core=settings.i18n_core, manager=cast(Any, None), data={}
+    )
+
+    # 2. КРИТИЧНО: ІН'ЄКЦІЯ КОНТЕКСТУ (Те, що ти загубив)
+    token = I18nContext.set_current(i18n_ctx)
+
+    try:
+        # Видаляємо повідомлення "Аналізую..." для фінальних подій
+        if event in ("barcode_found", "meal_saved", "error") and message_id:
+            try:
+                await bot.delete_message(chat_id, message_id)
+            except Exception:
+                pass
+
+        if event == "voice_transcribed":
+            text = settings.i18n_core.get("voice-transcribed", text=payload["text"])
+            await bot.send_message(chat_id, text)
+
+        elif event == "error":
+            error_code = payload.get("error_code", "unknown_error")
+            text = settings.i18n_core.get(
+                f"error-{error_code}", default=settings.i18n_core.get("save-error")
+            )
+            await bot.send_message(chat_id, text)
+
+        elif event == "barcode_found":
+            product_info = payload["product"]
+
+            state_key = StorageKey(bot_id=bot.id, chat_id=chat_id, user_id=user_id)
+            await storage.set_state(
+                key=state_key, state=FoodLogState.waiting_for_weight
+            )
+            await storage.set_data(key=state_key, data={"product": product_info})
+
+            display_name = product_info.get("name") or settings.i18n_core.get(
+                "fallback-unknown-product"
+            )
+            display_brand = product_info.get("brand") or settings.i18n_core.get(
+                "fallback-brand-ai"
+            )
+
+            text = settings.i18n_core.get(
+                "barcode-found",
+                name=display_name,
+                brand=display_brand,
+                cal=product_info["calories_per_100g"],
+                prot=product_info["protein_per_100g"],
+                fat=product_info["fat_per_100g"],
+                carb=product_info["carbs_per_100g"],
+            )
+            default_w = product_info.get("default_weight", 100.0)
+            keyboard = get_weight_keyboard(default_weight=default_w, locale=locale)
+            await bot.send_message(chat_id, text, reply_markup=keyboard)
+
+        elif event == "meal_saved":
+            # ТЕПЕР formatter.py ЗНАЙДЕ КОНТЕКСТ
+            text, keyboard = UIBuilder.build_success_meal_response(
+                payload["result"], locale
+            )
+            await bot.send_message(chat_id, text, reply_markup=keyboard)
+
+    finally:
+        # 3. КРИТИЧНО: ОЧИЩЕННЯ КОНТЕКСТУ
+        I18nContext.reset_current(token)
+
+
 --- FILE: app\bot\__init__.py ---
 
 
@@ -884,11 +1107,12 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 from aiogram_i18n import I18nContext
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.states.settings import SettingsState
+from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
+from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import TelegramFormatter
 
 # Створюємо роутер для спільних команд
@@ -896,15 +1120,26 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, session: AsyncSession, i18n: I18nContext):
-    """Реєстрація користувача та вітальне повідомлення."""
+async def cmd_start(message: Message, state: FSMContext, i18n: I18nContext):
+    """Обробка команди /start. Без ін'єкцій сесії."""
+    await state.clear()
     if not message.from_user:
         return
 
-    user, is_new = await UserService.get_or_create_user(message.from_user.id, session)
-
+    user_data = {
+        "id": message.from_user.id,
+        "username": message.from_user.username,
+        "first_name": message.from_user.first_name,
+        "language_code": message.from_user.language_code,
+    }
     # I18nContext автоматично визначив мову користувача і підставив переклад!
-    await message.answer(i18n.get("start-welcome"))
+    async with UnitOfWork() as uow:
+        user_dto, is_new = await UserService.get_or_create_user(user_data, uow)
+
+    if is_new:
+        await message.answer(i18n.get("start-welcome-new"))
+    else:
+        await message.answer(i18n.get("start-welcome-back"))
 
 
 @router.message(Command("cancel"))
@@ -926,40 +1161,48 @@ async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
 
 
 @router.message(SettingsState.waiting_for_calorie_goal)
-async def process_calorie_goal(
-    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
-):
+async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nContext):
     if not message.text or not message.from_user:
         return
 
     try:
         goal = int(message.text.strip())
-        success = await UserService.update_calorie_goal(
-            message.from_user.id, goal, session
-        )
+        if goal <= 0:
+            raise ValueError
     except ValueError:
-        # Сервіс відкинув значення
         return await message.answer(i18n.get("settings-invalid-goal"))
 
-    if success:
-        await message.answer(i18n.get("settings-success", goal=goal))
-    else:
-        await message.answer(i18n.get("settings-error"))
+    try:
+        # Ініціалізація транзакції
+        async with UnitOfWork() as uow:
+            await UserService.update_calorie_goal(message.from_user.id, goal, uow)
 
-    await state.clear()
+        await message.answer(i18n.get("settings-success", goal=goal))
+    except DomainError:
+        # Сервіс кине помилку, якщо користувача немає в базі
+        await message.answer(i18n.get("settings-error"))
+    finally:
+        await state.clear()
 
 
 @router.message(Command("log"))
-async def cmd_log(message: Message, session: AsyncSession, i18n: I18nContext):
+async def cmd_log(message: Message, i18n: I18nContext):
     """Виводить статистику за день, використовуючи AnalyticsService."""
     if not message.from_user:
         return
-    stats = await AnalyticsService.get_daily_statistics(message.from_user.id, session)
 
-    if not stats:
+    try:
+        # Виклик сервісу через ізольовану транзакцію
+        async with UnitOfWork() as uow:
+            stats = await AnalyticsService.get_daily_statistics(
+                message.from_user.id, uow
+            )
+    except DomainError:
         return await message.answer(i18n.get("log-user-not-found"))
-    if not stats["has_meals"]:
+
+    if not stats.get("has_meals"):
         return await message.answer(i18n.get("log-no-meals"))
+
     ui_progress_bar = TelegramFormatter.generate_progress_bar(stats["percent"])
 
     await message.answer(
@@ -988,7 +1231,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
 from aiogram_i18n import I18nContext
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.keyboards.inline import (
     get_edit_item_weight_keyboard,
@@ -997,76 +1239,14 @@ from app.bot.keyboards.inline import (
 )
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
+from app.core.exceptions import DomainError
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
+from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import TelegramFormatter, UIBuilder
 
 router = Router()
-
-
-async def watchdog_task(
-    bot: Bot,
-    chat_id: int,
-    message_id: int,
-    task_id: str,
-    i18n: I18nContext,
-    state: FSMContext,
-    timeout: int = 30,
-):
-    """Слідкує за Celery-задачею, забирає сирі дані і формує UI."""
-    elapsed = 0
-    result = None
-
-    while elapsed < timeout:
-        result = await TaskService.get_task_result(task_id)
-        if result is not None:
-            break
-        await asyncio.sleep(1)
-        elapsed += 1
-
-    await bot.delete_message(chat_id, message_id)
-
-    if result is None:
-        await bot.send_message(chat_id, i18n.get("status-timeout"))
-        return
-
-    elif result.get("status") == "success":
-        text, keyboard = UIBuilder.build_success_meal_response(result["items"], i18n)
-        await bot.send_message(chat_id, text, reply_markup=keyboard)
-
-    elif result.get("status") == "barcode_found":
-        product_info = result["product"]
-
-        # Тут UI вирішує, що показати, якщо база повернула None
-        display_name = product_info.get("name") or i18n.get("fallback-unknown-product")
-        display_brand = product_info.get("brand") or i18n.get("fallback-brand-ai")
-
-        text = i18n.get(
-            "barcode-found",
-            name=display_name,
-            brand=display_brand,
-            cal=product_info["calories_per_100g"],
-            prot=product_info["protein_per_100g"],
-            fat=product_info["fat_per_100g"],
-            carb=product_info["carbs_per_100g"],
-        )
-
-        # 1. Зберігаємо продукт у пам'ять
-        await state.update_data(product=product_info)
-        # 2. Переводимо бота в режим очікування цифр
-        await state.set_state(FoodLogState.waiting_for_weight)
-
-        # 3. Виводимо клавіатуру
-        default_w = product_info.get("default_weight", 100.0)
-        keyboard = get_weight_keyboard(default_weight=default_w, locale=i18n.locale)
-
-        await bot.send_message(chat_id, text, reply_markup=keyboard)
-    else:
-        # Форматуємо помилку
-        error_text = TelegramFormatter.format_meal_response(result, i18n)
-        await bot.send_message(chat_id=chat_id, text=error_text)
-
 
 # ==========================================
 # ОБРОБКА ВХІДНИХ ДАНИХ (PHOTO, TEXT, VOICE)
@@ -1082,7 +1262,7 @@ async def handle_food_photo(
         return
 
     await state.clear()
-    user_language = message.from_user.language_code or "uk"
+    user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-analyzing-photo"))
 
     file_in_memory = io.BytesIO()
@@ -1090,22 +1270,13 @@ async def handle_food_photo(
     # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "jpg")
 
-    # Відправляємо в Redis ТІЛЬКИ шлях!
-    task_id = await TaskService.submit_image_task(
-        file_path, message.from_user.id, user_language
-    )
-
-    asyncio.create_task(
-        watchdog_task(
-            bot,
-            message.chat.id,
-            status_msg.message_id,
-            task_id,
-            i18n,
-            state,
-            TASK_TIMEOUT_PHOTO,
+    await TaskService.submit_image_task(
+            file_path, 
+        message.from_user.id, 
+        user_language,
+        message.chat.id,
+        status_msg.message_id
         )
-    )
 
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
@@ -1116,24 +1287,15 @@ async def handle_food_text(
     if not message.text or not isinstance(message.from_user, User):
         return
 
-    user_language = message.from_user.language_code or "uk"
+    user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-analyzing-text"))
 
-    # Виклик Celery-таски
-    task_id = await TaskService.submit_text_task(
-        message.text, message.from_user.id, user_language
-    )
-
-    asyncio.create_task(
-        watchdog_task(
-            bot,
-            message.chat.id,
-            status_msg.message_id,
-            task_id,
-            i18n,
-            state,
-            TASK_TIMEOUT_TEXT,
-        )
+    await TaskService.submit_text_task(
+        text=message.text,
+        user_id=message.from_user.id,
+        language=user_language,
+        chat_id=message.chat.id,
+        message_id=status_msg.message_id,
     )
 
 
@@ -1146,7 +1308,7 @@ async def handle_food_voice(
         return
 
     await state.clear()
-    user_language = message.from_user.language_code or "uk"
+    user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-listening-voice"))
 
     file_in_memory = io.BytesIO()
@@ -1154,22 +1316,13 @@ async def handle_food_voice(
     # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "ogg")
 
-    # Відправляємо в Redis ТІЛЬКИ шлях!
-    task_id = await TaskService.submit_voice_task(
-        file_path, message.from_user.id, user_language
-    )
-
-    asyncio.create_task(
-        watchdog_task(
-            bot,
-            message.chat.id,
-            status_msg.message_id,
-            task_id,
-            i18n,
-            state,
-            TASK_TIMEOUT_VOICE,
+    await TaskService.submit_voice_task(
+            file_path, 
+        message.from_user.id, 
+        user_language,
+        message.chat.id,
+        status_msg.message_id
         )
-    )
 
 
 # ==========================================
@@ -1179,9 +1332,9 @@ async def handle_food_voice(
 
 @router.callback_query(F.data.startswith("weight_"), FoodLogState.waiting_for_weight)
 async def process_weight_selection(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Обробляє вибір ваги (кнопки 100г, 200г або 'інша')."""
+    """Обробляє вибір ваги (кнопки 100г, 200г або 'інша'). Жодної сесії в аргументах."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
@@ -1203,11 +1356,14 @@ async def process_weight_selection(
         await state.clear()
         return
 
-    result = await NutritionService.save_custom_weight(
-        callback.from_user.id, product_info, weight, session
-    )
+    try:
+        # Обгортаємо виклик бази даних у транзакцію UoW
+        async with UnitOfWork() as uow:
+            result = await NutritionService.save_custom_weight(
+                callback.from_user.id, product_info, weight, uow
+            )
 
-    if result.get("status") == "success":
+        # result тепер чистий DTO, ніяких перевірок статусу
         text = i18n.get(
             "save-success-detailed",
             name=result["product_name"],
@@ -1218,15 +1374,18 @@ async def process_weight_selection(
             carb=result["carb"],
         )
         await callback.message.edit_text(text)
-    else:
-        await callback.message.edit_text(i18n.get("save-error"))
+
+    except DomainError as e:
+        # Обробка доменних помилок на рівні презентації
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
+        await callback.message.edit_text(error_msg)
 
     await state.clear()
 
 
 @router.message(FoodLogState.waiting_for_weight, F.text)
 async def process_custom_weight_text(
-    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    message: Message, state: FSMContext, i18n: I18nContext
 ):
     """Обробляє ручне введення ваги текстом."""
     if not message.text or not message.from_user:
@@ -1240,24 +1399,36 @@ async def process_custom_weight_text(
 
     data = await state.get_data()
     product_info = data.get("product")
-
     if not isinstance(product_info, dict):
-        await message.reply(i18n.get("data-lost"))
+        await message.answer(i18n.get("data-lost"))
         await state.clear()
         return
-
-    result = await NutritionService.save_custom_weight(
-        message.from_user.id, product_info, weight, session
-    )
-
-    if result.get("status") == "success":
-        await message.reply(
-            i18n.get(
-                "save-success-short", name=result.get("product_name"), weight=weight
+    try:
+        # Ізольована транзакція
+        async with UnitOfWork() as uow:
+            result = await NutritionService.save_custom_weight(
+                message.from_user.id, product_info, weight, uow
             )
+
+        # Форматування з чистого DTO, жодних if result.get("status") == "error"
+        text = i18n.get(
+            "save-success-detailed",
+            name=result["product_name"],
+            weight=result["weight"],
+            cal=result["cal"],
+            prot=result["prot"],
+            fat=result["fat"],
+            carb=result["carb"],
         )
-    else:
-        await message.reply(i18n.get("save-error"))
+        await message.answer(text)
+
+    except DomainError as e:
+        # Маршрутизація помилок через i18n
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
+        await message.answer(error_msg)
+
+    finally:
+        await state.clear()
 
 
 @router.callback_query(F.data.startswith("edit_weight_"))
@@ -1285,7 +1456,7 @@ async def process_edit_meal_button(
     F.data.startswith("ew_val_"), StateFilter(EditWeightState.waiting_for_new_weight)
 )
 async def process_edit_weight_selection(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
     """Обробляє натискання на кнопки зі швидкою вагою."""
     if not callback.data or not isinstance(callback.message, Message):
@@ -1310,16 +1481,20 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
-    result = await NutritionService.update_item_weight(item_id, new_weight, session)
+    try:
+        # Ініціалізація транзакції ПРАВИЛЬНО
+        async with UnitOfWork() as uow:
+            result = await NutritionService.update_item_weight(item_id, new_weight, uow)
 
-    if result.get("status") == "success":
+        # Жодних перевірок status. Віддаємо чистий DTO.
         await callback.message.edit_text(
             i18n.get("edit-success", name=result["food_name"], weight=new_weight)
         )
-    else:
-        await callback.message.edit_text(i18n.get("edit-error"))
-
-    await state.clear()
+    except DomainError as e:
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("edit-error"))
+        await callback.message.edit_text(error_msg)
+    finally:
+        await state.clear()
 
 
 @router.callback_query(
@@ -1338,7 +1513,7 @@ async def process_edit_weight_cancel(
 
 @router.message(EditWeightState.waiting_for_new_weight, F.text)
 async def process_edit_meal_weight_text(
-    message: Message, state: FSMContext, session: AsyncSession, i18n: I18nContext
+    message: Message, state: FSMContext, i18n: I18nContext
 ):
     """Оновлює вагу ітема в базі."""
     if not message.text:
@@ -1353,22 +1528,28 @@ async def process_edit_meal_weight_text(
 
     data = await state.get_data()
     item_id = data.get("edit_item_id")
-
     if not isinstance(item_id, int):
-        await message.reply(i18n.get("edit-not-found"))
         await state.clear()
+        await message.reply(i18n.get("edit-not-found"))
         return
+    try:
+        async with UnitOfWork() as uow:
+            result = await NutritionService.update_item_weight(item_id, new_weight, uow)
 
-    result = await NutritionService.update_item_weight(item_id, new_weight, session)
-
-    if result.get("status") == "success":
-        await message.reply(
-            i18n.get("edit-success", name=result["food_name"], weight=new_weight)
+        text = i18n.get(
+            "edit-success",
+            name=result["food_name"],
+            weight=result["new_weight"],
+            cal=result["new_cal"],
         )
-    else:
-        await message.reply(i18n.get("edit-error"))
+        await message.answer(text)
 
-    await state.clear()
+    except DomainError as e:
+        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
+        await message.answer(error_msg)
+
+    finally:
+        await state.clear()
 
 
 --- FILE: app\bot\handlers\__init__.py ---
@@ -1482,7 +1663,6 @@ def get_edit_item_weight_keyboard(locale: str = "uk") -> InlineKeyboardMarkup:
 from typing import Callable, Dict, Any, Awaitable
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.database.session import AsyncSessionLocal
 
@@ -1502,9 +1682,6 @@ class DbSessionMiddleware(BaseMiddleware):
             result = await handler(event, data)
             
             return result
-
---- FILE: app\bot\middlewares\DbSessionMiddleware.py ---
-
 
 --- FILE: app\bot\states\food.py ---
 from aiogram.fsm.state import State, StatesGroup
@@ -1692,22 +1869,32 @@ CACHE_TTL_SUCCESS_SEC = 86400
 CACHE_TTL_NEGATIVE_SEC = 900
 
 # Таймаути для очікування виконання Celery-тасок у Telegram (в секундах)
-TASK_TIMEOUT_TEXT = 15
-TASK_TIMEOUT_PHOTO = 30
-TASK_TIMEOUT_VOICE = 45
+TASK_TIMEOUT_TEXT = 45
+TASK_TIMEOUT_PHOTO = 60
+TASK_TIMEOUT_VOICE = 60
 
+
+--- FILE: app\core\exceptions.py ---
+class DomainError(Exception):
+    """Базовий клас для бізнес-помилок."""
+    pass
+
+class RecognitionFailedError(DomainError):
+    pass
+
+class BarcodeNotFoundError(DomainError):
+    pass
 
 --- FILE: app\core\__init__.py ---
 
 
 --- FILE: app\core\orchestrator\food_orchestrator.py ---
-import hashlib
-import re
+import asyncio
 
-from app.core.constants import CACHE_TTL_NEGATIVE_SEC, CACHE_TTL_SUCCESS_SEC
+from app.core.exceptions import RecognitionFailedError
 from app.core.services.ai_service import AIService
-from app.core.services.nutrition_service import NutritionService
 from app.core.skills.barcode import detect_barcode
+from app.core.skills.dto_builder import FoodItemMapper
 from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.ocr import analyze_food_image
 from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
@@ -1715,7 +1902,6 @@ from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.redis_client import FoodCache
-from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.vector_store import VectorStore
 
 
@@ -1726,106 +1912,86 @@ class FoodOrchestrator:
     """
 
     @classmethod
-    async def process_text_log(
-        cls, text: str, user_language: str = "uk"
-    ) -> list | dict:
-        # 1. Спроба швидкого парсингу (Level 1)
+    async def process_text_log(cls, text: str, user_language: str = "uk") -> dict:
+        # 1. Делегування парсингу та нормалізації (Level 1)
         parsed_data = FoodParserPipeline.parse_simple_query(text, locale=user_language)
 
-        if parsed_data:
-            search_query = parsed_data["food_name"]
-        else:
-            search_query = normalizer.normalize(
-                text.lower().strip(), locale=user_language
-            )
-
-        # 2. Визначення складності запиту
-        is_complex = len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
-            word in text for word in [" і ", " та ", ",", " з ", " and ", " with "]
+        # Очищено від сміттєвих коментарів. Нормалізатор сам робить lower() та split().
+        search_query = (
+            parsed_data["food_name"]
+            if parsed_data
+            # else normalizer.normalize(text.lower().strip(), locale=user_language) потрібно перенести пока закоментував
+            else normalizer.normalize(text, locale=user_language)
         )
+
+        is_complex = FoodParserPipeline.is_complex_query(text)
 
         items = None
         embedding = None
 
-        # 3. Стратегія пошуку (Кеш -> Vector DB -> LLM)
         if not is_complex:
-            # Кеш
             cached_result = await FoodCache.get_cached_food(search_query)
 
             if cached_result is not None:
                 if len(cached_result) == 0:
-                    # Спрацював негативний кеш: запит вже був визнаний сміттям
-                    return {"status": "error", "message": "recognition_failed"}
+                    raise RecognitionFailedError("recognition_failed")
 
                 items = cached_result
-                cls._apply_parsed_amounts(items, parsed_data)
+                FoodItemMapper.apply_parsed_amounts(items, parsed_data)
             else:
-                # LEVEL 2: Семантичний пошук через Pinecone (Vector DB)
                 embedding = await AIService.generate_embedding(search_query)
                 if embedding:
                     vector_result = await VectorStore.search_food(embedding)
                     if vector_result:
                         items = [
-                            cls._convert_vector_to_item(vector_result, parsed_data)
+                            FoodItemMapper.convert_vector_to_item(
+                                vector_result, parsed_data
+                            )
                         ]
 
-        # 4. Fallback до LLM (Level 3)
         if items is None:
+            # Виклик LLM (для складних або невідомих простих)
             items = await analyze_food_text(text, user_language=user_language)
 
             if not items:
-                # Негативне кешування сміттєвих запитів
                 if not is_complex:
-                    await FoodCache.set_cached_food(search_query, [], ttl_seconds=900)
-                return {"status": "error", "message": "recognition_failed"}
+                    await FoodCache.set_cached_food(search_query, [], is_negative=True)
+                raise RecognitionFailedError("recognition_failed")
 
-            # Кешуємо успішні запити в Redis та Pinecone
-            if not is_complex:
-                await FoodCache.set_cached_food(search_query, items)
+            # Внутрішня функція для ізоляції I/O одного продукту
+            async def process_single_item(item_data: dict):
+                clean_name = item_data.get("name", "").strip().lower()
+                if not clean_name:
+                    return
 
-                # --- ДОДАНО: ЗБЕРЕЖЕННЯ У ВЕКТОРНУ БАЗУ ---
-                # Якщо ми маємо вектор (він згенерований вище) і це одиночний продукт
-                if embedding and len(items) == 1:
-                    item = items[0]
+                await FoodCache.set_cached_food(clean_name, [item_data])
 
-                    # Формуємо плоский словник метаданих для Pinecone
-                    metadata = {
-                        "name": item.get("name", "Unknown"),
-                        "brand": item.get("brand", "AI_Generated"),
-                        "calories_per_100g": item.get("calories_per_100g", 0.0),
-                        "protein_per_100g": item.get("protein_per_100g", 0.0),
-                        "fat_per_100g": item.get("fat_per_100g", 0.0),
-                        "carbs_per_100g": item.get("carbs_per_100g", 0.0),
-                        "default_weight": float(item.get("grams_per_unit", 100.0)),
-                    }
+                item_emb = (
+                    embedding
+                    if (not is_complex and clean_name == search_query)
+                    else await AIService.generate_embedding(clean_name)
+                )
 
-                    # Створюємо унікальний ID для вектора на основі нормалізованого запиту
-                    import hashlib
+                if item_emb:
+                    await VectorStore.save_food_from_dto(
+                        clean_name, item_emb, item_data
+                    )
 
-                    vector_id = f"vec_{hashlib.md5(search_query.encode()).hexdigest()}"
+            # Конкурентний запуск усіх I/O операцій одночасно
+            await asyncio.gather(*(process_single_item(item) for item in items))
 
-                    # ВИПРАВЛЕНО: Жодних create_task. Чекаємо завершення запису.
-                    await VectorStore.upsert_food(vector_id, embedding, metadata)
-
-        return items
+        return {"items": items}
 
     @classmethod
     async def process_voice_log(cls, voice_bytes: bytes, user_language: str) -> dict:
         transcribed_text = await transcribe_voice(voice_bytes, user_language)
         if not transcribed_text:
-            return {"status": "error", "message": "voice_recognition_failed"}
+            raise RecognitionFailedError("transcription_failed")
 
         result = await cls.process_text_log(transcribed_text, user_language)
 
-        if isinstance(result, dict) and result.get("status") == "error":
-            result["transcribed_text"] = transcribed_text
-            return result
-
-        return {
-            "status": "success",
-            "items": result,
-            "transcribed_text": transcribed_text,
-        }
+        # Імутабельне розпакування замість прямої мутації
+        return {**result, "transcribed_text": transcribed_text}
 
     @classmethod
     async def process_image_log(cls, image_bytes: bytes, user_language: str) -> dict:
@@ -1835,73 +2001,17 @@ class FoodOrchestrator:
             product_info = await fetch_from_openfoodfacts(barcode)
             if product_info:
                 return {
-                    "status": "barcode_found",
+                    "barcode_found": True,
                     "barcode": barcode,
                     "product": product_info,
                 }
-            return {
-                "status": "error",
-                "message": "barcode_not_found_in_db",
-                "barcode": barcode,
-            }
 
         # LEVEL 2: AI Vision (якщо штрих-коду немає)
         items = await analyze_food_image(image_bytes, user_language)
         if not items:
-            return {"status": "error", "message": "vision_recognition_failed"}
+            raise RecognitionFailedError("vision_recognition_failed")
 
-        return {"status": "success", "items": items}
-
-    @classmethod
-    def _apply_parsed_amounts(cls, items: list, parsed_data: dict | None) -> None:
-        """Оновлює кількість та одиниці виміру для закешованих ітемів."""
-        if not parsed_data:
-            for item in items:
-                item["amount"] = 100.0
-                item["unit"] = "г"
-                item["grams_per_unit"] = 1.0
-            return
-
-        for item in items:
-            item["amount"] = parsed_data["amount"]
-            item["unit"] = parsed_data["unit"]
-
-            # Захист від занадто малої ваги для штучних продуктів
-            if (
-                parsed_data["unit"] == "шт"
-                and float(item.get("grams_per_unit", 1.0)) <= 1.0
-            ):
-                item["grams_per_unit"] = 100.0
-
-    @classmethod
-    def _convert_vector_to_item(
-        cls, vector_metadata: dict, parsed_data: dict | None
-    ) -> dict:
-        """Перетворює метадані з Pinecone у стандартизований словник ітема."""
-        amount = parsed_data["amount"] if parsed_data else 100.0
-        unit = parsed_data["unit"] if parsed_data else "г"
-
-        grams_per_unit = 1.0
-        if unit != "г":
-            grams_per_unit = float(vector_metadata.get("default_weight", 100.0))
-
-            # ЖОРСТКИЙ ФІКС: Захист від отруєної ваги у векторній базі
-            if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
-                grams_per_unit = 100.0
-
-        return {
-            "name": vector_metadata.get("name", "Unknown"),
-            "brand": vector_metadata.get("brand", "Vector DB"),
-            "calories_per_100g": float(vector_metadata.get("calories_per_100g", 0)),
-            "protein_per_100g": float(vector_metadata.get("protein_per_100g", 0)),
-            "fat_per_100g": float(vector_metadata.get("fat_per_100g", 0)),
-            "carbs_per_100g": float(vector_metadata.get("carbs_per_100g", 0)),
-            "barcode": vector_metadata.get("barcode", ""),
-            "amount": amount,
-            "unit": unit,
-            "grams_per_unit": grams_per_unit,
-            "source": "vector_db",
-        }
+        return {"barcode_found": False, "items": items}
 
 
 --- FILE: app\core\orchestrator\__init__.py ---
@@ -2023,55 +2133,42 @@ class AIService:
 
 
 --- FILE: app\core\services\analytics_service.py ---
-from datetime import datetime, time
-from zoneinfo import ZoneInfo
+from datetime import datetime
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.infrastructure.database.models import Meal, User
+from app.core.exceptions import DomainError
+from app.infrastructure.database.uow import UnitOfWork
 
 
 class AnalyticsService:
-    """Сервіс для розрахунку статистики та аналітики харчування."""
+    """Бізнес-логіка аналітики. Жодного ORM."""
 
-    @staticmethod
-    async def get_daily_statistics(
-        telegram_id: int, session: AsyncSession
-    ) -> dict | None:
-        """Збирає статистику користувача за поточний день."""
-        user_stmt = select(User).where(User.telegram_id == telegram_id)
-        user = (await session.execute(user_stmt)).scalar_one_or_none()
-
+    @classmethod
+    async def get_daily_statistics(cls, telegram_id: int, uow: UnitOfWork) -> dict:
+        user = await uow.users.get_by_telegram_id(telegram_id)
         if not user:
-            return None
+            raise DomainError("user_not_found")
 
-        user_tz = ZoneInfo(user.timezone)
-        now_local = datetime.now(user_tz)
+        # Якщо в БД поле називається інакше, заміни daily_calorie_goal на правильну назву
+        goal = getattr(user, "daily_calorie_goal", 2000) or 2000
+        today = datetime.now().date()
 
-        start_of_day = datetime.combine(now_local.date(), time.min, tzinfo=user_tz)
-        end_of_day = datetime.combine(now_local.date(), time.max, tzinfo=user_tz)
+        totals = await uow.meals.get_daily_totals(user.id, today)
 
-        meals_stmt = select(Meal).where(
-            Meal.user_id == user.id, Meal.date >= start_of_day, Meal.date <= end_of_day
-        )
-        meals = (await session.execute(meals_stmt)).scalars().all()
-
-        total_cal = sum(m.total_calories for m in meals)
-        goal = user.daily_calorie_goal
-
-        percent = min(int((total_cal / goal) * 100), 100) if goal > 0 else 0
+        has_meals = totals["cal"] > 0
+        percent = int((totals["cal"] / goal) * 100) if goal > 0 else 0
+        percent = min(percent, 100)  # Щоб прогрес-бар не зламався при перевищенні
+        left_cal = max(0, goal - totals["cal"])
 
         return {
-            "date_str": now_local.strftime("%d.%m.%Y"),
-            "has_meals": bool(meals),
-            "total_cal": round(total_cal, 1),
-            "total_prot": round(sum(m.total_protein for m in meals), 1),
-            "total_fat": round(sum(m.total_fat for m in meals), 1),
-            "total_carb": round(sum(m.total_carbs for m in meals), 1),
-            "goal": goal,
-            "left_cal": max(0, goal - total_cal),
+            "has_meals": has_meals,
+            "date_str": today.strftime("%d.%m.%Y"),
             "percent": percent,
+            "total_cal": totals["cal"],
+            "goal": goal,
+            "left_cal": round(left_cal, 1),
+            "total_prot": totals["prot"],
+            "total_fat": totals["fat"],
+            "total_carb": totals["carb"],
         }
 
 
@@ -2133,18 +2230,9 @@ class MediaService:
 
 
 --- FILE: app\core\services\nutrition_service.py ---
-import html
-import re
-
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.core.constants import (
-    ATWATER_ERROR_MARGIN,
-    MAX_BRAND_NAME_LENGTH,
-    MAX_FOOD_NAME_LENGTH,
-    STANDARD_METRIC_UNITS,
-)
-from app.infrastructure.database.repositories.meal_repository import MealRepository
+from app.core.constants import ATWATER_ERROR_MARGIN, STANDARD_METRIC_UNITS
+from app.core.exceptions import DomainError, RecognitionFailedError
+from app.infrastructure.database.uow import UnitOfWork
 
 
 class NutritionService:
@@ -2154,9 +2242,14 @@ class NutritionService:
 
     @staticmethod
     def calculate_macros(item: dict) -> dict:
-        """Рахує фінальну вагу та макроси на основі порцій."""
         amount = float(item.get("amount", 1.0))
         unit = item.get("unit", "г").lower()
+
+        # Розумні дефолти, якщо LLM або парсер не дали кількість
+        if "amount" in item:
+            amount = float(item["amount"])
+        else:
+            amount = 1.0 if unit not in STANDARD_METRIC_UNITS else 100.0
 
         if unit in STANDARD_METRIC_UNITS:
             weight = round(amount, 1)
@@ -2176,9 +2269,8 @@ class NutritionService:
 
     @classmethod
     async def process_and_save_meal(
-        cls, telegram_id: int, raw_items: list, session: AsyncSession
+        cls, telegram_id: int, raw_items: list, uow: UnitOfWork
     ) -> dict:
-        """Проганяє сирі ітеми через калькулятор і віддає в тупий репозиторій."""
         processed_items = []
         for item in raw_items:
             if not isinstance(item, dict):
@@ -2188,15 +2280,13 @@ class NutritionService:
             processed_items.append(processed_item)
 
         if not processed_items:
-            return {"status": "error", "message": "no_valid_items"}
+            raise RecognitionFailedError("no_valid_items")
 
-        return await MealRepository.save_calculated_items(
-            telegram_id, processed_items, session
-        )
+        # Репозиторій тепер повертає чистий DTO без "status"
+        return await uow.meals.save_calculated_items(telegram_id, processed_items)
 
     @staticmethod
     def calculate_custom_weight(product: dict, weight: float) -> dict:
-        """Ізольована математика для кастомної ваги."""
         multiplier = weight / 100.0
         return {
             "weight": weight,
@@ -2208,16 +2298,12 @@ class NutritionService:
 
     @classmethod
     async def update_item_weight(
-        cls, item_id: int, new_weight: float, session: AsyncSession
+        cls, item_id: int, new_weight: float, uow: UnitOfWork
     ) -> dict:
-        """Бізнес-логіка перерахунку макросів при зміні ваги. Жодного ORM."""
-        # 1. Отримуємо сирі дані з тупого репозиторію (DTO)
-        item_data = await MealRepository.get_item_and_product_data(item_id, session)
-
+        item_data = await uow.meals.get_item_and_product_data(item_id)
         if not item_data:
-            return {"status": "error", "message": "data_integrity_error"}
+            raise DomainError("data_integrity_error")
 
-        # 2. Рахуємо нові макроси (БІЗНЕС-ЛОГІКА)
         calc = cls.calculate_custom_weight(
             {
                 "calories_per_100g": item_data["product_cal"],
@@ -2228,7 +2314,6 @@ class NutritionService:
             new_weight,
         )
 
-        # 3. Вираховуємо дельту (різницю) для атомарного оновлення
         deltas = {
             "cal": calc["cal"] - item_data["old_cal"],
             "prot": calc["prot"] - item_data["old_prot"],
@@ -2236,17 +2321,15 @@ class NutritionService:
             "carb": calc["carb"] - item_data["old_carb"],
         }
 
-        # 4. Віддаємо репозиторію команду на зміну
-        await MealRepository.apply_weight_update(
+        await uow.meals.apply_weight_update(
             item_id=item_id,
             meal_id=item_data["meal_id"],
             new_item_macros=calc,
             deltas=deltas,
-            session=session,
         )
 
+        # Чистий DTO
         return {
-            "status": "success",
             "food_name": item_data["food_name"],
             "new_weight": new_weight,
             "new_cal": calc["cal"],
@@ -2254,10 +2337,6 @@ class NutritionService:
 
     @staticmethod
     def validate_atwater(item: dict) -> bool:
-        """
-        Жорстка валідація галюцинацій LLM за системою Етвотера.
-        Відсікає сміття до того, як воно потрапить у БД.
-        """
         try:
             cal = float(item.get("calories_per_100g", 0))
             prot = float(item.get("protein_per_100g", 0))
@@ -2268,102 +2347,25 @@ class NutritionService:
 
         calculated_cal = (prot * 4) + (carb * 4) + (fat * 9)
 
-        # 1. Захист від критичних галюцинацій: калорії є, а макросів нуль
         if cal > 50 and calculated_cal == 0:
             return False
 
-        # 2. Допуск на похибку: 30% (через клітковину, алкоголь або округлення LLM)
         if cal > 0:
             error_margin = abs(cal - calculated_cal) / cal
             if error_margin > ATWATER_ERROR_MARGIN:
                 return False
 
-        # 3. Захист від від'ємних значень
         if any(v < 0 for v in [cal, prot, fat, carb]):
             return False
 
         return True
 
-    @staticmethod
-    def sanitize_llm_text(items: dict) -> dict:
-        """
-        Броня від галюцинацій у текстових полях.
-        Захищає БД від переповнення та Telegram від HTML-ін'єкцій.
-        """
-        # Дістаємо значення, якщо пусто або пробіли — робимо None
-        name = items.get("name")
-        brand = items.get("brand")
-
-        # Чистимо name, ТІЛЬКИ якщо воно існує
-        if name and str(name).strip():
-            items["name"] = str(name)[:MAX_FOOD_NAME_LENGTH].strip()
-        else:
-            items["name"] = None
-
-        # Чистимо brand, ТІЛЬКИ якщо воно існує
-        if brand and str(brand).strip():
-            items["brand"] = str(brand)[:MAX_BRAND_NAME_LENGTH].strip()
-        else:
-            items["brand"] = None
-
-        # Повертаємо ВЕСЬ словник (разом з макросами), а не тільки ім'я
-        return items
-
-    @staticmethod
-    def map_openfoodfacts_data(barcode: str, raw_product: dict) -> dict:
-        """Адаптер: перетворює сирі дані OFF у внутрішній стандартизований словник із каскадним пошуком."""
-        nutriments = raw_product.get("nutriments", {})
-
-        # Бізнес-логіка дефолтної ваги
-        default_weight = raw_product.get("product_quantity")
-        if not default_weight:
-            default_weight = 100.0
-
-        # Каскадний пошук назви
-        raw_name = (
-            raw_product.get("product_name")
-            or raw_product.get("product_name_en")
-            or raw_product.get("generic_name")
-        )
-
-        # Безпечне витягування першого тегу (уникаємо TypeError та IndexError)
-        brands_tags = raw_product.get("brands_tags")
-        brand_from_tags = (
-            brands_tags[0]
-            if isinstance(brands_tags, list) and len(brands_tags) > 0
-            else None
-        )
-
-        # Каскадний пошук бренду (покриває GS1 та різні формати OFF)
-        raw_brand = (
-            raw_product.get("brands")
-            or raw_product.get("brand_owner")
-            or brand_from_tags
-        )
-
-        item = {
-            "name": raw_name.strip() if raw_name else None,
-            "brand": raw_brand.strip() if raw_brand else None,
-            "barcode": barcode,
-            "calories_per_100g": float(nutriments.get("energy-kcal_100g", 0.0)),
-            "protein_per_100g": float(nutriments.get("proteins_100g", 0.0)),
-            "fat_per_100g": float(nutriments.get("fat_100g", 0.0)),
-            "carbs_per_100g": float(nutriments.get("carbohydrates_100g", 0.0)),
-            "default_weight": float(default_weight),
-            "source": "openfoodfacts",
-        }
-
-        return NutritionService.sanitize_llm_text(item)
-
     @classmethod
     async def save_custom_weight(
-        cls, telegram_id: int, product_info: dict, weight: float, session: AsyncSession
+        cls, telegram_id: int, product_info: dict, weight: float, uow: UnitOfWork
     ) -> dict:
-        """Інкапсулює розрахунок та збереження, щоб не світити репозиторій у хендлерах."""
         calc = cls.calculate_custom_weight(product_info, weight)
-        return await MealRepository.save_custom_weight_meal(
-            telegram_id, product_info, calc, session
-        )
+        return await uow.meals.save_custom_weight_meal(telegram_id, product_info, calc)
 
 
 --- FILE: app\core\services\task_service.py ---
@@ -2385,18 +2387,18 @@ class TaskService:
     """
 
     @staticmethod
-    async def submit_image_task(file_path: str, user_id: int, language: str) -> str:
-        task = await process_food_image_task.kiq(file_path, user_id, language)
+    async def submit_image_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
+        task = await process_food_image_task.kiq(file_path, user_id, language, chat_id, message_id)
         return task.task_id
 
     @staticmethod
-    async def submit_text_task(text: str, user_id: int, language: str) -> str:
-        task = await process_food_text_task.kiq(text, user_id, language)
+    async def submit_text_task(text: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
+        task = await process_food_text_task.kiq(text, user_id, language, chat_id, message_id)
         return task.task_id
 
     @staticmethod
-    async def submit_voice_task(file_path: str, user_id: int, language: str) -> str:
-        task = await process_food_voice_task.kiq(file_path, user_id, language)
+    async def submit_voice_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
+        task = await process_food_voice_task.kiq(file_path, user_id, language, chat_id, message_id)
         return task.task_id
 
     @staticmethod
@@ -2432,53 +2434,56 @@ class TaskService:
 
 
 --- FILE: app\core\services\user_service.py ---
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
-from app.infrastructure.database.models import User
+from app.core.exceptions import DomainError
+from app.infrastructure.database.uow import UnitOfWork
 
 
 class UserService:
-    """Ізольований сервіс для роботи з профілями користувачів."""
+    """Бізнес-логіка користувачів. Жодного ORM."""
 
-    @staticmethod
+    @classmethod
     async def get_or_create_user(
-        telegram_id: int, session: AsyncSession
-    ) -> tuple[User, bool]:
-        """Повертає користувача або створює нового. [cite: 108-110]"""
-        result = await session.execute(
-            select(User).where(User.telegram_id == telegram_id)
-        )
-        user = result.scalar_one_or_none()
+        cls, user_data: dict, uow: UnitOfWork
+    ) -> tuple[dict, bool]:
+        telegram_id = user_data["id"]
+
+        # Виклик через UoW
+        user = await uow.users.get_by_telegram_id(telegram_id)
 
         if user:
-            return user, False
+            # Повертаємо чистий DTO, щоб не "світити" SQLAlchemy-об'єкт у хендлерах
+            return {
+                "id": user.id,
+                "telegram_id": user.telegram_id,
+                "language": user.language_code,
+            }, False
 
-        user = User(telegram_id=telegram_id)
-        session.add(user)
-        await session.commit()
-        return user, True
+        user = await uow.users.create(
+            telegram_id=telegram_id,
+            username=user_data.get("username"),
+            first_name=user_data.get("first_name"),
+            language_code=user_data.get("language_code"),
+        )
+        return {
+            "id": user.id,
+            "telegram_id": user.telegram_id,
+            "language": user.language_code,
+        }, True
 
-    @staticmethod
-    async def update_calorie_goal(
-        telegram_id: int, goal: int, session: AsyncSession
-    ) -> bool:
-        """Оновлює денну норму калорій із жорсткою доменною валідацією."""
-        if not (MIN_CALORIE_GOAL <= goal <= MAX_CALORIE_GOAL):
-            raise ValueError(
-                f"Goal must be between {MIN_CALORIE_GOAL} and {MAX_CALORIE_GOAL}"
-            )
-
-        user_stmt = select(User).where(User.telegram_id == telegram_id)
-        user = (await session.execute(user_stmt)).scalar_one_or_none()
-
+    @classmethod
+    async def update_calorie_goal(cls, telegram_id: int, new_goal: int, uow: UnitOfWork) -> None:
+        """Перевіряє бізнес-правила і віддає команду репозиторію."""
+        user = await uow.users.get_by_telegram_id(telegram_id)
         if not user:
-            return False
-
-        user.daily_calorie_goal = goal
-        await session.commit()
-        return True
+            raise DomainError("user_not_found")
+            
+        # Бізнес-валідація
+        if new_goal < 500 or new_goal > 10000:
+            raise ValueError("unrealistic_calorie_goal")
+            
+        user.daily_calorie_goal = new_goal
+        # Завдяки UnitOfWork, flush/commit відбудеться автоматично при виході з блоку контексту
 
 
 --- FILE: app\core\skills\barcode.py ---
@@ -2512,6 +2517,117 @@ def detect_barcode(image_bytes: bytes) -> Optional[str]:
         return None
 
 
+--- FILE: app\core\skills\dto_builder.py ---
+from app.core.constants import MAX_BRAND_NAME_LENGTH, MAX_FOOD_NAME_LENGTH
+
+
+class FoodItemMapper:
+    """
+    Ізольований мапер для трансформації зовнішніх даних (Cache, Vector DB)
+    у стандартизований внутрішній DTO їжі.
+    """
+
+    @staticmethod
+    def apply_parsed_amounts(items: list, parsed_data: dict | None) -> None:
+        """Оновлює кількість та одиниці виміру IN-PLACE."""
+        if not parsed_data:
+            for item in items:
+                # Встановлюємо безпечні дефолти, НЕ затираючи оригінальний grams_per_unit
+                item.setdefault("amount", 100.0)
+                item.setdefault("unit", "г")
+            return
+
+        for item in items:
+            item["amount"] = parsed_data["amount"]
+            item["unit"] = parsed_data["unit"]
+
+            if parsed_data["unit"] in ["шт", "штук"] and float(item.get("grams_per_unit", 1.0)) <= 1.0:
+                item["grams_per_unit"] = 100.0
+
+    @staticmethod
+    def convert_vector_to_item(vector_metadata: dict, parsed_data: dict | None) -> dict:
+        """Мапить метадані Pinecone у DTO."""
+        amount = parsed_data["amount"] if parsed_data else 100.0
+        unit = parsed_data["unit"] if parsed_data else "г"
+
+        grams_per_unit = 1.0
+        if unit != "г":
+            grams_per_unit = float(vector_metadata.get("default_weight", 100.0))
+            if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
+                grams_per_unit = 100.0
+
+        return {
+            "name": vector_metadata.get("name", "Unknown"),
+            "brand": vector_metadata.get("brand", "Vector DB"),
+            "calories_per_100g": float(vector_metadata.get("calories_per_100g", 0)),
+            "protein_per_100g": float(vector_metadata.get("protein_per_100g", 0)),
+            "fat_per_100g": float(vector_metadata.get("fat_per_100g", 0)),
+            "carbs_per_100g": float(vector_metadata.get("carbs_per_100g", 0)),
+            "barcode": vector_metadata.get("barcode", ""),
+            "amount": amount,
+            "unit": unit,
+            "grams_per_unit": grams_per_unit,
+            "source": "vector_db",
+        }
+
+    @staticmethod
+    def sanitize_llm_text(items: dict) -> dict:
+        """Броня від галюцинацій та HTML-ін'єкцій."""
+        name = items.get("name")
+        brand = items.get("brand")
+
+        if name and str(name).strip():
+            items["name"] = str(name)[:MAX_FOOD_NAME_LENGTH].strip()
+        else:
+            items["name"] = None
+
+        if brand and str(brand).strip():
+            items["brand"] = str(brand)[:MAX_BRAND_NAME_LENGTH].strip()
+        else:
+            items["brand"] = None
+
+        return items
+
+    @staticmethod
+    def map_openfoodfacts_data(barcode: str, raw_product: dict) -> dict:
+        """Адаптер для зовнішнього API OpenFoodFacts. Ізолює вендорний JSON від ядра."""
+        nutriments = raw_product.get("nutriments", {})
+        default_weight = raw_product.get("product_quantity") or 100.0
+
+        raw_name = (
+            raw_product.get("product_name")
+            or raw_product.get("product_name_en")
+            or raw_product.get("generic_name")
+        )
+
+        brands_tags = raw_product.get("brands_tags")
+        brand_from_tags = (
+            brands_tags[0]
+            if isinstance(brands_tags, list) and len(brands_tags) > 0
+            else None
+        )
+        raw_brand = (
+            raw_product.get("brands")
+            or raw_product.get("brand_owner")
+            or brand_from_tags
+        )
+
+        item = {
+            "name": raw_name.strip() if raw_name else None,
+            "brand": raw_brand.strip() if raw_brand else None,
+            "barcode": barcode,
+            "calories_per_100g": float(nutriments.get("energy-kcal_100g", 0.0)),
+            "protein_per_100g": float(nutriments.get("proteins_100g", 0.0)),
+            "fat_per_100g": float(nutriments.get("fat_100g", 0.0)),
+            "carbs_per_100g": float(nutriments.get("carbohydrates_100g", 0.0)),
+            "default_weight": float(default_weight),
+            "source": "openfoodfacts",
+        }
+
+        # Використовуємо чистий мапер ТІЛЬКИ для санітизації тексту
+        return FoodItemMapper.sanitize_llm_text(item)
+
+
 --- FILE: app\core\skills\nutrition_calc.py ---
 import time
 from typing import Any, Dict, List, Optional
@@ -2519,7 +2635,7 @@ from typing import Any, Dict, List, Optional
 from app.core.constants import NUTRITION_TEXT_PROMPT
 from app.core.services.ai_service import AIService
 from app.core.services.nutrition_service import NutritionService
-
+from app.core.skills.dto_builder import FoodItemMapper
 
 async def analyze_food_text(
     text: str, user_language: str = "uk"
@@ -2538,7 +2654,7 @@ async def analyze_food_text(
             continue  # Ігноруємо галюцинацію
 
         # 2. Зачистка тексту (Броня від переповнення та HTML-крашу)
-        clean_item = NutritionService.sanitize_llm_text(item)
+        clean_item = FoodItemMapper.sanitize_llm_text(item)
 
         clean_item["source"] = "openai_text"  # або openai_vision
         clean_item["barcode"] = f"txt_{int(time.time())}_{i}"
@@ -2554,7 +2670,8 @@ from typing import Any, Dict, List, Optional
 
 from app.core.constants import NUTRITION_VISION_PROMPT
 from app.core.services.ai_service import AIService
-from app.core.services.nutrition_service import NutritionService  # ДОДАНО ІМПОРТ
+from app.core.services.nutrition_service import NutritionService
+from app.core.skills.dto_builder import FoodItemMapper
 
 
 async def analyze_food_image(
@@ -2573,7 +2690,7 @@ async def analyze_food_image(
             continue
 
         # 2. Зачистка тексту (Броня від переповнення та HTML-крашу)
-        clean_item = NutritionService.sanitize_llm_text(item)
+        clean_item = FoodItemMapper.sanitize_llm_text(item)
 
         clean_item["source"] = "openai_text"  # або openai_vision
         clean_item["barcode"] = f"txt_{int(time.time())}_{i}"
@@ -2585,7 +2702,7 @@ async def analyze_food_image(
 --- FILE: app\core\skills\openfoodfacts.py ---
 from typing import Any, Dict, Optional
 
-from app.core.services.nutrition_service import NutritionService
+from app.core.skills.dto_builder import FoodItemMapper
 from app.infrastructure.external_api.openfoodfacts_client import OpenFoodFactsClient
 
 
@@ -2601,7 +2718,7 @@ async def fetch_from_openfoodfacts(barcode: str) -> Optional[Dict[str, Any]]:
         return None
 
     # 2. Мапінг та санітизація (Бізнес-логіка)
-    return NutritionService.map_openfoodfacts_data(barcode, raw_data)
+    return FoodItemMapper.map_openfoodfacts_data(barcode, raw_data)
 
 
 --- FILE: app\core\skills\pre_parser.py ---
@@ -2737,6 +2854,13 @@ class FoodParserPipeline:
             return None
         return cls.regex_parse(processed_text, locale)
 
+    @classmethod
+    def is_complex_query(cls, text: str) -> bool:
+        """Ізольована логіка визначення потреби в LLM."""
+        return len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
+            w in text for w in COMPLEX_WORDS
+        )
+
 
 --- FILE: app\core\skills\text_normalizer.py ---
 import re
@@ -2830,6 +2954,7 @@ import json
 from redis.asyncio import Redis
 
 from app.config import settings
+from app.core.constants import CACHE_TTL_SUCCESS_SEC    , CACHE_TTL_NEGATIVE_SEC
 
 # Ініціалізуємо асинхронний клієнт Redis.
 redis_client = Redis(
@@ -2857,16 +2982,15 @@ class FoodCache:
         return None
 
     @staticmethod
-    async def set_cached_food(text: str, items: list, ttl_seconds: int = 86400):
-        """
-        Зберігає результат парсингу в Redis.
-        За замовчуванням TTL (час життя) = 24 години (86400 секунд).
-        """
+    async def set_cached_food(text: str, items: list, is_negative: bool = False):
+        """Інкапсулює політику TTL."""
         normalized_text = " ".join(text.lower().split())
         key = f"food_cache:{normalized_text}"
-
-        # Конвертуємо список словників у JSON і зберігаємо з терміном дії
-        await redis_client.setex(key, ttl_seconds, json.dumps(items))
+        
+        # TTL зашитий в інфраструктурі, оркестратор про нього не знає
+        ttl = CACHE_TTL_NEGATIVE_SEC if is_negative or not items else CACHE_TTL_SUCCESS_SEC
+        
+        await redis_client.setex(key, ttl, json.dumps(items))
 
 
 --- FILE: app\infrastructure\database\models.py ---
@@ -2897,7 +3021,12 @@ class User(Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
     timezone: Mapped[str] = mapped_column(String(50), server_default="Europe/Kyiv")
     daily_calorie_goal: Mapped[int] = mapped_column(Integer, server_default="2000")
-
+    language_code: Mapped[str | None] = mapped_column(
+        String(10), nullable=True, default="uk"
+    )
+    username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    first_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)
     goal_type: Mapped[Optional[str]] = mapped_column(String(50))
@@ -3014,6 +3143,36 @@ AsyncSessionLocal = async_sessionmaker(
     autoflush=False
 )
 
+--- FILE: app\infrastructure\database\uow.py ---
+from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.repositories.meal_repository import MealRepository
+from app.infrastructure.database.repositories.user_repository import UserRepository
+
+class UnitOfWork:
+    """Керує транзакціями та інкапсулює доступ до бази даних."""
+    def __init__(self):
+        self.session_factory = AsyncSessionLocal
+
+    async def __aenter__(self):
+        self.session = self.session_factory()
+        # Ініціалізація репозиторіїв із прив'язкою до поточної сесії
+        self.meals = MealRepository(self.session)
+        self.users = UserRepository(self.session) 
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if exc_type:
+            await self.rollback()
+        else:
+            await self.commit()
+        await self.session.close()
+
+    async def commit(self):
+        await self.session.commit()
+
+    async def rollback(self):
+        await self.session.rollback()
+
 --- FILE: app\infrastructure\database\vector_store.py ---
 import asyncio
 import logging
@@ -3106,53 +3265,72 @@ class VectorStore:
             logger.error(f"Vector DB upsert error: {e}")
             return False
 
+    @classmethod
+    async def save_food_from_dto(
+        cls, search_query: str, embedding: list[float], item: dict
+    ) -> bool:
+        """Створює вектор з DTO та ізолює логіку генерації ID."""
+        import hashlib
+
+        clean_query = search_query.strip().lower()
+        vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
+
+        metadata = {
+            "name": item.get("name", clean_query),
+            "brand": item.get("brand", "AI_Generated"),
+            "calories_per_100g": item.get("calories_per_100g", 0.0),
+            "protein_per_100g": item.get("protein_per_100g", 0.0),
+            "fat_per_100g": item.get("fat_per_100g", 0.0),
+            "carbs_per_100g": item.get("carbs_per_100g", 0.0),
+            "default_weight": float(item.get("grams_per_unit", 100.0)),
+        }
+        return await cls.upsert_food(vector_id, embedding, metadata)
+
 
 --- FILE: app\infrastructure\database\__init__.py ---
 
 
 --- FILE: app\infrastructure\database\repositories\meal_repository.py ---
+from datetime import date
+
 from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core.exceptions import DomainError
 from app.infrastructure.database.models import Meal, MealItem, Product, User
 
 
 class MealRepository:
     """
-    Ізольований шар доступу до даних (Data Access Layer) для роботи зі щоденником харчування.
-    Тут виконуються всі прямі SQL-запити.
+    Ізольований шар доступу до даних (Data Access Layer).
+    Ініціалізується через UnitOfWork. Жодних комітів.
     """
 
-    @staticmethod
-    async def get_user_by_tg_id(telegram_id: int, session: AsyncSession) -> User | None:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def get_user_by_tg_id(self, telegram_id: int) -> User | None:
         user_stmt = select(User).where(User.telegram_id == telegram_id)
-        return (await session.execute(user_stmt)).scalar_one_or_none()
+        return (await self.session.execute(user_stmt)).scalar_one_or_none()
 
-    @staticmethod
-    async def find_product_by_name(
-        food_name: str, session: AsyncSession
-    ) -> Product | None:
-        """Level 2 AI Pipeline: Локальний пошук у БД через Fuzzy Search (pg_trgm)."""
+    async def find_product_by_name(self, food_name: str) -> Product | None:
         similarity_threshold = settings.FUZZY_SEARCH_THRESHOLD
-
         stmt = (
             select(Product)
             .where(func.similarity(Product.name, food_name) > similarity_threshold)
             .order_by(desc(func.similarity(Product.name, food_name)))
             .limit(1)
         )
-        return (await session.execute(stmt)).scalar_one_or_none()
+        return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    @staticmethod
     async def save_calculated_items(
-        telegram_id: int, calculated_items: list, session: AsyncSession
+        self, telegram_id: int, calculated_items: list
     ) -> dict:
-        db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
+        db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
-            return {"status": "error", "message": "user_not_found"}
+            raise DomainError("user_not_found")
 
-        # Сумуємо вже розраховані значення
         new_meal = Meal(
             user_id=db_user.id,
             total_calories=sum(item["cal"] for item in calculated_items),
@@ -3160,8 +3338,8 @@ class MealRepository:
             total_fat=sum(item["fat"] for item in calculated_items),
             total_carbs=sum(item["carb"] for item in calculated_items),
         )
-        session.add(new_meal)
-        await session.flush()
+        self.session.add(new_meal)
+        await self.session.flush()
 
         barcodes_to_search = {
             str(i["barcode"]).strip() for i in calculated_items if i.get("barcode")
@@ -3170,8 +3348,6 @@ class MealRepository:
 
         existing_products = {}
         if barcodes_to_search or names_to_search:
-            from sqlalchemy import or_
-
             conditions = []
             if barcodes_to_search:
                 conditions.append(Product.barcode.in_(barcodes_to_search))
@@ -3179,7 +3355,7 @@ class MealRepository:
                 conditions.append(Product.name.in_(names_to_search))
 
             prod_stmt = select(Product).where(or_(*conditions))
-            for prod in (await session.execute(prod_stmt)).scalars().all():
+            for prod in (await self.session.execute(prod_stmt)).scalars().all():
                 if prod.barcode:
                     existing_products[f"bc_{prod.barcode}"] = prod
                 existing_products[f"nm_{prod.name}"] = prod
@@ -3206,8 +3382,8 @@ class MealRepository:
                     default_weight=100.0,
                     confidence_score=1.0,
                 )
-                session.add(db_product)
-                await session.flush()
+                self.session.add(db_product)
+                await self.session.flush()
                 existing_products[f"nm_{food_name}"] = db_product
 
             meal_item = MealItem(
@@ -3220,8 +3396,8 @@ class MealRepository:
                 calculated_fat=item["fat"],
                 calculated_carbs=item["carb"],
             )
-            session.add(meal_item)
-            await session.flush()
+            self.session.add(meal_item)
+            await self.session.flush()
 
             added_items.append(
                 {
@@ -3235,32 +3411,29 @@ class MealRepository:
                 }
             )
 
-        await session.commit()
+        # Повертаємо чистий DTO без сміттєвого "status": "success"
         return {
-            "status": "success",
             "meal_id": new_meal.id,
             "total_calories": round(new_meal.total_calories, 1),
             "items": added_items,
         }
 
-    @staticmethod
     async def save_custom_weight_meal(
-        telegram_id: int, product: dict, calc: dict, session: AsyncSession
+        self, telegram_id: int, product: dict, calc: dict
     ) -> dict:
-        db_user = await MealRepository.get_user_by_tg_id(telegram_id, session)
+        db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
-            return {"status": "error", "message": "user_not_found"}
+            raise DomainError("user_not_found")
 
         raw_barcode = product.get("barcode")
         barcode = str(raw_barcode).strip() if raw_barcode else ""
-        db_product = None
 
         conditions = [Product.name == product["name"]]
         if barcode:
             conditions.append(Product.barcode == barcode)
 
         stmt = select(Product).where(or_(*conditions)).limit(1)
-        db_product = (await session.execute(stmt)).scalar_one_or_none()
+        db_product = (await self.session.execute(stmt)).scalar_one_or_none()
 
         if not db_product:
             db_product = Product(
@@ -3275,8 +3448,8 @@ class MealRepository:
                 default_weight=100.0,
                 confidence_score=1.0,
             )
-            session.add(db_product)
-            await session.flush()
+            self.session.add(db_product)
+            await self.session.flush()
 
         new_meal = Meal(
             user_id=db_user.id,
@@ -3285,8 +3458,8 @@ class MealRepository:
             total_fat=calc["fat"],
             total_carbs=calc["carb"],
         )
-        session.add(new_meal)
-        await session.flush()
+        self.session.add(new_meal)
+        await self.session.flush()
 
         meal_item = MealItem(
             meal_id=new_meal.id,
@@ -3298,22 +3471,17 @@ class MealRepository:
             calculated_fat=calc["fat"],
             calculated_carbs=calc["carb"],
         )
-        session.add(meal_item)
-        await session.commit()
+        self.session.add(meal_item)
 
-        return {"status": "success", "product_name": product["name"], **calc}
+        return {"product_name": product["name"], **calc}
 
-    @staticmethod
-    async def get_item_and_product_data(
-        item_id: int, session: AsyncSession
-    ) -> dict | None:
-        """Повертає сирий словник (DTO), ховаючи ORM від сервісу. Жодних блокувань."""
+    async def get_item_and_product_data(self, item_id: int) -> dict | None:
         stmt = (
             select(MealItem, Product)
             .join(Product, MealItem.product_id == Product.id)
             .where(MealItem.id == item_id)
         )
-        row = (await session.execute(stmt)).first()
+        row = (await self.session.execute(stmt)).first()
         if not row:
             return None
 
@@ -3331,18 +3499,10 @@ class MealRepository:
             "product_carb": product.carbs_per_100g,
         }
 
-    @staticmethod
     async def apply_weight_update(
-        item_id: int,
-        meal_id: int,
-        new_item_macros: dict,
-        deltas: dict,
-        session: AsyncSession,
+        self, item_id: int, meal_id: int, new_item_macros: dict, deltas: dict
     ) -> None:
-        """Атомарно оновлює БД на рівні SQL. Блокування (Pessimistic Locking) більше не потрібне."""
-
-        # 1. Оновлюємо сам ітем
-        await session.execute(
+        await self.session.execute(
             update(MealItem)
             .where(MealItem.id == item_id)
             .values(
@@ -3354,8 +3514,7 @@ class MealRepository:
             )
         )
 
-        # 2. Атомарно оновлюємо сумарні макроси прийому їжі (SQL: SET total = total + delta)
-        await session.execute(
+        await self.session.execute(
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
@@ -3366,9 +3525,90 @@ class MealRepository:
             )
         )
 
-        # Репозиторій сам керує фіксацією своєї транзакції
-        await session.commit()
+    async def get_daily_totals(self, internal_user_id: int, target_date: date) -> dict:
+        """Агрегує макроси за конкретний день. Виключно SQL-логіка, без бізнес-правил."""
+        stmt = (
+            select(
+                func.sum(Meal.total_calories).label("cal"),
+                func.sum(Meal.total_protein).label("prot"),
+                func.sum(Meal.total_fat).label("fat"),
+                func.sum(Meal.total_carbs).label("carb"),
+            )
+            .where(Meal.user_id == internal_user_id)
+            # Припущення: у моделі Meal є поле created_at
+            .where(func.date(Meal.date) == target_date)
+        )
+        row = (await self.session.execute(stmt)).first()
 
+        if not row or row.cal is None:
+            return {"cal": 0, "prot": 0, "fat": 0, "carb": 0}
+
+        return {
+            "cal": round(row.cal, 1),
+            "prot": round(row.prot, 1),
+            "fat": round(row.fat, 1),
+            "carb": round(row.carb, 1),
+        }
+
+
+async def create_meal_with_items(
+    self, user_id: int, meal_data: dict, items_data: list[dict]
+) -> Meal:
+    """Тільки CRUD. Ніяких підрахунків чи створення Product тут."""
+    new_meal = Meal(
+        user_id=user_id,
+        total_calories=meal_data["cal"],
+        total_protein=meal_data["prot"],
+        total_fat=meal_data["fat"],
+        total_carbs=meal_data["carb"],
+    )
+    self.session.add(new_meal)
+    await self.session.flush()
+
+    for item in items_data:
+        meal_item = MealItem(
+            meal_id=new_meal.id,
+            product_id=item.get("product_id"),
+            food_name=item["name"],
+            grams=item["weight"],
+            calculated_calories=item["cal"],
+            calculated_protein=item["prot"],
+            calculated_fat=item["fat"],
+            calculated_carbs=item["carb"],
+        )
+        self.session.add(meal_item)
+
+    await self.session.flush()
+    return new_meal
+
+
+--- FILE: app\infrastructure\database\repositories\user_repository.py ---
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.infrastructure.database.models import User
+
+class UserRepository:
+    """Ізольований доступ до таблиці users. Ініціалізується через UoW."""
+    
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def get_by_telegram_id(self, telegram_id: int) -> User | None:
+        stmt = select(User).where(User.telegram_id == telegram_id)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def create(
+        self, telegram_id: int, username: str | None, first_name: str | None, language_code: str | None
+    ) -> User:
+        user = User(
+            telegram_id=telegram_id,
+            username=username,
+            first_name=first_name,
+            language_code=language_code
+        )
+        self.session.add(user)
+        await self.session.flush()
+        return user
 
 --- FILE: app\infrastructure\external_api\openfoodfacts_client.py ---
 import logging
@@ -3518,6 +3758,8 @@ error-recognition_failed = ❌ Could not recognize the food. Are you sure it's e
 kb-cancel = ❌ Cancel
 fallback-brand-ai = 🤖 AI
 fallback-unknown-product = ❓ Unknown Product
+start-welcome-new = Hello! I am OptiFood AI. Let's set up your goals. Use the /settings command.
+start-welcome-back = Welcome back! I'm ready to log your meals. Send me a text, photo, or voice message.
 
 --- FILE: app\locales\uk\LC_MESSAGES\messages.ftl ---
 start-welcome = 👋 <b>Привіт! Я твій OptiFood AI помічник.</b>
@@ -3609,6 +3851,8 @@ error-recognition_failed = ❌ Не вдалося розпізнати їжу. 
 kb-cancel = ❌ Скасувати
 fallback-brand-ai = 🤖 Штучний інтелект
 fallback-unknown-product = ❓ Невідомий продукт
+start-welcome-new = Привіт! Я OptiFood AI. Давай налаштуємо твої цілі. Використай команду /settings.
+start-welcome-back = З поверненням! Я готовий записувати твої прийоми їжі. Відправ мені текст, фото або голосове повідомлення.
 
 --- FILE: app\utils\formatter.py ---
 import html
@@ -3618,6 +3862,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram_i18n import I18nContext
 
 from app.bot.keyboards.inline import get_edit_meal_keyboard
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -3629,42 +3874,33 @@ class TelegramFormatter:
     """
 
     @staticmethod
-    def format_meal_response(
-        result: dict, i18n: I18nContext, title_prefix: str = ""
-    ) -> str:
-        if result.get("status") == "error":
-            error_msg = result.get("message", "internal")
-            error_key = f"error-{error_msg}"
-
-            try:
-                return i18n.get(error_key)
-            except Exception as e:
-                logger.warning(f"Відсутній ключ локалізації '{error_key}': {e}")
-                return i18n.get("error-recognition")
-
-        # Екрануємо заголовок, якщо він містить користувацький ввід
+    def format_meal_response(result: dict, locale: str, title_prefix: str = "") -> str:
+        i18n = settings.i18n_core
         safe_prefix = html.escape(title_prefix) if title_prefix else ""
-        header = i18n.get("meal-saved", prefix=safe_prefix)
+        header = i18n.get("meal-saved", locale=locale, prefix=safe_prefix)
 
-        response_lines = [f"{header}\n"]
+        response_lines = [header, ""]  # Порожній рядок для відступу перед списком
 
         for item in result.get("items", []):
-            # Броня від HTML-ін'єкцій на рівні UI
             safe_name = html.escape(str(item.get("name", "Невідомо")))
 
+            # Якщо ключа немає, краще отримати KeyError або None, ніж мовчки ставити 0
             item_text = i18n.get(
                 "meal-item-row",
+                locale=locale,
                 name=safe_name,
-                weight=item.get("weight", 0),
-                cal=item.get("cal", 0),
-                prot=item.get("prot", 0),
-                fat=item.get("fat", 0),
-                carb=item.get("carb", 0),
+                weight=item.get("weight"),
+                cal=item.get("cal"),
+                prot=item.get("prot"),
+                fat=item.get("fat"),
+                carb=item.get("carb"),
             )
             response_lines.append(item_text)
 
-        footer = i18n.get("total-per-meal", cals=result.get("total_calories", 0))
-        response_lines.append(f"\n{footer}")
+        footer = i18n.get(
+            "total-per-meal", locale=locale, cals=result.get("total_calories")
+        )
+        response_lines.extend(["", footer])  # Порожній рядок для відступу перед футером
 
         return "\n".join(response_lines)
 
@@ -3678,15 +3914,11 @@ class TelegramFormatter:
 class UIBuilder:
     @staticmethod
     def build_success_meal_response(
-        result: dict, i18n: I18nContext
+        result: dict, locale: str
     ) -> tuple[str, InlineKeyboardMarkup]:
-        """Інкапсулює логіку створення тексту і кнопок для успішного збереження їжі."""
-        # 1. Форматтеру віддаємо ВЕСЬ словник result, як він і просить
-        text = TelegramFormatter.format_meal_response(result, i18n)
-
-        # 2. А от для клавіатури дістаємо лише масив items
+        text = TelegramFormatter.format_meal_response(result, locale)
         items_list = result.get("items", [])
-        keyboard = get_edit_meal_keyboard(items_list, i18n.locale)
+        keyboard = get_edit_meal_keyboard(items_list, locale)
 
         return text, keyboard
 
@@ -3701,122 +3933,136 @@ result_backend = RedisAsyncResultBackend(redis_url=redis_url)
 broker = ListQueueBroker(url=redis_url).with_result_backend(result_backend)
 
 --- FILE: app\worker\tasks.py ---
-import asyncio
+import json
 import logging
+from typing import Any
 
-from app.config import settings
+from app.core.exceptions import DomainError
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
-from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.cache.redis_client import redis_client
+from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 
 logger = logging.getLogger(__name__)
 
+
+class TaskNotifier:
+    """Відповідає виключно за форматування та відправку результатів у Pub/Sub."""
+
+    def __init__(
+        self, publisher, chat_id: int, message_id: int, user_id: int, locale: str
+    ):
+        self.publisher = publisher
+        self.base_payload = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "user_id": user_id,
+            "locale": locale,
+        }
+
+    async def emit(self, event_name: str, **kwargs) -> None:
+        payload = {**self.base_payload, "event": event_name, **kwargs}
+        await self.publisher.publish("task_results", json.dumps(payload))
+
+
+class FoodTaskCoordinator:
+    """Абстрагує спільну логіку збереження та обробки помилок (SRP)."""
+
+    @staticmethod
+    async def save_and_notify(
+        notifier: TaskNotifier, user_id: int, items: list
+    ) -> None:
+        # Видалено if not items: return. Делегуємо валідацію сервісу, який кине DomainError
+        async with UnitOfWork() as uow:
+            result = await NutritionService.process_and_save_meal(user_id, items, uow)
+
+        await notifier.emit("meal_saved", result=result)
+
+    @staticmethod
+    def cleanup(file_path: str | None) -> None:
+        if file_path:
+            try:
+                MediaService.delete_file(file_path)
+            except Exception as e:
+                logger.error(f"Cleanup failed for {file_path}: {e}")
+
+
 # ==========================================
-# АСИНХРОННЕ ЯДРО ТАСОК
+# ТАСКИ (ENTRY POINTS)
 # ==========================================
 
 
 @broker.task(task_name="process_food_text_task")
 async def process_food_text_task(
-    text: str, user_telegram_id: int, user_language: str
-) -> dict:
-    """Жодного Telegram, жодної мови, жодного HTML."""
+    text: str, user_telegram_id: int, user_language: str, chat_id: int, message_id: int
+) -> None:
+    notifier = TaskNotifier(
+        redis_client, chat_id, message_id, user_telegram_id, user_language
+    )
     try:
-        recognition_result = await FoodOrchestrator.process_text_log(
-            text, user_language=user_language
+        res = await FoodOrchestrator.process_text_log(text, user_language)
+        await FoodTaskCoordinator.save_and_notify(
+            notifier, user_telegram_id, res.get("items", [])
         )
-
-        if isinstance(recognition_result, dict):
-            if recognition_result.get("status") == "error":
-                return recognition_result
-            items = recognition_result.get("items", [])
-        else:
-            items = recognition_result
-
-        async with AsyncSessionLocal() as session:
-            return await NutritionService.process_and_save_meal(
-                user_telegram_id, items, session
-            )
-
-    except Exception as e:
-        logger.error(f"Text task error: {e}")
-        return {"status": "error", "message": "internal_error"}
+    except DomainError as e:
+        await notifier.emit("error", error_code=str(e))
 
 
 @broker.task(task_name="process_food_voice_task")
 async def process_food_voice_task(
-    file_path: str, user_telegram_id: int, user_language: str
-) -> dict:
-    """Сліпий воркер для голосу. Тільки AI та БД."""
-    # 1. Читаємо файл зі спільного тому
+    file_path: str,
+    user_telegram_id: int,
+    user_language: str,
+    chat_id: int,
+    message_id: int,
+) -> None:
+    notifier = TaskNotifier(
+        redis_client, chat_id, message_id, user_telegram_id, user_language
+    )
     try:
         voice_bytes = await MediaService.get_file_bytes(file_path)
-        
-        # 2. Обробляємо як і раніше
-        voice_result = await FoodOrchestrator.process_voice_log(
-            voice_bytes, user_language=user_language
+        res = await FoodOrchestrator.process_voice_log(voice_bytes, user_language)
+
+        if text := res.get("transcribed_text"):
+            await notifier.emit("voice_transcribed", text=text)
+
+        await FoodTaskCoordinator.save_and_notify(
+            notifier, user_telegram_id, res.get("items", [])
         )
-
-        if voice_result.get("status") == "error":
-            return voice_result
-
-        items = voice_result.get("items", [])
-
-        async with AsyncSessionLocal() as session:
-            result = await NutritionService.process_and_save_meal(
-                user_telegram_id, items, session
-            )
-
-        if result.get("status") == "success":
-            result["transcribed_text"] = voice_result.get("transcribed_text", "")
-            result["source"] = "voice"
-
-        return result
-
-    except Exception as e:
-        logger.error(f"Image task error: {e}")
-        return {"status": "error", "message": "internal_error"}
+    except DomainError as e:
+        await notifier.emit("error", error_code=str(e))
     finally:
-        # 3. ОБОВ'ЯЗКОВО: Прибираємо за собою, щоб не забити диск!
-        MediaService.delete_file(file_path)
+        FoodTaskCoordinator.cleanup(file_path)
 
 
 @broker.task(task_name="process_food_image_task")
 async def process_food_image_task(
-    file_path: str, user_telegram_id: int, user_language: str
-) -> dict:
+    file_path: str,
+    user_telegram_id: int,
+    user_language: str,
+    chat_id: int,
+    message_id: int,
+) -> None:
+    notifier = TaskNotifier(
+        redis_client, chat_id, message_id, user_telegram_id, user_language
+    )
     try:
-        # 1. Читаємо файл зі спільного тому
-        image_bytes = await MediaService.get_file_bytes(file_path)
+        img_bytes = await MediaService.get_file_bytes(file_path)
+        res = await FoodOrchestrator.process_image_log(img_bytes, user_language)
 
-        # 2. Обробляємо як і раніше
-        vision_result = await FoodOrchestrator.process_image_log(
-            image_bytes, user_language=user_language
+        if res.get("barcode_found"):
+            await notifier.emit("barcode_found", product=res.get("product"))
+            return
+
+        await FoodTaskCoordinator.save_and_notify(
+            notifier, user_telegram_id, res.get("items", [])
         )
-
-        if vision_result.get("status") in ["error", "barcode_found"]:
-            return vision_result
-
-        items = vision_result.get("items", [])
-
-        async with AsyncSessionLocal() as session:
-            result = await NutritionService.process_and_save_meal(
-                user_telegram_id, items, session
-            )
-
-        if result.get("status") == "success":
-            result["source"] = "image"
-
-        return result
-
-    except Exception as e:
-        logger.error(f"Image task error: {e}")
-        return {"status": "error", "message": "internal_error"}
+    except DomainError as e:
+        await notifier.emit("error", error_code=str(e))
     finally:
-        # 3. ОБОВ'ЯЗКОВО: Прибираємо за собою, щоб не забити диск!
-        MediaService.delete_file(file_path)
+        FoodTaskCoordinator.cleanup(file_path)
 
 
 --- FILE: app\worker\__init__.py ---

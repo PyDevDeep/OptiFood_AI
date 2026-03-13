@@ -5,6 +5,7 @@ from aiogram.types import Message
 from aiogram_i18n import I18nContext
 
 from app.bot.states.settings import SettingsState
+from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
@@ -16,8 +17,9 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, i18n: I18nContext):
+async def cmd_start(message: Message, state: FSMContext, i18n: I18nContext):
     """Обробка команди /start. Без ін'єкцій сесії."""
+    await state.clear()
     if not message.from_user:
         return
 
@@ -62,20 +64,22 @@ async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nCo
 
     try:
         goal = int(message.text.strip())
-        if goal <= 0:
+        # Валідація на рівні контролера (хендлера) до походу в БД
+        if goal < MIN_CALORIE_GOAL or goal > MAX_CALORIE_GOAL:
             raise ValueError
     except ValueError:
         return await message.answer(i18n.get("settings-invalid-goal"))
 
     try:
-        # Ініціалізація транзакції
         async with UnitOfWork() as uow:
             await UserService.update_calorie_goal(message.from_user.id, goal, uow)
-        
+
         await message.answer(i18n.get("settings-success", goal=goal))
-    except DomainError:
-        # Сервіс кине помилку, якщо користувача немає в базі
-        await message.answer(i18n.get("settings-error"))
+    except DomainError as e:
+        if str(e) == "invalid_goal":
+            await message.answer(i18n.get("settings-invalid-goal"))
+        else:
+            await message.answer(i18n.get("settings-error"))
     finally:
         await state.clear()
 
@@ -85,17 +89,19 @@ async def cmd_log(message: Message, i18n: I18nContext):
     """Виводить статистику за день, використовуючи AnalyticsService."""
     if not message.from_user:
         return
-    
+
     try:
         # Виклик сервісу через ізольовану транзакцію
         async with UnitOfWork() as uow:
-            stats = await AnalyticsService.get_daily_statistics(message.from_user.id, uow)
+            stats = await AnalyticsService.get_daily_statistics(
+                message.from_user.id, uow
+            )
     except DomainError:
         return await message.answer(i18n.get("log-user-not-found"))
 
     if not stats.get("has_meals"):
         return await message.answer(i18n.get("log-no-meals"))
-    
+
     ui_progress_bar = TelegramFormatter.generate_progress_bar(stats["percent"])
 
     await message.answer(

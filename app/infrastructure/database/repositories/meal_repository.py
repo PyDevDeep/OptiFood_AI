@@ -256,3 +256,34 @@ class MealRepository:
             "fat": round(row.fat, 1),
             "carb": round(row.carb, 1),
         }
+
+
+    async def create_meal_with_items(
+        self, user_id: int, meal_data: dict, items_data: list[dict]
+    ) -> Meal:
+        """Тільки CRUD. Ніяких підрахунків чи створення Product тут."""
+        new_meal = Meal(
+            user_id=user_id,
+            total_calories=meal_data["cal"],
+            total_protein=meal_data["prot"],
+            total_fat=meal_data["fat"],
+            total_carbs=meal_data["carb"],
+        )
+        self.session.add(new_meal)
+        await self.session.flush()
+
+        for item in items_data:
+            meal_item = MealItem(
+                meal_id=new_meal.id,
+                product_id=item.get("product_id"),
+                food_name=item["name"],
+                grams=item["weight"],
+                calculated_calories=item["cal"],
+                calculated_protein=item["prot"],
+                calculated_fat=item["fat"],
+                calculated_carbs=item["carb"],
+            )
+            self.session.add(meal_item)
+
+        await self.session.flush()
+        return new_meal

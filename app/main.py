@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -13,12 +14,13 @@ from redis.asyncio import Redis
 
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.food import router as food_router
+from app.bot.pubsub import listen_task_results
 from app.config import settings
 from app.worker.broker import broker
 
 # Налаштування логування
 logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL),
+    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 
@@ -47,24 +49,40 @@ dp = Dispatcher(storage=storage)
 
 # --- ДОДАНО: Налаштування i18n ---
 i18n_middleware = I18nMiddleware(
-    core=settings.i18n_core,  # Тепер це з config
-    default_locale="uk",  # Не забудь, це важливо для дефолтної мови
+    core=settings.i18n_core,
+    default_locale="uk",
 )
 i18n_middleware.setup(dispatcher=dp)
 # ---------------------------------
 
 # Реєстрація Middleware та роутерів
-dp.message.middleware(i18n_middleware)
 dp.include_router(common_router)
 dp.include_router(food_router)
 
 
+listener_task: asyncio.Task | None = None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Керує життєвим циклом додатка: Webhook, Redis Pool та TaskIQ."""
-    # STARTUP
-    await broker.startup()  # <--- ДОДАНО
+    """Керує життєвим циклом додатка: Webhook, Redis Pool, TaskIQ та Pub/Sub."""
+    global listener_task
 
+    # STARTUP
+    await broker.startup()
+
+    # Запуск Consumer'а у фоновому режимі (передаємо вже створені об'єкти)
+    listener_task = asyncio.create_task(listen_task_results(bot, storage))
+
+    def task_done_callback(t: asyncio.Task):
+        try:
+            t.result()
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            logger.error(f"Background task failed: {e}")
+
+    listener_task.add_done_callback(task_done_callback)
     webhook_url = f"{settings.WEBHOOK_URL}{settings.WEBHOOK_PATH}"
     logger.info(f"Setting webhook to {webhook_url}")
 
@@ -81,10 +99,19 @@ async def lifespan(app: FastAPI):
     logger.info("Closing sessions and removing webhook")
     await dp.emit_shutdown(dispatcher=dp, bot=bot)
     await bot.delete_webhook(drop_pending_updates=True)
+
+    if listener_task:
+        listener_task.cancel()
+        try:
+            await listener_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            listener_task = None
+
     await bot.session.close()
     await redis_fsm.close()
-
-    await broker.shutdown()  # <--- ДОДАНО
+    await broker.shutdown()
 
 
 app = FastAPI(lifespan=lifespan, title="OptiFood AI API")

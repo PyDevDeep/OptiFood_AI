@@ -1,3 +1,5 @@
+import asyncio
+
 from app.core.exceptions import RecognitionFailedError
 from app.core.services.ai_service import AIService
 from app.core.skills.barcode import detect_barcode
@@ -57,6 +59,7 @@ class FoodOrchestrator:
                         ]
 
         if items is None:
+            # Виклик LLM (для складних або невідомих простих)
             items = await analyze_food_text(text, user_language=user_language)
 
             if not items:
@@ -64,14 +67,28 @@ class FoodOrchestrator:
                     await FoodCache.set_cached_food(search_query, [], is_negative=True)
                 raise RecognitionFailedError("recognition_failed")
 
-            if not is_complex:
-                await FoodCache.set_cached_food(search_query, items)
-                if embedding and len(items) == 1:
+            # Внутрішня функція для ізоляції I/O одного продукту
+            async def process_single_item(item_data: dict):
+                clean_name = item_data.get("name", "").strip().lower()
+                if not clean_name:
+                    return
+
+                await FoodCache.set_cached_food(clean_name, [item_data])
+
+                item_emb = (
+                    embedding
+                    if (not is_complex and clean_name == search_query)
+                    else await AIService.generate_embedding(clean_name)
+                )
+
+                if item_emb:
                     await VectorStore.save_food_from_dto(
-                        search_query, embedding, items[0]
+                        clean_name, item_emb, item_data
                     )
 
-        # Уніфікований контракт: завжди словник
+            # Конкурентний запуск усіх I/O операцій одночасно
+            await asyncio.gather(*(process_single_item(item) for item in items))
+
         return {"items": items}
 
     @classmethod

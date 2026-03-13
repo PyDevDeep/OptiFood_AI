@@ -13,6 +13,12 @@ class NutritionService:
         amount = float(item.get("amount", 1.0))
         unit = item.get("unit", "г").lower()
 
+        # Розумні дефолти, якщо LLM або парсер не дали кількість
+        if "amount" in item:
+            amount = float(item["amount"])
+        else:
+            amount = 1.0 if unit not in STANDARD_METRIC_UNITS else 100.0
+
         if unit in STANDARD_METRIC_UNITS:
             weight = round(amount, 1)
         else:

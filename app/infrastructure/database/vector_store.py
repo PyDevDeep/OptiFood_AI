@@ -96,8 +96,11 @@ class VectorStore:
         """Створює вектор з DTO та ізолює логіку генерації ID."""
         import hashlib
 
+        clean_query = search_query.strip().lower()
+        vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
+
         metadata = {
-            "name": item.get("name", "Unknown"),
+            "name": item.get("name", clean_query),
             "brand": item.get("brand", "AI_Generated"),
             "calories_per_100g": item.get("calories_per_100g", 0.0),
             "protein_per_100g": item.get("protein_per_100g", 0.0),
@@ -105,5 +108,4 @@ class VectorStore:
             "carbs_per_100g": item.get("carbs_per_100g", 0.0),
             "default_weight": float(item.get("grams_per_unit", 100.0)),
         }
-        vector_id = f"vec_{hashlib.md5(search_query.encode()).hexdigest()}"
         return await cls.upsert_food(vector_id, embedding, metadata)

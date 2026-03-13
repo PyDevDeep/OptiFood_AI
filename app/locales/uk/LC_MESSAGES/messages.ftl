@@ -87,3 +87,5 @@ error-recognition_failed = ❌ Не вдалося розпізнати їжу. 
 kb-cancel = ❌ Скасувати
 fallback-brand-ai = 🤖 Штучний інтелект
 fallback-unknown-product = ❓ Невідомий продукт
+start-welcome-new = Привіт! Я OptiFood AI. Давай налаштуємо твої цілі. Використай команду /settings.
+start-welcome-back = З поверненням! Я готовий записувати твої прийоми їжі. Відправ мені текст, фото або голосове повідомлення.

@@ -15,20 +15,42 @@ class TaskService:
     Ізольований фасад для роботи з фоновими чергами.
     """
 
-    @staticmethod
-    async def submit_image_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
-        task = await process_food_image_task.kiq(file_path, user_id, language, chat_id, message_id)
-        return task.task_id
+    @classmethod
+    async def submit_text_task(
+        cls, text: str, user_id: int, language: str, chat_id: int, message_id: int
+    ):
+        # Локальний імпорт видалено. Використовуємо іменовані аргументи:
+        await process_food_text_task.kiq(
+            text=text,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id
+        )
 
-    @staticmethod
-    async def submit_text_task(text: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
-        task = await process_food_text_task.kiq(text, user_id, language, chat_id, message_id)
-        return task.task_id
+    @classmethod
+    async def submit_image_task(
+        cls, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+    ):
+        await process_food_image_task.kiq(
+            file_path=file_path,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id
+        )
 
-    @staticmethod
-    async def submit_voice_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
-        task = await process_food_voice_task.kiq(file_path, user_id, language, chat_id, message_id)
-        return task.task_id
+    @classmethod
+    async def submit_voice_task(
+        cls, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+    ):
+        await process_food_voice_task.kiq(
+            file_path=file_path,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id
+        )
 
     @staticmethod
     async def get_task_result(task_id: str) -> dict | None:

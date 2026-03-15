@@ -1,27 +1,28 @@
 from datetime import datetime
 
 from app.core.exceptions import DomainError
-from app.infrastructure.database.uow import UnitOfWork
 
 
 class AnalyticsService:
     """Бізнес-логіка аналітики. Жодного ORM."""
 
     @classmethod
-    async def get_daily_statistics(cls, telegram_id: int, uow: UnitOfWork) -> dict:
-        user = await uow.users.get_by_telegram_id(telegram_id)
-        if not user:
-            raise DomainError("user_not_found")
+    async def get_daily_statistics(cls, telegram_id: int) -> dict:
+        from app.infrastructure.database.session import AsyncSessionLocal
+        from app.infrastructure.database.uow import UnitOfWork
 
-        # Якщо в БД поле називається інакше, заміни daily_calorie_goal на правильну назву
-        goal = getattr(user, "daily_calorie_goal", 2000) or 2000
-        today = datetime.now().date()
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            user = await uow.users.get_by_telegram_id(telegram_id)
+            if not user:
+                raise DomainError("user_not_found")
 
-        totals = await uow.meals.get_daily_totals(user.id, today)
+            goal = getattr(user, "daily_calorie_goal", 2000) or 2000
+            today = datetime.now().date()
+            totals = await uow.meals.get_daily_totals(user.id, today)
 
         has_meals = totals["cal"] > 0
         percent = int((totals["cal"] / goal) * 100) if goal > 0 else 0
-        percent = min(percent, 100)  # Щоб прогрес-бар не зламався при перевищенні
+        percent = min(percent, 100)
         left_cal = max(0, goal - totals["cal"])
 
         return {

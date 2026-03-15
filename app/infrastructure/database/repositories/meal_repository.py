@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.exceptions import DomainError
 from app.infrastructure.database.models import Meal, MealItem, Product, User
+from app.schemas.food import FoodItemDTO
 
 
 class MealRepository:
@@ -32,7 +33,7 @@ class MealRepository:
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def save_calculated_items(
-        self, telegram_id: int, calculated_items: list
+        self, telegram_id: int, items_data: list[tuple[FoodItemDTO, dict]]
     ) -> dict:
         db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
@@ -40,18 +41,16 @@ class MealRepository:
 
         new_meal = Meal(
             user_id=db_user.id,
-            total_calories=sum(item["cal"] for item in calculated_items),
-            total_protein=sum(item["prot"] for item in calculated_items),
-            total_fat=sum(item["fat"] for item in calculated_items),
-            total_carbs=sum(item["carb"] for item in calculated_items),
+            total_calories=sum(macros["cal"] for _, macros in items_data),
+            total_protein=sum(macros["prot"] for _, macros in items_data),
+            total_fat=sum(macros["fat"] for _, macros in items_data),
+            total_carbs=sum(macros["carb"] for _, macros in items_data),
         )
         self.session.add(new_meal)
         await self.session.flush()
 
-        barcodes_to_search = {
-            str(i["barcode"]).strip() for i in calculated_items if i.get("barcode")
-        }
-        names_to_search = {i["name"] for i in calculated_items if i.get("name")}
+        barcodes_to_search = {dto.barcode for dto, _ in items_data if dto.barcode}
+        names_to_search = {dto.name for dto, _ in items_data}
 
         existing_products = {}
         if barcodes_to_search or names_to_search:
@@ -68,40 +67,37 @@ class MealRepository:
                 existing_products[f"nm_{prod.name}"] = prod
 
         added_items = []
-        for item in calculated_items:
-            barcode = str(item.get("barcode", "")).strip()
-            food_name = item.get("name", "Невідомо")
-
+        for dto, macros in items_data:
             db_product = existing_products.get(
-                f"bc_{barcode}"
-            ) or existing_products.get(f"nm_{food_name}")
+                f"bc_{dto.barcode}"
+            ) or existing_products.get(f"nm_{dto.name}")
 
             if not db_product:
                 db_product = Product(
-                    name=food_name,
-                    brand=item.get("brand", "AI"),
-                    barcode=barcode,
-                    calories_per_100g=item.get("calories_per_100g", 0),
-                    protein_per_100g=item.get("protein_per_100g", 0),
-                    fat_per_100g=item.get("fat_per_100g", 0),
-                    carbs_per_100g=item.get("carbs_per_100g", 0),
-                    source=item.get("source", "ai"),
-                    default_weight=100.0,
+                    name=dto.name,
+                    brand=dto.brand or "AI",
+                    barcode=dto.barcode,
+                    calories_per_100g=dto.calories_per_100g,
+                    protein_per_100g=dto.protein_per_100g,
+                    fat_per_100g=dto.fat_per_100g,
+                    carbs_per_100g=dto.carbs_per_100g,
+                    source=dto.source,
+                    default_weight=dto.grams_per_unit,
                     confidence_score=1.0,
                 )
                 self.session.add(db_product)
                 await self.session.flush()
-                existing_products[f"nm_{food_name}"] = db_product
+                existing_products[f"nm_{dto.name}"] = db_product
 
             meal_item = MealItem(
                 meal_id=new_meal.id,
                 product_id=db_product.id,
                 food_name=db_product.name,
-                grams=item["weight"],
-                calculated_calories=item["cal"],
-                calculated_protein=item["prot"],
-                calculated_fat=item["fat"],
-                calculated_carbs=item["carb"],
+                grams=macros["weight"],
+                calculated_calories=macros["cal"],
+                calculated_protein=macros["prot"],
+                calculated_fat=macros["fat"],
+                calculated_carbs=macros["carb"],
             )
             self.session.add(meal_item)
             await self.session.flush()
@@ -110,15 +106,14 @@ class MealRepository:
                 {
                     "id": meal_item.id,
                     "name": meal_item.food_name,
-                    "weight": item["weight"],
-                    "cal": item["cal"],
-                    "prot": item["prot"],
-                    "fat": item["fat"],
-                    "carb": item["carb"],
+                    "weight": macros["weight"],
+                    "cal": macros["cal"],
+                    "prot": macros["prot"],
+                    "fat": macros["fat"],
+                    "carb": macros["carb"],
                 }
             )
 
-        # Повертаємо чистий DTO без сміттєвого "status": "success"
         return {
             "meal_id": new_meal.id,
             "total_calories": round(new_meal.total_calories, 1),
@@ -126,33 +121,30 @@ class MealRepository:
         }
 
     async def save_custom_weight_meal(
-        self, telegram_id: int, product: dict, calc: dict
+        self, telegram_id: int, product: FoodItemDTO, calc: dict
     ) -> dict:
         db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
             raise DomainError("user_not_found")
 
-        raw_barcode = product.get("barcode")
-        barcode = str(raw_barcode).strip() if raw_barcode else ""
-
-        conditions = [Product.name == product["name"]]
-        if barcode:
-            conditions.append(Product.barcode == barcode)
+        conditions = [Product.name == product.name]
+        if product.barcode:
+            conditions.append(Product.barcode == product.barcode)
 
         stmt = select(Product).where(or_(*conditions)).limit(1)
         db_product = (await self.session.execute(stmt)).scalar_one_or_none()
 
         if not db_product:
             db_product = Product(
-                name=product["name"],
-                brand=product.get("brand", "Unknown"),
-                barcode=barcode,
-                calories_per_100g=product["calories_per_100g"],
-                protein_per_100g=product["protein_per_100g"],
-                fat_per_100g=product["fat_per_100g"],
-                carbs_per_100g=product["carbs_per_100g"],
-                source=product.get("source", "barcode_api"),
-                default_weight=100.0,
+                name=product.name,
+                brand=product.brand or "Unknown",
+                barcode=product.barcode,
+                calories_per_100g=product.calories_per_100g,
+                protein_per_100g=product.protein_per_100g,
+                fat_per_100g=product.fat_per_100g,
+                carbs_per_100g=product.carbs_per_100g,
+                source=product.source,
+                default_weight=product.grams_per_unit,
                 confidence_score=1.0,
             )
             self.session.add(db_product)
@@ -180,7 +172,7 @@ class MealRepository:
         )
         self.session.add(meal_item)
 
-        return {"product_name": product["name"], **calc}
+        return {"product_name": product.name, **calc}
 
     async def get_item_and_product_data(self, item_id: int) -> dict | None:
         stmt = (
@@ -256,7 +248,6 @@ class MealRepository:
             "fat": round(row.fat, 1),
             "carb": round(row.carb, 1),
         }
-
 
     async def create_meal_with_items(
         self, user_id: int, meal_data: dict, items_data: list[dict]

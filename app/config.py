@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from aiogram_i18n.cores.fluent_runtime_core import FluentRuntimeCore
 from pydantic import SecretStr
@@ -28,17 +29,20 @@ class Settings(BaseSettings):
     LLM_TEXT_MODEL: str = "gpt-4o-mini"
     LLM_VISION_MODEL: str = "gpt-4o-mini"
     LLM_VOICE_MODEL: str = "whisper-1"
+    OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
+    DETAIL_IMAGE_QUALITY: Literal["low", "high", "auto"] = "low"
 
     # Pinecone vector store settings
     PINECONE_API_KEY: SecretStr | None = None
     PINECONE_INDEX_NAME: str = "optifood"
-
-    # Database Search settings
-    FUZZY_SEARCH_THRESHOLD: float = 0.2
+    PINECONE_SIMILARITY_THRESHOLD: float = 0.75
+    PINECONE_INDEX_HOST: str
+    FUZZY_SEARCH_THRESHOLD: float = 0.75
 
     # App Settings
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
+    SENTRY_DSN: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", case_sensitive=True, extra="ignore"
@@ -55,10 +59,6 @@ class Settings(BaseSettings):
         if not hasattr(self, "_i18n_core"):
             self._i18n_core = FluentRuntimeCore(path="app/locales/{locale}/LC_MESSAGES")
         return self._i18n_core
-
-    # Знайти блок "AI & External APIs" і додати:
-    LLM_EMBEDDING_MODEL: str = "text-embedding-3-small"
-    PINECONE_SIMILARITY_THRESHOLD: float = 0.85
 
 
 # Створюємо глобальний об'єкт налаштувань

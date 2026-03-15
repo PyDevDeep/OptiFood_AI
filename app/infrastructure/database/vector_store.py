@@ -1,6 +1,8 @@
-import asyncio
+import hashlib
 import logging
-from typing import Any, Optional, cast
+from typing import Any, Optional
+
+import httpx
 
 from app.config import settings
 
@@ -10,92 +12,23 @@ logger = logging.getLogger(__name__)
 class VectorStore:
     """
     Семантичний пошук продуктів (Level 2 Pipeline).
-    Асинхронна обгортка для синхронного клієнта Pinecone.
+    Чистий асинхронний клієнт Pinecone без блокувань.
     """
 
-    _client = None
-    _index = None
+    _http_client: httpx.AsyncClient | None = None
 
     @classmethod
-    def _get_index(cls):
-        # Відкладена ініціалізація
-        if cls._index is None:
-            if not settings.PINECONE_API_KEY:
-                logger.warning("Pinecone API key missing. Vector search is disabled.")
-                return None
-
-            from pinecone import Pinecone
-
-            cls._client = Pinecone(api_key=settings.PINECONE_API_KEY.get_secret_value())
-            cls._index = cls._client.Index(settings.PINECONE_INDEX_NAME)
-        return cls._index
-
-    @classmethod
-    async def search_food(
-        cls, query_embedding: list[float], top_k: int = 1
-    ) -> Optional[dict]:
-        """Виконує пошук найближчого вектора в Pinecone без блокування Event Loop."""
-        try:
-            index = cls._get_index()
-            if not index:
-                return None
-
-            # ЖОРСТКИЙ ФІКС: Виконуємо синхронний I/O запит в окремому потоці
-            raw_result = await asyncio.to_thread(
-                index.query, vector=query_embedding, top_k=top_k, include_metadata=True
-            )
-            result = cast(Any, raw_result)
-
-            # Жорсткий поріг відсікання
-            if (
-                result.matches
-                and result.matches[0].score > settings.PINECONE_SIMILARITY_THRESHOLD
-            ):
-                return result.matches[0].metadata
-            return None
-        except Exception as e:
-            logger.error(f"Vector DB search error: {e}")
-            return None
-
-    @classmethod
-    async def upsert_food(
-        cls, food_id: str, embedding: list[float], metadata: dict
-    ) -> bool:
-        """Зберігає новий вектор без блокування Event Loop."""
-        try:
-            index = cls._get_index()
-            if not index:
-                return False
-
-            clean_metadata = {
-                k: float(v) if isinstance(v, (int, float)) else str(v)
-                for k, v in metadata.items()
-                if v is not None
-            }
-
-            # ЖОРСТКИЙ ФІКС: Виконуємо синхронний I/O запит в окремому потоці
-            await asyncio.to_thread(
-                index.upsert,
-                vectors=[
-                    {
-                        "id": food_id,
-                        "values": embedding,
-                        "metadata": clean_metadata,
-                    }
-                ],
-            )
-            return True
-        except Exception as e:
-            logger.error(f"Vector DB upsert error: {e}")
-            return False
+    def _get_http_client(cls) -> httpx.AsyncClient:
+        if cls._http_client is None:
+            # Створюємо один клієнт на весь життєвий цикл апки для Connection Pooling
+            cls._http_client = httpx.AsyncClient(timeout=10.0)
+        return cls._http_client
 
     @classmethod
     async def save_food_from_dto(
         cls, search_query: str, embedding: list[float], item: dict
     ) -> bool:
         """Створює вектор з DTO та ізолює логіку генерації ID."""
-        import hashlib
-
         clean_query = search_query.strip().lower()
         vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
 
@@ -109,3 +42,69 @@ class VectorStore:
             "default_weight": float(item.get("grams_per_unit", 100.0)),
         }
         return await cls.upsert_food(vector_id, embedding, metadata)
+
+    @classmethod
+    async def search_food(
+        cls, query_embedding: list[float], top_k: int = 1
+    ) -> dict | None:
+        if not settings.PINECONE_API_KEY:
+            logger.error("PINECONE_API_KEY is not configured.")
+            return None
+
+        # ЖОРСТКА ОЧИСТКА ХОСТА ВІД СМІТТЯ
+        clean_host = settings.PINECONE_INDEX_HOST.strip(" \"'/\r\n")
+        url = f"https://{clean_host}/query"
+        headers = {"Api-Key": settings.PINECONE_API_KEY.get_secret_value()}
+        payload = {"vector": query_embedding, "topK": top_k, "includeMetadata": True}
+
+        try:
+            client = cls._get_http_client()
+            response = await client.post(url, headers=headers, json=payload)
+            response.raise_for_status()
+
+            data = response.json()
+            matches = data.get("matches", [])
+
+            if (
+                matches
+                and matches[0]["score"] >= settings.PINECONE_SIMILARITY_THRESHOLD
+            ):
+                return matches[0]["metadata"]
+            return None
+        except Exception as e:
+            logger.error(f"Pinecone HTTP Search Error: {e}")
+            return None
+
+    @classmethod
+    async def upsert_food(
+        cls, vector_id: str, embedding: list[float], metadata: dict
+    ) -> bool:
+        if not settings.PINECONE_API_KEY:
+            logger.error("PINECONE_API_KEY is not configured.")
+            return False
+        # ЖОРСТКА ОЧИСТКА ХОСТА ВІД СМІТТЯ
+        clean_host = settings.PINECONE_INDEX_HOST.strip(" \"'/\r\n")
+        url = f"https://{clean_host}/vectors/upsert"
+        headers = {"Api-Key": settings.PINECONE_API_KEY.get_secret_value()}
+
+        # Pinecone вимагає щоб всі значення метаданих були рядками, числами або списками рядків
+        clean_metadata = {
+            k: float(v) if isinstance(v, (int, float)) else str(v)
+            for k, v in metadata.items()
+            if v is not None
+        }
+
+        payload = {
+            "vectors": [
+                {"id": vector_id, "values": embedding, "metadata": clean_metadata}
+            ]
+        }
+
+        try:
+            client = cls._get_http_client()
+            response = await client.post(url, headers=headers, json=payload)
+            response.raise_for_status()
+            return True
+        except Exception as e:
+            logger.error(f"Pinecone HTTP Upsert Error: {e}")
+            return False

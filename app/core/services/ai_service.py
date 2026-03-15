@@ -1,12 +1,16 @@
 import base64
+import hashlib
 import io
 import json
 import logging
-from typing import Optional
+import struct
+from typing import Literal, Optional
 
 from openai import AsyncOpenAI
+from openai.types.chat import ChatCompletionMessageParam
 
 from app.config import settings
+from app.infrastructure.cache.redis_client import redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -48,49 +52,76 @@ class AIService:
             return None
 
     @classmethod
-    async def generate_embedding(cls, text: str) -> Optional[list[float]]:
-        """Генерує векторне представлення тексту для семантичного пошуку."""
+    async def generate_embedding(cls, text: str) -> list[float]:
+        text_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
+        cache_key = f"emb:{text_hash}"
+
+        cached_emb = await redis_client.get(cache_key)
+        if cached_emb:
+            # Декодуємо безпечний рядок base64 назад у байти
+            raw_bytes = base64.b64decode(cached_emb)
+            num_floats = len(raw_bytes) // 4
+            return list(struct.unpack(f"{num_floats}f", raw_bytes))
+
         client = cls._get_client()
-        try:
-            response = await client.embeddings.create(
-                model=settings.LLM_EMBEDDING_MODEL,
-                input=text,
-                encoding_format="float",
-            )
-            return response.data[0].embedding
-        except Exception as e:
-            logger.error(f"Помилка LLM Embedding API: {e}")
-            return None
+        response = await client.embeddings.create(
+            input=text, model=settings.OPENAI_EMBEDDING_MODEL
+        )
+        embedding = response.data[0].embedding
+
+        # Пакуємо в бінарник і кодуємо в base64 рядок для сумісності з Redis decode_responses=True
+        packed_emb = struct.pack(f"{len(embedding)}f", *embedding)
+        b64_emb = base64.b64encode(packed_emb).decode("ascii")
+        await redis_client.setex(cache_key, 2592000, b64_emb)
+
+        return embedding
 
     @classmethod
     async def analyze_image(
-        cls, prompt: str, image_bytes: bytes, temperature: float = 0.1
+        cls,
+        prompt: str,
+        image_bytes: bytes,
+        temperature: float = 0.1,
+        quality: Optional[Literal["low", "high", "auto"]] = None,
     ) -> Optional[dict]:
         client = cls._get_client()
         base64_image = base64.b64encode(image_bytes).decode("utf-8")
+        # Використовуємо якість з аргументів або з налаштувань
+        img_detail = quality or settings.DETAIL_IMAGE_QUALITY
+
+        # Явно вказуємо тип для Pylance/Ruff
+        messages: list[ChatCompletionMessageParam] = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:image/jpeg;base64,{base64_image}",
+                            "detail": img_detail,
+                        },
+                    },
+                ],
+            }
+        ]
         try:
             response = await client.chat.completions.create(
                 model=settings.LLM_VISION_MODEL,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": prompt},
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:image/jpeg;base64,{base64_image}",
-                                    "detail": "low",
-                                },
-                            },
-                        ],
-                    }
-                ],
+                messages=messages,
                 temperature=temperature,
                 response_format={"type": "json_object"},
             )
+
             result_text = response.choices[0].message.content
-            return json.loads(result_text) if result_text else None
+            if not result_text:
+                return None
+
+            return json.loads(result_text)
+
+        except json.JSONDecodeError as e:
+            logger.error(f"LLM повернув некоректний JSON: {e}")
+            return None
         except Exception as e:
             logger.error(f"Помилка LLM Vision API: {e}")
             return None

@@ -52,11 +52,18 @@ class FoodOrchestrator:
                 if embedding:
                     vector_result = await VectorStore.search_food(embedding)
                     if vector_result:
-                        items = [
-                            FoodItemMapper.convert_vector_to_item(
-                                vector_result, parsed_data
-                            )
-                        ]
+                        item = FoodItemMapper.convert_vector_to_item(
+                            vector_result, parsed_data
+                        )
+                        items = [item]
+
+                        # ДОДАНО: Зберігаємо знахідку з Pinecone у Level 1 Cache
+                        # Оскільки Pinecone повертає DTO для конкретної ваги з parsed_data,
+                        # кешуємо базовий DTO (на 100г/1шт), щоб кеш був універсальним.
+                        base_item = FoodItemMapper.convert_vector_to_item(
+                            vector_result, None
+                        )
+                        await FoodCache.set_cached_food(search_query, [base_item])
 
         if items is None:
             # Виклик LLM (для складних або невідомих простих)
@@ -77,7 +84,7 @@ class FoodOrchestrator:
 
                 item_emb = (
                     embedding
-                    if (not is_complex and clean_name == search_query)
+                    if embedding
                     else await AIService.generate_embedding(clean_name)
                 )
 

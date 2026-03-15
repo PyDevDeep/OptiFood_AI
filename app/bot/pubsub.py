@@ -7,6 +7,7 @@ from aiogram import Bot
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram_i18n import I18nContext
+from aiogram_i18n.exceptions import KeyNotFoundError
 
 from app.bot.keyboards.inline import get_weight_keyboard
 from app.bot.states.food import FoodLogState
@@ -70,9 +71,12 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
         elif event == "error":
             error_code = payload.get("error_code", "unknown_error")
-            await bot.send_message(
-                chat_id, _get(f"error-{error_code}", default=_get("save-error"))
-            )
+            try:
+                error_msg = _get(f"error-{error_code}")
+            except KeyNotFoundError:
+                error_msg = _get("save-error")
+
+            await bot.send_message(chat_id, error_msg)
 
         elif event == "barcode_found":
             product_info = payload["product"]

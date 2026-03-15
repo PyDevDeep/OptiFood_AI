@@ -1,0 +1,44 @@
+Project Blueprint: AI Nutrition Telegram Bot
+1. Покрокова інструкція з реалізації.
+Крок 1: Налаштування середовища та бази (Backend Foundation)Ініціалізуй проект за допомогою Poetry.Налаштуй Docker Compose з образами: PostgreSQL, Redis, RabbitMQ.Створи схему БД в SQLAlchemy: таблиці users, foods, meals, meal_items та subscriptions.Налаштуй Alembic для управління міграціями.
+Крок 2: Розробка Bot Gateway (Telegram Interface)Використовуй aiogram 3.x для створення ядра бота.Реалізуй базові команди: /start (онбординг), /profile (налаштування цілей TDEE), /log.Додай Middleware для реєстрації користувачів та обмеження частоти запитів (Rate Limiting).Налаштуй FSM (Finite State Machine) у Redis для збереження стану діалогу.
+Крок 3: Впровадження AI Pipeline (NLP & Parsing)Створи Fast Pre-Parser на базі Regex для вилучення одиниць вимірювання (г, мл, шт).Інтегруй Search (наприклад, rapidfuzz) для пошуку продуктів у локальній БД PostgreSQL.Підключи LLM (OpenAI/Anthropic):Використовуй Structured Output (JSON) для парсингу складних фраз.Реалізуй кешування відповідей LLM у Redis (ключ — хеш запиту).Налаштуй Vector DB (Pinecone) для семантичного пошуку по базі продуктів.
+Крок 4: Обробка медіа та асинхронні завданняНалаштуй TaskIQ для обробки "важких" задач.Реалізуй Vision Pipeline: завантаження фото в S3 -> Vision API -> Dish detection -> Confirmation.Створи систему автоматичної генерації звітів (Analytics Service) через асинхронні черги.
+Крок 5: Бізнес-логіка та монетизаціяІнтегруй Telegram Payments або Stripe для преміум-функцій.Додай логіку перевірки підписки перед доступом до AI-фото-логу та розширеної аналітики.
+2. Дерево проекту та залежності Plaintextnutri_bot/
+├── .github/workflows/          # CI/CD: GitHub Actions (Auto-deploy, Tests)
+├── docker/                     # Конфігурації Docker та Dockerfile
+├── migrations/                 # Alembic: міграції бази даних
+├── app/
+│   ├── main.py                 # Точка входу (Асинхронний запуск бота)
+│   ├── bot/
+│   │   ├── handlers/           # Логіка команд (/start, /log, /report)
+│   │   ├── middlewares/        # Throttling, Auth, Logging
+│   │   └── keyboards/          # Inline та Reply кнопки
+│   ├── core/
+│   │   ├── config.py           # Налаштування (Pydantic settings, API keys)
+│   │   └── constants.py        # Статичні дані та промпти для AI
+│   ├── services/
+│   │   ├── ai_service.py       # Інтеграція з LLM (LangChain, OpenAI) 
+│   ├── skills/
+│   │   ├── nutrition_calc.py        # Розрахунки БЖУ та калорій 
+│   │   └── ocr.py           	# Обробка зображень та Vision API 
+│   ├── db/
+│   │   ├── base.py             # SQLAlchemy engine & session
+│   │   ├── models.py           # Опис таблиць (User, Food, Meal) 
+│   │   └── vector_store.py     # Клієнт для Vector DB (Pinecone) 
+│   ├── tasks/
+│   │   ├── broker.py       	# Ініціалізація черги задач
+│   │   └── workers.py          # Задачі на фонову обробку фото та звітів
+│   └── utils/
+│       ├── parser.py           # Regex та Rule-based парсинг 
+│       └── formatter.py        # Форматування відповідей для Telegram
+├── tests/                      # Юніт та інтеграційні тести
+├── pyproject.toml              # Залежності проекту (Poetry)
+└── docker-compose.yml          # Оркестрація (Bot, DB, Redis, TaskIQ)
+Ключові залежності (за категоріями):
+Framework: aiogram (Telegram API), fastapi (API Gateway).
+Database: sqlalchemy (ORM), alembic (Migrations), asyncpg (PostgreSQL driver).
+AI/NLP: openai (LLM), langchain (Orchestration).
+Infrastructure: redis (Cache/FSM), TaskIQ (Task queue), pinecone-client (Vector DB).
+DevOps: pydantic-settings (Config), python-dotenv (Env vars), sentry-sdk (Monitoring)

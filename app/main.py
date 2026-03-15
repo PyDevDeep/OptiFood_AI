@@ -3,6 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
+import sentry_sdk
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -30,7 +31,14 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("aiogram").setLevel(logging.INFO)
 
 logger = logging.getLogger(__name__)
-
+# --- ДОДАНО: Ініціалізація Sentry ---
+if settings.SENTRY_DSN:
+    sentry_sdk.init(
+        dsn=settings.SENTRY_DSN,
+        environment=settings.ENVIRONMENT,
+        # Для розробки 1.0 (100% трейсів). Для продакшену варто зменшити (напр. 0.1)
+        traces_sample_rate=1.0,
+    )
 # Ініціалізація бота та сховища FSM
 bot = Bot(
     token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
@@ -133,6 +141,9 @@ async def telegram_webhook(request: Request):
     except Exception as e:
         # Жорстке логування критичних збоїв парсингу або маршрутизації
         logger.error(f"КРИТИЧНА ПОМИЛКА WEBHOOK: {e}", exc_info=True)
+        # Ручне відправлення помилки в Sentry
+        if settings.SENTRY_DSN:
+            sentry_sdk.capture_exception(e)
 
     # Завжди повертаємо 200 OK, щоб Telegram не повторював відправку "отруєних" апдейтів
     return {"ok": True}

@@ -95,3 +95,6 @@ fallback-brand-ai = 🤖 AI
 fallback-unknown-product = ❓ Unknown Product
 start-welcome-new = Hello! I am OptiFood AI. Let's set up your goals. Use the /settings command.
 start-welcome-back = Welcome back! I'm ready to log your meals. Send me a text, photo, or voice message.
+error-user_not_found = ⚠️ **Profile not found.**
+    It seems you are not registered yet or your data has been updated.
+    Please press /start to set up your account and get started! 🍎

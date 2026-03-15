@@ -5,6 +5,7 @@ from typing import Any, Optional
 import httpx
 
 from app.config import settings
+from app.schemas.food import FoodItemDTO
 
 logger = logging.getLogger(__name__)
 
@@ -26,20 +27,23 @@ class VectorStore:
 
     @classmethod
     async def save_food_from_dto(
-        cls, search_query: str, embedding: list[float], item: dict
+        cls, search_query: str, embedding: list[float], item: FoodItemDTO
     ) -> bool:
         """Створює вектор з DTO та ізолює логіку генерації ID."""
         clean_query = search_query.strip().lower()
         vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
 
+        # Прямий доступ до полів об'єкта DTO.
+        # Pydantic вже гарантує, що ці поля існують і мають правильний тип.
         metadata = {
-            "name": item.get("name", clean_query),
-            "brand": item.get("brand", "AI_Generated"),
-            "calories_per_100g": item.get("calories_per_100g", 0.0),
-            "protein_per_100g": item.get("protein_per_100g", 0.0),
-            "fat_per_100g": item.get("fat_per_100g", 0.0),
-            "carbs_per_100g": item.get("carbs_per_100g", 0.0),
-            "default_weight": float(item.get("grams_per_unit", 100.0)),
+            "name": item.name or clean_query,
+            "brand": item.brand or "AI_Generated",
+            "calories_per_100g": float(item.calories_per_100g),
+            "protein_per_100g": float(item.protein_per_100g),
+            "fat_per_100g": float(item.fat_per_100g),
+            "carbs_per_100g": float(item.carbs_per_100g),
+            "default_weight": float(item.grams_per_unit),
+            "source": item.source,
         }
         return await cls.upsert_food(vector_id, embedding, metadata)
 

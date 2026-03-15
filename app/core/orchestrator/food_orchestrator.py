@@ -12,6 +12,7 @@ from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.redis_client import FoodCache
 from app.infrastructure.database.vector_store import VectorStore
+from app.schemas.food import FoodItemDTO
 
 
 class FoodOrchestrator:
@@ -75,8 +76,8 @@ class FoodOrchestrator:
                 raise RecognitionFailedError("recognition_failed")
 
             # Внутрішня функція для ізоляції I/O одного продукту
-            async def process_single_item(item_data: dict):
-                clean_name = item_data.get("name", "").strip().lower()
+            async def process_single_item(item_data: FoodItemDTO):
+                clean_name = item_data.name.lower()
                 if not clean_name:
                     return
 

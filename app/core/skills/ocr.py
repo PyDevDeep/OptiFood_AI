@@ -1,16 +1,18 @@
 import time
 from typing import Any, Dict, List, Optional
 
+from pydantic import ValidationError
+
 from app.core.constants import NUTRITION_VISION_PROMPT
 from app.core.services.ai_service import AIService
 from app.core.services.nutrition_service import NutritionService
-from app.core.skills.dto_builder import FoodItemMapper
+from app.schemas.food import FoodItemDTO
 
 
 async def analyze_food_image(
     image_bytes: bytes, user_language: str = "uk"
-) -> Optional[List[Dict[str, Any]]]:
-    """Аналіз фото через єдиний AIService із захистом від галюцинацій."""
+) -> list[FoodItemDTO] | None:
+    """Аналіз фото через єдиний AIService із захистом від галюцинацій через Pydantic."""
     prompt = NUTRITION_VISION_PROMPT.format(user_language=user_language)
 
     data = await AIService.analyze_image(prompt=prompt, image_bytes=image_bytes)
@@ -19,14 +21,20 @@ async def analyze_food_image(
 
     valid_items = []
     for i, item in enumerate(data["items"]):
-        if not NutritionService.validate_atwater(item):
+        try:
+            # 1. Жорстка типізація та санітизація
+            dto = FoodItemDTO(
+                **item, source="openai_vision", barcode=f"vis_{int(time.time())}_{i}"
+            )
+
+            # 2. Бізнес-валідація (Етвотер) фізичної реалістичності
+            if not NutritionService.validate_atwater(dto):
+                continue
+
+            valid_items.append(dto)
+
+        except ValidationError:
+            # Ігноруємо галюцинації LLM, де структура або типи даних порушені
             continue
-
-        # 2. Зачистка тексту (Броня від переповнення та HTML-крашу)
-        clean_item = FoodItemMapper.sanitize_llm_text(item)
-
-        clean_item["source"] = "openai_text"  # або openai_vision
-        clean_item["barcode"] = f"txt_{int(time.time())}_{i}"
-        valid_items.append(clean_item)
 
     return valid_items if valid_items else None

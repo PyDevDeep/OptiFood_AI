@@ -1,32 +1,29 @@
 from app.core.constants import MAX_BRAND_NAME_LENGTH, MAX_FOOD_NAME_LENGTH
+from app.schemas.food import FoodItemDTO
 
 
 class FoodItemMapper:
-    """
-    Ізольований мапер для трансформації зовнішніх даних (Cache, Vector DB)
-    у стандартизований внутрішній DTO їжі.
-    """
+    """Мапер для трансформації зовнішніх даних у типізований DTO."""
 
     @staticmethod
-    def apply_parsed_amounts(items: list, parsed_data: dict | None) -> None:
-        """Оновлює кількість та одиниці виміру IN-PLACE."""
+    def apply_parsed_amounts(
+        items: list[FoodItemDTO], parsed_data: dict | None
+    ) -> None:
+        """Оновлює кількість та одиниці виміру IN-PLACE для DTO об'єктів."""
         if not parsed_data:
-            for item in items:
-                # Встановлюємо безпечні дефолти, НЕ затираючи оригінальний grams_per_unit
-                item.setdefault("amount", 100.0)
-                item.setdefault("unit", "г")
             return
 
         for item in items:
-            item["amount"] = parsed_data["amount"]
-            item["unit"] = parsed_data["unit"]
+            item.amount = parsed_data["amount"]
+            item.unit = parsed_data["unit"]
 
-            if parsed_data["unit"] in ["шт", "штук"] and float(item.get("grams_per_unit", 1.0)) <= 1.0:
-                item["grams_per_unit"] = 100.0
+            if parsed_data["unit"] in ["шт", "штук"] and item.grams_per_unit <= 1.0:
+                item.grams_per_unit = 100.0
 
     @staticmethod
-    def convert_vector_to_item(vector_metadata: dict, parsed_data: dict | None) -> dict:
-        """Мапить метадані Pinecone у DTO."""
+    def convert_vector_to_item(
+        vector_metadata: dict, parsed_data: dict | None
+    ) -> FoodItemDTO:
         amount = parsed_data["amount"] if parsed_data else 100.0
         unit = parsed_data["unit"] if parsed_data else "г"
 
@@ -36,41 +33,23 @@ class FoodItemMapper:
             if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
                 grams_per_unit = 100.0
 
-        return {
-            "name": vector_metadata.get("name", "Unknown"),
-            "brand": vector_metadata.get("brand", "Vector DB"),
-            "calories_per_100g": float(vector_metadata.get("calories_per_100g", 0)),
-            "protein_per_100g": float(vector_metadata.get("protein_per_100g", 0)),
-            "fat_per_100g": float(vector_metadata.get("fat_per_100g", 0)),
-            "carbs_per_100g": float(vector_metadata.get("carbs_per_100g", 0)),
-            "barcode": vector_metadata.get("barcode", ""),
-            "amount": amount,
-            "unit": unit,
-            "grams_per_unit": grams_per_unit,
-            "source": "vector_db",
-        }
+        # Повертаємо строгий DTO
+        return FoodItemDTO(
+            name=vector_metadata.get("name", "Unknown"),
+            brand=vector_metadata.get("brand", "Vector DB"),
+            calories_per_100g=float(vector_metadata.get("calories_per_100g", 0)),
+            protein_per_100g=float(vector_metadata.get("protein_per_100g", 0)),
+            fat_per_100g=float(vector_metadata.get("fat_per_100g", 0)),
+            carbs_per_100g=float(vector_metadata.get("carbs_per_100g", 0)),
+            barcode=vector_metadata.get("barcode"),
+            amount=amount,
+            unit=unit,
+            grams_per_unit=grams_per_unit,
+            source="vector_db",
+        )
 
     @staticmethod
-    def sanitize_llm_text(items: dict) -> dict:
-        """Броня від галюцинацій та HTML-ін'єкцій."""
-        name = items.get("name")
-        brand = items.get("brand")
-
-        if name and str(name).strip():
-            items["name"] = str(name)[:MAX_FOOD_NAME_LENGTH].strip()
-        else:
-            items["name"] = None
-
-        if brand and str(brand).strip():
-            items["brand"] = str(brand)[:MAX_BRAND_NAME_LENGTH].strip()
-        else:
-            items["brand"] = None
-
-        return items
-
-    @staticmethod
-    def map_openfoodfacts_data(barcode: str, raw_product: dict) -> dict:
-        """Адаптер для зовнішнього API OpenFoodFacts. Ізолює вендорний JSON від ядра."""
+    def map_openfoodfacts_data(barcode: str, raw_product: dict) -> FoodItemDTO:
         nutriments = raw_product.get("nutriments", {})
         default_weight = raw_product.get("product_quantity") or 100.0
 
@@ -92,17 +71,15 @@ class FoodItemMapper:
             or brand_from_tags
         )
 
-        item = {
-            "name": raw_name.strip() if raw_name else None,
-            "brand": raw_brand.strip() if raw_brand else None,
-            "barcode": barcode,
-            "calories_per_100g": float(nutriments.get("energy-kcal_100g", 0.0)),
-            "protein_per_100g": float(nutriments.get("proteins_100g", 0.0)),
-            "fat_per_100g": float(nutriments.get("fat_100g", 0.0)),
-            "carbs_per_100g": float(nutriments.get("carbohydrates_100g", 0.0)),
-            "default_weight": float(default_weight),
-            "source": "openfoodfacts",
-        }
-
-        # Використовуємо чистий мапер ТІЛЬКИ для санітизації тексту
-        return FoodItemMapper.sanitize_llm_text(item)
+        # Pydantic автоматично перевірить довжину, типи та зробить strip() через валідатор
+        return FoodItemDTO(
+            name=raw_name or "Unknown",
+            brand=raw_brand,
+            barcode=barcode,
+            calories_per_100g=float(nutriments.get("energy-kcal_100g", 0.0)),
+            protein_per_100g=float(nutriments.get("proteins_100g", 0.0)),
+            fat_per_100g=float(nutriments.get("fat_100g", 0.0)),
+            carbs_per_100g=float(nutriments.get("carbohydrates_100g", 0.0)),
+            grams_per_unit=float(default_weight),
+            source="openfoodfacts",
+        )

@@ -2,6 +2,7 @@ import re
 
 from app.core.constants import (
     COMPLEX_WORDS,
+    CONVERSION_TO_STANDARD_UNITS,
     FALLBACK_KEYWORDS,
     PARSER_PORTIONS,
     PARSER_UNITS,
@@ -92,6 +93,8 @@ class FoodParserPipeline:
 
                 # Етап 4: Нормалізація слова
                 normalized_food = normalizer.normalize(clean_food, locale=locale)
+                if raw_unit and raw_unit.lower() in CONVERSION_TO_STANDARD_UNITS:
+                    amount *= 1000.0
 
                 return {
                     "food_name": normalized_food,
@@ -128,7 +131,36 @@ class FoodParserPipeline:
         processed_text = cls.preprocess(text)
         if not processed_text:
             return None
-        return cls.regex_parse(processed_text, locale)
+
+        # 1. Блокуємо сміття ДО будь-якого парсингу
+        if any(fw in processed_text for fw in FALLBACK_KEYWORDS):
+            return None
+
+        parsed = cls.regex_parse(processed_text, locale)
+
+        # 2. Якщо регулярка не впоралась, але це не складний запит
+        if not parsed and not cls.is_complex_query(processed_text):
+            # Якщо в тексті є хоч одна цифра - значить регулярка забракувала його свідомо (напр. вага 0). Віддаємо LLM.
+            has_digits = bool(re.search(r"\d", processed_text))
+            if has_digits:
+                return None
+
+            # Захист від арифметики, спецсимволів та текстових дробів
+            if re.search(r"[-+/*]", processed_text) or "пів " in processed_text:
+                return None
+
+            clean_text = re.sub(r"[^\w\s]", "", processed_text).strip()
+
+            if len(clean_text) >= 2:
+                from app.core.skills.text_normalizer import normalizer
+
+                return {
+                    "food_name": normalizer.normalize(clean_text, locale),
+                    "amount": 100.0,
+                    "unit": "г",
+                }
+
+        return parsed
 
     @classmethod
     def is_complex_query(cls, text: str) -> bool:

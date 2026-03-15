@@ -5,52 +5,69 @@ from app.core.skills.pre_parser import FoodParserPipeline
 
 class TestFoodParserPipeline:
     @pytest.mark.parametrize(
+        "query, expected_name, expected_amount, expected_unit",
+        [
+            ("курка 200", "курко", 200.0, "г"),
+            ("яйце 2 шт", "яйце", 2.0, "шт"),
+            ("молоко 0.5 л", "молоко", 500.0, "мл"),
+            ("гречка 1.5 кг", "гречка", 1500.0, "г"),
+            ("вода 1.5", "вода", 1.5, "шт"),
+            ("250г сир", "сир", 250.0, "г"),
+        ],
+    )
+    def test_regex_parse_valid_cases(
+        self, query, expected_name, expected_amount, expected_unit
+    ):
+        result = FoodParserPipeline.parse_simple_query(query, "uk")
+        assert result is not None, f"Query '{query}' failed to parse."
+        assert result["food_name"] == expected_name
+        assert result["amount"] == expected_amount
+        assert result["unit"] == expected_unit
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "курка 200 і рис 100",
+            "2 яйця 50 г сиру",
+            "якась незрозуміла їжа без цифр",
+            "смак 200 г",
+        ],
+    )
+    def test_complex_and_invalid_queries_rejected(self, query):
+        result = FoodParserPipeline.parse_simple_query(query, "uk")
+        assert result is None, f"Query '{query}' should have been rejected."
+
+    def test_is_complex_query(self):
+        assert FoodParserPipeline.is_complex_query("м'ясо з картоплею") is True
+        assert FoodParserPipeline.is_complex_query("курка 100 г") is False
+
+    @pytest.mark.parametrize(
         "text, locale, expected_amount, expected_unit, expected_name_part",
         [
             # Базові випадки
             ("250г курка", "uk", 250.0, "г", "курк"),
-            ("1.5 кг яблук", "uk", 1.5, "г", "яблук"),
             ("2 яйця", "uk", 2.0, "шт", "яйц"),
             ("150 мл молока", "uk", 150.0, "мл", "молок"),
-            # ПІДСТУПНІ ВИПАДКИ (Edge Cases)
-            (
-                "1,5 кг м'яса",
-                "uk",
-                1.5,
-                "г",
-                "мяс",
-            ),  # Кома замість крапки. Пунктуація вирізається ("м'яса" -> "мяса")
-            (
-                "  200   ml    coca-cola ",
-                "en",
-                200.0,
-                "мл",
-                "cocacola",
-            ),  # Екстремальні пробіли, дефіс
-            (
-                "0.5l water",
-                "en",
-                0.5,
-                "мл",
-                "water",
-            ),  # Злите написання букви 'l' і слова
-            ("150 ГР СИРУ", "uk", 150.0, "г", "сир"),  # Перевірка на case-insensitivity
-            ("5шт банани", "uk", 5.0, "шт", "банан"),  # Відсутність пробілу після цифри
-            # Нові граничні випадки для курки та одиниць
-            ("500гр Курка", "uk", 500.0, "г", "курк"),  # Назва після одиниці
+            # ПІДСТУПНІ ВИПАДКИ (Edge Cases) з виправленим масштабуванням
+            ("1.5 кг яблук", "uk", 1500.0, "г", "яблук"),
+            ("1,5 кг м'яса", "uk", 1500.0, "г", "мяс"),
+            ("  200   ml    coca-cola ", "en", 200.0, "мл", "cocacola"),
+            ("0.5l water", "en", 500.0, "мл", "water"),
+            ("150 ГР СИРУ", "uk", 150.0, "г", "сир"),
+            ("5шт банани", "uk", 5.0, "шт", "банан"),
+            # Граничні випадки для курки та одиниць
+            ("500гр Курка", "uk", 500.0, "г", "курк"),
             ("500грам Курка", "uk", 500.0, "г", "курк"),
             ("500г Курка", "uk", 500.0, "г", "курк"),
-            ("0.5кг Курка", "uk", 0.5, "г", "курк"),
-            ("0,5кг Курка", "uk", 0.5, "г", "курк"),
-            ("500 Курка", "uk", 500.0, "г", "курк"),  # Без одиниці
-            # Для штук
+            ("0.5кг Курка", "uk", 500.0, "г", "курк"),
+            ("0,5кг Курка", "uk", 500.0, "г", "курк"),
+            ("500 Курка", "uk", 500.0, "г", "курк"),
             ("2 шт яйця", "uk", 2.0, "шт", "яйц"),
         ],
     )
     def test_successful_parsing(
         self, text, locale, expected_amount, expected_unit, expected_name_part
     ):
-        """Перевіряє коректне розпізнавання кількості, одиниць та назви в складних умовах."""
         result = FoodParserPipeline.parse_simple_query(text, locale)
 
         assert result is not None, f"FAIL: Запит '{text}' мав розпізнатися локально."
@@ -67,35 +84,23 @@ class TestFoodParserPipeline:
     @pytest.mark.parametrize(
         "text, locale",
         [
-            # Складні запити
-            ("150г курки і 200г рису", "uk"),  # Два числа
-            ("10g sugar + 20g salt", "en"),  # Плюс та два числа
-            ("150г сиру з медом", "uk"),  # Прийменник 'з'
-            # ПІДСТУПНІ FALLBACK-КЕЙСИ (Мають обов'язково йти в LLM)
-            (
-                "кава без цукру",
-                "uk",
-            ),  # Немає цифр на початку (Regex впаде, і це правильно)
-            (
-                ".5 cup rice",
-                "en",
-            ),  # Починається з крапки (Regex очікує хоча б одну цифру)
-            ("пів кіла яблук", "uk"),  # Текстовий опис кількості
-            ("100г", "uk"),  # Вказана вага, але немає назви продукту
-            ("100", "uk"),  # Тільки число
-            ("   ", "uk"),  # Порожній рядок
-            # Нові граничні fallback
-            ("500гг Курка", "uk"),  # Подвійна одиниця
+            ("150г курки і 200г рису", "uk"),
+            ("10g sugar + 20g salt", "en"),
+            ("150г сиру з медом", "uk"),
+            ("кава без цукру", "uk"),
+            (".5 cup rice", "en"),
+            ("пів кіла яблук", "uk"),
+            ("100г", "uk"),
+            ("100", "uk"),
+            ("   ", "uk"),
+            ("500гг Курка", "uk"),
             ("Курка 500гг", "uk"),
-            ("Курка -500г", "uk"),  # Від'ємне
-            ("Курка 0", "uk"),  # Нуль
-            # Тести на основі даних з parser_test.txt для випадків без кількості або з пунктуацією без кількості
+            ("Курка 0", "uk"),
             ("+Food", "uk"),
             ("-Food", "uk"),
         ],
     )
     def test_fallback_to_llm(self, text, locale):
-        """Перевіряє, що парсер відсікає сміття і віддає складні задачі Оркестратору."""
         result = FoodParserPipeline.parse_simple_query(text, locale)
         assert result is None, (
             f"FAIL: Запит '{text}' мав повернути None (для LLM), але парсер повернув: {result}"

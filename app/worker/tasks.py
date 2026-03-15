@@ -2,11 +2,14 @@ import json
 import logging
 from typing import Any
 
+from taskiq import TaskiqEvents
+
 from app.core.exceptions import DomainError
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.cache.redis_client import redis_client
+from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 
@@ -40,7 +43,7 @@ class FoodTaskCoordinator:
         notifier: TaskNotifier, user_id: int, items: list
     ) -> None:
         # Видалено if not items: return. Делегуємо валідацію сервісу, який кине DomainError
-        async with UnitOfWork() as uow:
+        async with UnitOfWork(AsyncSessionLocal) as uow:
             result = await NutritionService.process_and_save_meal(user_id, items, uow)
 
         await notifier.emit("meal_saved", result=result)
@@ -57,12 +60,25 @@ class FoodTaskCoordinator:
 # ==========================================
 # ТАСКИ (ENTRY POINTS)
 # ==========================================
+@broker.on_event(
+    TaskiqEvents.WORKER_STARTUP
+)  # Тригериться для кожного воркер-процесу окремо
+async def worker_startup_event(state) -> None:
+    import logging
+
+    logging.info("Warming up NLP models...")
+    from app.core.skills.text_normalizer import normalizer
+
+    normalizer.normalize("тест", "uk")
+    logging.info("NLP models are ready.")
 
 
 @broker.task(task_name="process_food_text_task")
 async def process_food_text_task(
     text: str, user_telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
+    # --- ШТУЧНА ПОМИЛКА ДЛЯ ТЕСТУ SENTRY ---
+    # raise RuntimeError("SENTRY WORKER TEST CRASH: TaskIQ Integration")
     notifier = TaskNotifier(
         redis_client, chat_id, message_id, user_telegram_id, user_language
     )

@@ -6,6 +6,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import CallbackQuery, Message, User
 from aiogram_i18n import I18nContext
+from aiogram_i18n.exceptions import KeyNotFoundError
 
 from app.bot.keyboards.inline import get_edit_item_weight_keyboard
 from app.bot.states.food import EditWeightState, FoodLogState
@@ -14,6 +15,7 @@ from app.core.exceptions import DomainError
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
+from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 
 router = Router()
@@ -128,7 +130,7 @@ async def process_weight_selection(
 
     try:
         # Обгортаємо виклик бази даних у транзакцію UoW
-        async with UnitOfWork() as uow:
+        async with UnitOfWork(AsyncSessionLocal) as uow:
             result = await NutritionService.save_custom_weight(
                 callback.from_user.id, product_info, weight, uow
             )
@@ -146,10 +148,12 @@ async def process_weight_selection(
         await callback.message.edit_text(text)
 
     except DomainError as e:
-        # Обробка доменних помилок на рівні презентації
-        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
-        await callback.message.edit_text(error_msg)
-
+        try:
+            error_msg = i18n.get(f"error-{str(e)}")
+        except KeyNotFoundError:
+            # Дефолтний текст помилки, якщо специфічної немає в .ftl
+            error_msg = i18n.get("save-error")
+        await callback.message.edit_text(error_msg) # або message.answer для текстових хендлерів
     await state.clear()
 
 
@@ -175,7 +179,7 @@ async def process_custom_weight_text(
         return
     try:
         # Ізольована транзакція
-        async with UnitOfWork() as uow:
+        async with UnitOfWork(AsyncSessionLocal) as uow:
             result = await NutritionService.save_custom_weight(
                 message.from_user.id, product_info, weight, uow
             )
@@ -192,10 +196,14 @@ async def process_custom_weight_text(
         )
         await message.answer(text)
 
-    except DomainError as e:
         # Маршрутизація помилок через i18n
-        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
-        await message.answer(error_msg)
+    except DomainError as e:
+        try:
+            error_msg = i18n.get(f"error-{str(e)}")
+        except KeyNotFoundError:
+            # Дефолтний текст помилки, якщо специфічної немає в .ftl
+            error_msg = i18n.get("save-error")
+        await message.answer(error_msg) # або message.answer для текстових хендлерів
 
     finally:
         await state.clear()
@@ -254,7 +262,7 @@ async def process_edit_weight_selection(
 
     try:
         # Ініціалізація транзакції ПРАВИЛЬНО
-        async with UnitOfWork() as uow:
+        async with UnitOfWork(AsyncSessionLocal) as uow:
             result = await NutritionService.update_item_weight(item_id, new_weight, uow)
 
         # Жодних перевірок status. Віддаємо чистий DTO.
@@ -262,7 +270,11 @@ async def process_edit_weight_selection(
             i18n.get("edit-success", name=result["food_name"], weight=new_weight)
         )
     except DomainError as e:
-        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("edit-error"))
+        try:
+            error_msg = i18n.get(f"error-{str(e)}")
+        except KeyNotFoundError:
+            # Дефолтний текст помилки, якщо специфічної немає в .ftl
+            error_msg = i18n.get("save-error")
         await callback.message.edit_text(error_msg)
     finally:
         await state.clear()
@@ -304,7 +316,7 @@ async def process_edit_meal_weight_text(
         await message.reply(i18n.get("edit-not-found"))
         return
     try:
-        async with UnitOfWork() as uow:
+        async with UnitOfWork(AsyncSessionLocal) as uow:
             result = await NutritionService.update_item_weight(item_id, new_weight, uow)
 
         text = i18n.get(
@@ -316,8 +328,12 @@ async def process_edit_meal_weight_text(
         await message.answer(text)
 
     except DomainError as e:
-        error_msg = i18n.get(f"error-{str(e)}", default=i18n.get("save-error"))
-        await message.answer(error_msg)
+        try:
+            error_msg = i18n.get(f"error-{str(e)}")
+        except KeyNotFoundError:
+            # Дефолтний текст помилки, якщо специфічної немає в .ftl
+            error_msg = i18n.get("save-error")
+        await message.answer(error_msg) # або message.answer для текстових хендлерів
 
     finally:
         await state.clear()

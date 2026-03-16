@@ -8,6 +8,7 @@ from app.core.exceptions import DomainError
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
+from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
 from app.infrastructure.cache.redis_client import redis_client
 from app.worker.broker import broker
 
@@ -89,6 +90,11 @@ async def worker_startup_event(state) -> None:
 
     normalizer.normalize("тест", "uk")
     logging.info("NLP models are ready.")
+
+    # ДОДАНО: Завантажуємо продукти в In-Memory словник Rapidfuzz
+    logging.info("Warming up FuzzyProductIndex...")
+    await FuzzyProductIndex.initialize()
+    logging.info("FuzzyProductIndex is ready.")
 
 
 @broker.task(task_name="process_food_text_task")

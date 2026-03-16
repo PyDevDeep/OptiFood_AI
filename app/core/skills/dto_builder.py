@@ -83,3 +83,34 @@ class FoodItemMapper:
             grams_per_unit=float(default_weight),
             source="openfoodfacts",
         )
+
+    @classmethod
+    def convert_db_product_to_item(
+        cls, db_product, parsed_data: dict | None
+    ) -> FoodItemDTO:
+        grams_per_unit = db_product.default_weight if db_product.default_weight else 100.0
+        amount = 100.0
+        unit = "г"
+
+        if parsed_data:
+            amount = parsed_data.get("amount", amount)
+            unit = parsed_data.get("unit", unit)
+            if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
+                grams_per_unit = 100.0
+        elif db_product.default_weight:  # Якщо в базі є дефолтна вага для штуки
+            amount = 1.0
+            unit = "шт"
+
+        return FoodItemDTO(
+            name=db_product.name,
+            brand=db_product.brand,
+            barcode=db_product.barcode,
+            calories_per_100g=db_product.calories_per_100g,
+            protein_per_100g=db_product.protein_per_100g,
+            fat_per_100g=db_product.fat_per_100g,
+            carbs_per_100g=db_product.carbs_per_100g,
+            source="rapidfuzz_db", # Явно вказуємо, що знайшли через швидкий кеш
+            grams_per_unit=grams_per_unit,
+            amount=amount,
+            unit=unit,
+        )

@@ -10,14 +10,17 @@ from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
 from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
+from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
 from app.infrastructure.cache.redis_client import FoodCache
+from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.uow import UnitOfWork
 from app.infrastructure.database.vector_store import VectorStore
 from app.schemas.food import FoodItemDTO
 
 
 class FoodOrchestrator:
     """
-    Чистий пайплайн розпізнавання (Regex -> Cache -> Vector DB -> LLM).
+    Чистий пайплайн розпізнавання (Regex -> Cache -> Fuzzy -> Vector DB -> LLM).
     Жодних AsyncSession та баз даних. Відповідає ЛИШЕ за ідентифікацію їжі.
     """
 
@@ -57,22 +60,45 @@ class FoodOrchestrator:
                 items = cached_result
                 FoodItemMapper.apply_parsed_amounts(items, parsed_data)
             else:
-                embedding = await AIService.generate_embedding(search_query)
-                if embedding:
-                    vector_result = await VectorStore.search_food(embedding)
-                    if vector_result:
-                        item = FoodItemMapper.convert_vector_to_item(
-                            vector_result, parsed_data
-                        )
-                        items = [item]
+                # LEVEL 1.2: Rapidfuzz In-Memory Кеш (Нечіткий збіг)
+                fuzzy_match_id = FuzzyProductIndex.search(search_query)
 
-                        # ДОДАНО: Зберігаємо знахідку з Pinecone у Level 1 Cache
-                        # Оскільки Pinecone повертає DTO для конкретної ваги з parsed_data,
-                        # кешуємо базовий DTO (на 100г/1шт), щоб кеш був універсальним.
-                        base_item = FoodItemMapper.convert_vector_to_item(
-                            vector_result, None
-                        )
-                        await FoodCache.set_cached_food(search_query, [base_item])
+                if fuzzy_match_id:
+                    # Якщо знайшли ID у словнику, дістаємо повний об'єкт із БД
+                    async with UnitOfWork(AsyncSessionLocal) as uow:
+                        db_product = await uow.meals.get_product_by_id(fuzzy_match_id)
+
+                        if db_product:
+                            # Перетворюємо SQLAlchemy модель на DTO з розрахунком ваги
+                            item = FoodItemMapper.convert_db_product_to_item(
+                                db_product, parsed_data
+                            )
+                            items = [item]
+
+                            # Кешуємо знахідку в Redis для майбутніх ТОЧНИХ збігів
+                            base_item = FoodItemMapper.convert_db_product_to_item(
+                                db_product, None
+                            )
+                            await FoodCache.set_cached_food(search_query, [base_item])
+
+                # LEVEL 2: Pinecone Vector DB (Якщо не знайшов ні Redis, ні Rapidfuzz)
+                if not items:
+                    embedding = await AIService.generate_embedding(search_query)
+                    if embedding:
+                        vector_result = await VectorStore.search_food(embedding)
+                        if vector_result:
+                            item = FoodItemMapper.convert_vector_to_item(
+                                vector_result, parsed_data
+                            )
+                            items = [item]
+
+                            # ДОДАНО: Зберігаємо знахідку з Pinecone у Level 1 Cache
+                            # Оскільки Pinecone повертає DTO для конкретної ваги з parsed_data,
+                            # кешуємо базовий DTO (на 100г/1шт), щоб кеш був універсальним.
+                            base_item = FoodItemMapper.convert_vector_to_item(
+                                vector_result, None
+                            )
+                            await FoodCache.set_cached_food(search_query, [base_item])
 
         if items is None:
             # Виклик LLM (для складних або невідомих простих)
@@ -93,7 +119,7 @@ class FoodOrchestrator:
 
                 item_emb = (
                     embedding
-                    if embedding
+                    if embedding and len(items) == 1
                     else await AIService.generate_embedding(clean_name)
                 )
 

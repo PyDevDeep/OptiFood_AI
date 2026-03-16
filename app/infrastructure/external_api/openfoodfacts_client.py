@@ -1,9 +1,11 @@
+import asyncio
 import logging
 from typing import Any, Dict, Optional
-import json
+
 import aiohttp
 
 logger = logging.getLogger(__name__)
+
 
 class OpenFoodFactsClient:
     """Чистий HTTP-клієнт. Жодної бізнес-логіки чи мапінгу."""
@@ -14,37 +16,32 @@ class OpenFoodFactsClient:
     async def fetch_raw_product(cls, barcode: str) -> Optional[Dict[str, Any]]:
         url = f"{cls.BASE_URL}/{barcode}.json"
 
+        # Дебаг-таймаут 40 секунд
+        timeout = aiohttp.ClientTimeout(total=11)
+
+        headers = {"User-Agent": "OptiFoodAIBot/1.0 (MVP) - Telegram App"}
+
         try:
-            # Додаємо таймаут, щоб зовнішнє API не "підвісило" нашого воркера
-            timeout = aiohttp.ClientTimeout(total=5)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with aiohttp.ClientSession(
+                timeout=timeout, headers=headers
+            ) as session:
                 async with session.get(url) as response:
                     if response.status != 200:
+                        logger.error(f"OFF ERROR: HTTP {response.status} для {barcode}")
                         return None
 
                     data = await response.json()
-                    
-                    # --- ПОЧАТОК БЛОКУ ДЕБАГУ ---
-                    try:
-                        debug_path = f"/tmp/optifood_media/debug_off_{barcode}.json"
-                        with open(debug_path, "w", encoding="utf-8") as f:
-                            # Відступ виправлено!
-                            json.dump(data, f, ensure_ascii=False, indent=4)
-                        logger.info(f"SAVED RAW OFF DATA TO {debug_path}")
-                    except Exception as e:
-                        logger.error(f"Failed to save debug JSON: {e}")
-                    # --- КІНЕЦЬ БЛОКУ ДЕБАГУ ---
-
-                    logger.info(f"OpenFoodFacts API: fetched barcode {barcode}, status: {data.get('status')}")
-                    
-                    # OFF повертає status = 1, якщо продукт знайдено
-                    if data.get("status") != 1:
-                        return None
-
-                    # Повертаємо тільки словник самого продукту, як і задумувалося
+                    logger.info(f"OFF SUCCESS: Отримано JSON для {barcode}")
                     return data.get("product", {})
 
+        except asyncio.TimeoutError:
+            logger.warning(f"OFF: Таймаут для {barcode}. Перемикаємось на AI Vision.")
+            return None
+        except aiohttp.ClientError as e:
+            logger.warning(
+                f"OFF: Мережева помилка ({barcode}): {e.__class__.__name__} {e}"
+            )
+            return None
         except Exception as e:
-            # Жодних print! Тільки системний логер.
-            logger.error(f"OpenFoodFacts API Error (barcode: {barcode}): {e}")
+            logger.error(f"OFF CRITICAL FALL: {type(e).__name__} - {e}")
             return None

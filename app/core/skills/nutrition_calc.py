@@ -23,9 +23,7 @@ async def analyze_food_text(
     for i, item in enumerate(data["items"]):
         try:
             # 1. Жорстка типізація та санітизація через Pydantic
-            dto = FoodItemDTO(
-                **item, source="openai_text", barcode=f"txt_{int(time.time())}_{i}"
-            )
+            dto = FoodItemDTO(**item, source="openai_text")
 
             # 2. Бізнес-валідація (Етвотер) працює вже зі строго типізованим DTO
             if not NutritionService.validate_atwater(dto):

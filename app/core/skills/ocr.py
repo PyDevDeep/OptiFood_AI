@@ -1,6 +1,3 @@
-import time
-from typing import Any, Dict, List, Optional
-
 from pydantic import ValidationError
 
 from app.core.constants import NUTRITION_VISION_PROMPT
@@ -23,9 +20,7 @@ async def analyze_food_image(
     for i, item in enumerate(data["items"]):
         try:
             # 1. Жорстка типізація та санітизація
-            dto = FoodItemDTO(
-                **item, source="openai_vision", barcode=f"vis_{int(time.time())}_{i}"
-            )
+            dto = FoodItemDTO(**item, source="openai_text")
 
             # 2. Бізнес-валідація (Етвотер) фізичної реалістичності
             if not NutritionService.validate_atwater(dto):

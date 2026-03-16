@@ -80,9 +80,9 @@ class NutritionService:
                 calories_per_100g=item_data["product_cal"],
                 protein_per_100g=item_data["product_prot"],
                 fat_per_100g=item_data["product_fat"],
-                carbs_per_100g=item_data["product_carb"]
+                carbs_per_100g=item_data["product_carb"],
+                source="ai",  # <--- Обов'язкове поле для Pydantic
             )
-            
             calc = cls.calculate_custom_weight(dummy_dto, new_weight)
 
             deltas = {

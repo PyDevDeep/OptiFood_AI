@@ -1,21 +1,30 @@
 from typing import Literal, Optional
+
 from pydantic import BaseModel, Field, field_validator
+
 
 class FoodItemDTO(BaseModel):
     name: str = Field(..., max_length=250)
     brand: Optional[str] = Field(None, max_length=95)
     barcode: Optional[str] = None
-    
+
     calories_per_100g: float = Field(default=0.0, ge=0)
     protein_per_100g: float = Field(default=0.0, ge=0)
     fat_per_100g: float = Field(default=0.0, ge=0)
     carbs_per_100g: float = Field(default=0.0, ge=0)
-    
+
     amount: float = Field(default=100.0, gt=0)
     unit: str = Field(default="г")
     grams_per_unit: float = Field(default=100.0, gt=0)
-    
-    source: Literal["vector_db", "openfoodfacts", "openai_text", "openai_vision", "ai"] = "ai"
+
+    source: Literal[
+        "vector_db",
+        "openfoodfacts",
+        "openai_text",
+        "openai_vision",
+        "ai",
+        "rapidfuzz_db",
+    ]
 
     @field_validator("name", "brand")
     @classmethod

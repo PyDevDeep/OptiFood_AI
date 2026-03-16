@@ -37,8 +37,9 @@ class Settings(BaseSettings):
     PINECONE_INDEX_NAME: str = "optifood"
     PINECONE_SIMILARITY_THRESHOLD: float = 0.75
     PINECONE_INDEX_HOST: str
-    FUZZY_SEARCH_THRESHOLD: float = 0.75
-
+    # Пошук продуктів (Rapidfuzz)
+    FUZZY_CACHE_LIMIT: int = 10000
+    FUZZY_SEARCH_THRESHOLD: float = 85.0
     # App Settings
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "development"

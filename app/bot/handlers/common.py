@@ -1,3 +1,5 @@
+import logging
+
 from aiogram import Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
@@ -59,10 +61,12 @@ async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
 async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nContext):
     if not message.text or not message.from_user:
         return
-    if message.text.startswith('/'):
+    if message.text.startswith("/"):
         await state.clear()
-        return await message.answer(i18n.get("settings-error")) # Або додай i18n ключ "action-canceled"
-    
+        return await message.answer(
+            i18n.get("settings-error")
+        )  # Або додай i18n ключ "action-canceled"
+
     try:
         goal = int(message.text.strip())
         # Валідація на рівні контролера (хендлера) до походу в БД
@@ -80,9 +84,11 @@ async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nCo
             await message.answer(i18n.get("settings-invalid-goal"))
         else:
             await message.answer(i18n.get("settings-error"))
-        await state.clear() # Скидаємо при відмові бізнес-логіки
+        await state.clear()  # Скидаємо при відмові бізнес-логіки
     except Exception as e:
-        await state.clear() # Запобігаємо нескінченному зависанню при збоях інфраструктури
+        await (
+            state.clear()
+        )  # Запобігаємо нескінченному зависанню при збоях інфраструктури
         raise e
 
 

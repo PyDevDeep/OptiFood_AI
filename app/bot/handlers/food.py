@@ -4,7 +4,7 @@ from aiogram import Bot, F, Router
 from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
-from aiogram.types import CallbackQuery, Message, User
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, User
 from aiogram_i18n import I18nContext
 from aiogram_i18n.exceptions import KeyNotFoundError
 
@@ -18,6 +18,7 @@ from app.core.exceptions import DomainError
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
+from app.utils.formatter import UIBuilder
 
 router = Router()
 
@@ -133,17 +134,12 @@ async def process_weight_selection(
         result = await NutritionService.save_custom_weight(
             callback.from_user.id, product_info, weight
         )
-        # result тепер чистий DTO, ніяких перевірок статусу
-        text = i18n.get(
-            "save-success-detailed",
-            name=result["product_name"],
-            weight=weight,
-            cal=result["cal"],
-            prot=result["prot"],
-            fat=result["fat"],
-            carb=result["carb"],
+
+        # --- ВИПРАВЛЕНО: Використовуємо UIBuilder замість ручного тексту ---
+        text, keyboard = UIBuilder.build_success_meal_response(
+            result, i18n.get, i18n.locale
         )
-        await callback.message.edit_text(text)
+        await callback.message.edit_text(text, reply_markup=keyboard)
 
     except DomainError as e:
         try:
@@ -181,19 +177,13 @@ async def process_custom_weight_text(
         result = await NutritionService.save_custom_weight(
             message.from_user.id, product_info, weight
         )
-        # Форматування з чистого DTO, жодних if result.get("status") == "error"
-        text = i18n.get(
-            "save-success-detailed",
-            name=result["product_name"],
-            weight=result["weight"],
-            cal=result["cal"],
-            prot=result["prot"],
-            fat=result["fat"],
-            carb=result["carb"],
-        )
-        await message.answer(text)
 
-        # Маршрутизація помилок через i18n
+        # --- ВИПРАВЛЕНО: Використовуємо UIBuilder ---
+        text, keyboard = UIBuilder.build_success_meal_response(
+            result, i18n.get, i18n.locale
+        )
+        await message.answer(text, reply_markup=keyboard)
+
     except DomainError as e:
         try:
             error_msg = i18n.get(f"error-{str(e)}")
@@ -210,20 +200,29 @@ async def process_custom_weight_text(
 async def process_edit_meal_button(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Запускає процес редагування ваги, показуючи клавіатуру швидкого вибору."""
+    """Змінює клавіатуру поточного повідомлення на вибір ваги."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
     item_id = int(callback.data.split("_")[-1])
-    await state.update_data(edit_item_id=item_id)
+
+    # Зберігаємо ID оригінального повідомлення та стару клавіатуру для скасування
+    old_markup = (
+        callback.message.reply_markup.model_dump_json()
+        if callback.message.reply_markup
+        else None
+    )
+
+    await state.update_data(
+        edit_item_id=item_id,
+        target_msg_id=callback.message.message_id,
+        old_markup=old_markup,
+    )
     await state.set_state(EditWeightState.waiting_for_new_weight)
 
-    user_language = callback.from_user.language_code or "uk"
-
-    await callback.message.reply(
-        i18n.get("edit-weight-prompt"),
-        # Жорстка ін'єкція методу перекладу з локального контексту aiogram_i18n
-        reply_markup=get_edit_item_weight_keyboard(_get=i18n.get, locale=user_language),
+    # Оновлюємо ТІЛЬКИ клавіатуру, текст картки залишається на місці
+    await callback.message.edit_reply_markup(
+        reply_markup=get_edit_item_weight_keyboard(_get=i18n.get, locale=i18n.locale)
     )
     await callback.answer()
 
@@ -232,15 +231,18 @@ async def process_edit_meal_button(
     F.data.startswith("ew_val_"), StateFilter(EditWeightState.waiting_for_new_weight)
 )
 async def process_edit_weight_selection(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext, bot: Bot
 ):
+    """Обробляє швидкі кнопки ваги."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
     action = callback.data.split("_")[-1]
 
     if action == "custom":
-        await callback.message.edit_text(i18n.get("weight-prompt"))
+        prompt_msg = await callback.message.answer(i18n.get("weight-prompt"))
+        await state.update_data(prompt_msg_id=prompt_msg.message_id)
+        await callback.answer()
         return
 
     try:
@@ -259,7 +261,6 @@ async def process_edit_weight_selection(
     try:
         updated_meal = await NutritionService.update_item_weight(item_id, new_weight)
 
-        # Рендеримо нову картку прийому їжі
         lines = [i18n.get("meal-updated"), ""]
         for item in updated_meal["items"]:
             lines.append(
@@ -289,6 +290,7 @@ async def process_edit_weight_selection(
             updated_meal["items"], _get=i18n.get, locale=i18n.locale
         )
 
+        # Оновлюємо оригінальну картку (вона і є callback.message)
         await callback.message.edit_text("\n".join(lines), reply_markup=keyboard)
 
     except DomainError as e:
@@ -296,6 +298,7 @@ async def process_edit_weight_selection(
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
+
         await callback.message.edit_text(error_msg)
     finally:
         await state.clear()
@@ -307,18 +310,25 @@ async def process_edit_weight_selection(
 async def process_edit_weight_cancel(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Обробка кнопки 'Скасувати'."""
+    """Повертає стару клавіатуру, якщо користувач передумав."""
+    data = await state.get_data()
+    old_markup_json = data.get("old_markup")
     await state.clear()
-    if isinstance(callback.message, Message):
-        await callback.message.delete()
+
+    if old_markup_json and isinstance(callback.message, Message):
+        markup = InlineKeyboardMarkup.model_validate_json(old_markup_json)
+        await callback.message.edit_reply_markup(reply_markup=markup)
+    elif isinstance(callback.message, Message):
+        await callback.message.edit_reply_markup(reply_markup=None)
 
     await callback.answer(i18n.get("cancel-success"))
 
 
 @router.message(EditWeightState.waiting_for_new_weight, F.text)
 async def process_edit_meal_weight_text(
-    message: Message, state: FSMContext, i18n: I18nContext
+    message: Message, state: FSMContext, i18n: I18nContext, bot: Bot
 ):
+    """Обробляє ручне введення ваги, видаляє сміття і оновлює оригінальну картку."""
     if not message.text:
         return
 
@@ -331,6 +341,9 @@ async def process_edit_meal_weight_text(
 
     data = await state.get_data()
     item_id = data.get("edit_item_id")
+    target_msg_id = data.get("target_msg_id")
+    prompt_msg_id = data.get("prompt_msg_id")
+
     if not isinstance(item_id, int):
         await state.clear()
         await message.reply(i18n.get("edit-not-found"))
@@ -368,13 +381,42 @@ async def process_edit_meal_weight_text(
             updated_meal["items"], _get=i18n.get, locale=i18n.locale
         )
 
-        await message.answer("\n".join(lines), reply_markup=keyboard)
+        # 1. Видаляємо повідомлення юзера з цифрою
+        await message.delete()
+
+        # 2. Видаляємо промпт бота "Введи вагу:"
+        if prompt_msg_id:
+            try:
+                await bot.delete_message(
+                    chat_id=message.chat.id, message_id=prompt_msg_id
+                )
+            except Exception:
+                pass  # Якщо не вийшло видалити — ігноруємо
+
+        # 3. Оновлюємо оригінальну картку In-Place
+        if target_msg_id:
+            await bot.edit_message_text(
+                text="\n".join(lines),
+                chat_id=message.chat.id,
+                message_id=target_msg_id,
+                reply_markup=keyboard,
+            )
+        else:
+            await message.answer("\n".join(lines), reply_markup=keyboard)
 
     except DomainError as e:
+        # Використовуємо перевірений спосіб через перехоплення KeyNotFoundError
         try:
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
-        await message.answer(error_msg)
+
+        # Якщо ми в процесі редагування оригінальної картки
+        if target_msg_id:
+            await bot.edit_message_text(
+                text=error_msg, chat_id=message.chat.id, message_id=target_msg_id
+            )
+        else:
+            await message.answer(error_msg)
     finally:
         await state.clear()

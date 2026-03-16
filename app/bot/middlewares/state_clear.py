@@ -1,0 +1,26 @@
+import logging
+from typing import Any, Awaitable, Callable, Dict
+
+from aiogram.types import Message, TelegramObject
+
+logger = logging.getLogger(__name__)
+
+
+async def command_state_clear_middleware(
+    handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+    event: TelegramObject,
+    data: Dict[str, Any],
+) -> Any:
+    """Якщо прийшла команда, примусово скидаємо стан FSM."""
+    if isinstance(event, Message) and event.text and event.text.startswith("/"):
+        state = data.get("state")
+        if state:
+            current_state = await state.get_state()
+            if current_state:
+                user_id = event.from_user.id if event.from_user else "unknown"
+                logger.info(
+                    f"Auto-clearing state {current_state} for user {user_id} due to command"
+                )
+                await state.clear()
+
+    return await handler(event, data)

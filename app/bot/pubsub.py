@@ -71,6 +71,12 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
         elif event == "error":
             error_code = payload.get("error_code", "unknown_error")
+
+            # --- ДОДАНО: ЖОРСТКЕ ЛОГУВАННЯ ПОМИЛОК ВІД ВОРКЕРА ---
+            logger.error(
+                f"❌ ВОРКЕР ПІЙМАВ ПОМИЛКУ: error_code='{error_code}'. Повний payload: {payload}"
+            )
+
             try:
                 error_msg = _get(f"error-{error_code}")
             except KeyNotFoundError:

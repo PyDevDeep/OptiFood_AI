@@ -91,3 +91,4 @@ error-user_not_found = ⚠️ **Profile not found.**
     It seems you are not registered yet or your data has been updated.
     Please press /start to set up your account and get started! 🍎
 meal-updated = 🔄 <b>Meal updated:</b>
+error-vision_recognition_failed = 🤷‍♂️ Oops! I couldn't identify any food here. Please try a clearer photo or type the dish name manually.

@@ -99,11 +99,7 @@ class NutritionService:
                 deltas=deltas,
             )
 
-            return {
-                "food_name": item_data["food_name"],
-                "new_weight": new_weight,
-                "new_cal": calc["cal"],
-            }
+            return await uow.meals.get_full_meal_dict(item_data["meal_id"])
 
     @staticmethod
     def validate_atwater(item: FoodItemDTO | dict) -> bool:

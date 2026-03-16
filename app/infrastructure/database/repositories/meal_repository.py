@@ -113,12 +113,9 @@ class MealRepository:
                     "carb": macros["carb"],
                 }
             )
+        await self.session.flush()
 
-        return {
-            "meal_id": new_meal.id,
-            "total_calories": round(new_meal.total_calories, 1),
-            "items": added_items,
-        }
+        return await self.get_full_meal_dict(new_meal.id)
 
     async def save_custom_weight_meal(
         self, telegram_id: int, product: FoodItemDTO, calc: dict
@@ -172,7 +169,9 @@ class MealRepository:
         )
         self.session.add(meal_item)
 
-        return {"product_name": product.name, **calc}
+        await self.session.flush()
+
+        return await self.get_full_meal_dict(new_meal.id)
 
     async def get_item_and_product_data(self, item_id: int) -> dict | None:
         stmt = (
@@ -300,3 +299,33 @@ class MealRepository:
 
         result = await self.session.execute(stmt)
         return [(row.id, row.name) for row in result.all()]
+
+    async def get_full_meal_dict(self, meal_id: int) -> dict:
+        """Повертає повну структуру прийому їжі для рендеру картки UI."""
+        stmt = select(Meal).where(Meal.id == meal_id)
+        meal = (await self.session.execute(stmt)).scalar_one()
+
+        stmt_items = (
+            select(MealItem).where(MealItem.meal_id == meal_id).order_by(MealItem.id)
+        )
+        items = (await self.session.execute(stmt_items)).scalars().all()
+
+        return {
+            "meal_id": meal.id,
+            "total_calories": round(meal.total_calories, 1),
+            "total_protein": round(meal.total_protein, 1),
+            "total_fat": round(meal.total_fat, 1),
+            "total_carbs": round(meal.total_carbs, 1),
+            "items": [
+                {
+                    "id": i.id,
+                    "name": i.food_name,
+                    "weight": i.grams,
+                    "cal": i.calculated_calories,
+                    "prot": i.calculated_protein,
+                    "fat": i.calculated_fat,
+                    "carb": i.calculated_carbs,
+                }
+                for i in items
+            ],
+        }

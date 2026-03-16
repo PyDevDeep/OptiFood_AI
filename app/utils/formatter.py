@@ -36,7 +36,12 @@ class TelegramFormatter:
             response_lines.append(item_text)
 
         footer = _get(
-            "total-per-meal", locale=locale, cals=result.get("total_calories")
+            "total-per-meal",
+            locale=locale,
+            cals=result.get("total_calories", 0),
+            prot=result.get("total_protein", 0),
+            fat=result.get("total_fat", 0),
+            carb=result.get("total_carbs", 0),
         )
         response_lines.extend(["", footer])
 

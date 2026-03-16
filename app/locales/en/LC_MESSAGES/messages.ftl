@@ -1,17 +1,9 @@
-start-welcome = 👋 <b>Hello! I am your OptiFood AI assistant.</b>
-
-    🍏 Send me a photo of a label or just write what you ate.
-    📊 Press /log to see your statistics for today.
-
-meal-saved = ✅ <b>{ $prefix } saved to your diary:</b>
-total-per-meal = 📊 <b>Total for this meal:</b> { $cals } kcal
-error-recognition = ❌ Could not recognize the food. Please try describing it differently.
 start-welcome = 👋 <b>Hi! I'm your OptiFood AI assistant.</b>
     🍏 Send me a photo of a food label or just write what you ate.
     📊 Press /log to view your stats for today.
 
 meal-saved = ✅ <b>{ $prefix } saved to diary:</b>
-total-per-meal = 📊 <b>Total per meal:</b> { $cals } kcal
+total-per-meal = 📊 <b>Meal total:</b> { $cals } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
 error-recognition = ❌ Could not recognize the food. Try describing it differently.
 
 # --- Common commands (common.py) ---
@@ -98,3 +90,4 @@ start-welcome-back = Welcome back! I'm ready to log your meals. Send me a text, 
 error-user_not_found = ⚠️ **Profile not found.**
     It seems you are not registered yet or your data has been updated.
     Please press /start to set up your account and get started! 🍎
+meal-updated = 🔄 <b>Meal updated:</b>

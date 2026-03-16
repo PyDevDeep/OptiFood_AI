@@ -8,7 +8,10 @@ from aiogram.types import CallbackQuery, Message, User
 from aiogram_i18n import I18nContext
 from aiogram_i18n.exceptions import KeyNotFoundError
 
-from app.bot.keyboards.inline import get_edit_item_weight_keyboard
+from app.bot.keyboards.inline import (
+    get_edit_item_weight_keyboard,
+    get_edit_meal_keyboard,
+)
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
 from app.core.exceptions import DomainError
@@ -231,7 +234,6 @@ async def process_edit_meal_button(
 async def process_edit_weight_selection(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Обробляє натискання на кнопки зі швидкою вагою."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
@@ -255,18 +257,44 @@ async def process_edit_weight_selection(
         return
 
     try:
-        # Чистий виклик сервісу без UoW. Використовуємо правильні аргументи!
-        result = await NutritionService.update_item_weight(item_id, new_weight)
+        updated_meal = await NutritionService.update_item_weight(item_id, new_weight)
 
-        # Жодних перевірок status. Віддаємо чистий DTO.
-        await callback.message.edit_text(
-            i18n.get("edit-success", name=result["food_name"], weight=new_weight)
+        # Рендеримо нову картку прийому їжі
+        lines = [i18n.get("meal-updated"), ""]
+        for item in updated_meal["items"]:
+            lines.append(
+                i18n.get(
+                    "meal-item-row",
+                    name=item["name"],
+                    weight=item["weight"],
+                    cal=item["cal"],
+                    prot=item["prot"],
+                    fat=item["fat"],
+                    carb=item["carb"],
+                )
+            )
+
+        lines.append("")
+        lines.append(
+            i18n.get(
+                "total-per-meal",
+                cals=updated_meal["total_calories"],
+                prot=updated_meal["total_protein"],
+                fat=updated_meal["total_fat"],
+                carb=updated_meal["total_carbs"],
+            )
         )
+
+        keyboard = get_edit_meal_keyboard(
+            updated_meal["items"], _get=i18n.get, locale=i18n.locale
+        )
+
+        await callback.message.edit_text("\n".join(lines), reply_markup=keyboard)
+
     except DomainError as e:
         try:
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
-            # Дефолтний текст помилки, якщо специфічної немає в .ftl
             error_msg = i18n.get("save-error")
         await callback.message.edit_text(error_msg)
     finally:
@@ -291,7 +319,6 @@ async def process_edit_weight_cancel(
 async def process_edit_meal_weight_text(
     message: Message, state: FSMContext, i18n: I18nContext
 ):
-    """Оновлює вагу ітема в базі."""
     if not message.text:
         return
 
@@ -308,23 +335,46 @@ async def process_edit_meal_weight_text(
         await state.clear()
         await message.reply(i18n.get("edit-not-found"))
         return
+
     try:
-        result = await NutritionService.update_item_weight(item_id, new_weight)
-        text = i18n.get(
-            "edit-success",
-            name=result["food_name"],
-            weight=result["new_weight"],
-            cal=result["new_cal"],
+        updated_meal = await NutritionService.update_item_weight(item_id, new_weight)
+
+        lines = [i18n.get("meal-updated"), ""]
+        for item in updated_meal["items"]:
+            lines.append(
+                i18n.get(
+                    "meal-item-row",
+                    name=item["name"],
+                    weight=item["weight"],
+                    cal=item["cal"],
+                    prot=item["prot"],
+                    fat=item["fat"],
+                    carb=item["carb"],
+                )
+            )
+
+        lines.append("")
+        lines.append(
+            i18n.get(
+                "total-per-meal",
+                cals=updated_meal["total_calories"],
+                prot=updated_meal["total_protein"],
+                fat=updated_meal["total_fat"],
+                carb=updated_meal["total_carbs"],
+            )
         )
-        await message.answer(text)
+
+        keyboard = get_edit_meal_keyboard(
+            updated_meal["items"], _get=i18n.get, locale=i18n.locale
+        )
+
+        await message.answer("\n".join(lines), reply_markup=keyboard)
 
     except DomainError as e:
         try:
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
-            # Дефолтний текст помилки, якщо специфічної немає в .ftl
             error_msg = i18n.get("save-error")
-        await message.answer(error_msg)  # або message.answer для текстових хендлерів
-
+        await message.answer(error_msg)
     finally:
         await state.clear()

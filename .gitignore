@@ -29,3 +29,23 @@ OS generated files
 Thumbs.db
 *.db
 *.tar
+# Python Distribution / Build
+dist/
+build/
+*.egg-info/
+
+# Unit test / coverage reports
+.tox/
+.nox/
+.coverage
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.pytest_cache/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints
+
+# MyPy cache
+.mypy_cache/

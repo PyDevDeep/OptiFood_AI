@@ -3,7 +3,6 @@ from datetime import date
 from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.core.exceptions import DomainError
 from app.infrastructure.database.models import Meal, MealItem, Product, User
 from app.schemas.food import FoodItemDTO
@@ -22,15 +21,16 @@ class MealRepository:
         user_stmt = select(User).where(User.telegram_id == telegram_id)
         return (await self.session.execute(user_stmt)).scalar_one_or_none()
 
+    # ЗМІНЕНО: Прибрано pg_trgm (similarity). Тільки точний пошук.
     async def find_product_by_name(self, food_name: str) -> Product | None:
-        similarity_threshold = settings.FUZZY_SEARCH_THRESHOLD
-        stmt = (
-            select(Product)
-            .where(func.similarity(Product.name, food_name) > similarity_threshold)
-            .order_by(desc(func.similarity(Product.name, food_name)))
-            .limit(1)
-        )
+        """Швидкий пошук за точним збігом назви."""
+        stmt = select(Product).where(Product.name == food_name).limit(1)
         return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    # ДОДАНО: Для отримання продукту після Rapidfuzz
+    async def get_product_by_id(self, product_id: int) -> Product | None:
+        """Миттєвий пошук за первинним ключем."""
+        return await self.session.get(Product, product_id)
 
     async def save_calculated_items(
         self, telegram_id: int, items_data: list[tuple[FoodItemDTO, dict]]
@@ -278,3 +278,25 @@ class MealRepository:
 
         await self.session.flush()
         return new_meal
+
+    async def get_top_products_for_cache(
+        self, limit: int = 10000
+    ) -> list[tuple[int, str]]:
+        """
+        Витягує Топ-N найпопулярніших продуктів для In-Memory словника.
+        Популярність визначається кількістю записів у таблиці meal_items.
+        """
+        stmt = (
+            select(Product.id, Product.name)
+            .outerjoin(
+                MealItem, Product.id == MealItem.product_id
+            )  # Джойнимо історію їжі
+            .group_by(Product.id, Product.name)  # Групуємо по продукту
+            .order_by(
+                desc(func.count(MealItem.id))
+            )  # Сортуємо від найчастіших до найрідкісніших
+            .limit(limit)
+        )
+
+        result = await self.session.execute(stmt)
+        return [(row.id, row.name) for row in result.all()]

@@ -146,9 +146,26 @@ class FoodOrchestrator:
 
     @classmethod
     async def process_image_log(cls, image_bytes: bytes, user_language: str) -> dict:
-        # LEVEL 1: Швидкий пошук штрих-коду
-        barcode = detect_barcode(image_bytes)
+        # LEVEL 0: Швидкий пошук штрих-коду та його санітизація
+        raw_barcode = detect_barcode(image_bytes)
+        barcode = raw_barcode.strip() if raw_barcode else None
+
         if barcode:
+            # LEVEL 0.5: Local Database (Надшвидкий кеш)
+            async with UnitOfWork(AsyncSessionLocal) as uow:
+                local_product = await uow.meals.get_real_product_by_barcode(barcode)
+                if local_product:
+                    # Конвертуємо модель бази в DTO (parsed_data=None, бо це прямий скан)
+                    item_dto = FoodItemMapper.convert_db_product_to_item(
+                        local_product, None
+                    )
+                    return {
+                        "barcode_found": True,
+                        "barcode": barcode,
+                        "product": item_dto,
+                    }
+
+            # LEVEL 1: External API (OpenFoodFacts) - йдемо туди ТІЛЬКИ якщо немає в локальній БД
             product_info = await fetch_from_openfoodfacts(barcode)
             if product_info:
                 return {
@@ -157,7 +174,7 @@ class FoodOrchestrator:
                     "product": product_info,
                 }
 
-        # LEVEL 2: AI Vision (якщо штрих-коду немає)
+        # LEVEL 2: AI Vision (якщо штрих-коду немає або API не знайшло/відвалилось)
         items = await analyze_food_image(image_bytes, user_language)
         if not items:
             raise RecognitionFailedError("vision_recognition_failed")

@@ -1,8 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.infrastructure.database.repositories.user_repository import UserRepository
 from app.infrastructure.database.repositories.meal_repository import MealRepository
-from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.repositories.user_repository import UserRepository
 
 
 class UnitOfWork:
@@ -19,11 +18,18 @@ class UnitOfWork:
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        if exc_type:
-            await self.rollback()
-        else:
-            await self.commit()
-        await self.session.close()
+        try:
+            if exc_type is not None:
+                await self.rollback()
+            else:
+                try:
+                    await self.commit()
+                except Exception:
+                    await self.rollback()
+                    raise  # Прокидаємо помилку вище, щоб її зловив хендлер або Sentry
+        finally:
+            # ЦЕЙ РЯДОК ТЕПЕР ВИКОНАЄТЬСЯ ГАРАНТОВАНО ЗА БУДЬ-ЯКИХ УМОВ
+            await self.session.close()
 
     async def commit(self):
         await self.session.commit()

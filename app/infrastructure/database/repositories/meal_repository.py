@@ -27,6 +27,11 @@ class MealRepository:
         stmt = select(Product).where(Product.name == food_name).limit(1)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    async def get_real_product_by_barcode(self, barcode: str) -> Product | None:
+        """L0 Кеш: Миттєвий пошук продукту за штрихкодом у локальній базі."""
+        stmt = select(Product).where(Product.barcode == barcode).limit(1)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
     # ДОДАНО: Для отримання продукту після Rapidfuzz
     async def get_product_by_id(self, product_id: int) -> Product | None:
         """Миттєвий пошук за первинним ключем."""

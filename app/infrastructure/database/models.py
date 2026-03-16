@@ -30,7 +30,7 @@ class User(Base):
     )
     username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     first_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    
+
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)
     goal_type: Mapped[Optional[str]] = mapped_column(String(50))
@@ -56,7 +56,9 @@ class Product(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255))
     brand: Mapped[Optional[str]] = mapped_column(String(100))
-    barcode: Mapped[Optional[str]] = mapped_column(String(50), unique=True, index=True)
+    barcode: Mapped[Optional[str]] = mapped_column(
+        String(50), unique=True, index=True, nullable=True
+    )
 
     calories_per_100g: Mapped[float]
     protein_per_100g: Mapped[float]
@@ -71,16 +73,6 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-
-    __table_args__ = (
-        Index(
-            "ix_products_name_trgm",
-            name,
-            postgresql_using="gist",
-            postgresql_ops={"name": "gist_trgm_ops"},
-        ),
-    )
-
 
 class Meal(Base):
     __tablename__ = "meals"

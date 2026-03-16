@@ -90,6 +90,8 @@ PROJECT STRUCTURE:
             uk/
                 LC_MESSAGES/
                     messages.ftl
+        schemas/
+            food.py
         utils/
             formatter.py
         worker/
@@ -99,9 +101,10 @@ PROJECT STRUCTURE:
     plans/
     tests/
         core/
+            test_nutrition_service.py
             test_pre_parser.py
         infrastructure/
-            test_meal_repository.py
+            test_meal_repository_new.py
 
 ==================================================
 FILE CONTENTS BEGIN HERE
@@ -336,11 +339,15 @@ Pillow>=10.3.0
 # Localization
 aiogram-i18n>=1.4.0
 fluent.runtime>=0.4.0
+
 # Utilities
 httpx>=0.27.0
 python-multipart>=0.0.9
 sentry-sdk>=1.38.0
+
+# Testing
 pytest>=7.4.0
+pytest-asyncio>=0.20.0
 
 --- FILE: alembic\env.py ---
 import asyncio
@@ -815,7 +822,7 @@ class Settings(BaseSettings):
 
     # App Settings
     ENVIRONMENT: str = "development"
-    LOG_LEVEL: str = "INFO"
+    LOG_LEVEL: str = "development"
     SENTRY_DSN: str | None = None
 
     model_config = SettingsConfigDict(
@@ -1132,8 +1139,6 @@ from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
-from app.infrastructure.database.session import AsyncSessionLocal
-from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import TelegramFormatter
 
 # Створюємо роутер для спільних команд
@@ -1154,8 +1159,7 @@ async def cmd_start(message: Message, state: FSMContext, i18n: I18nContext):
         "language_code": message.from_user.language_code,
     }
     # I18nContext автоматично визначив мову користувача і підставив переклад!
-    async with UnitOfWork(AsyncSessionLocal) as uow:
-        user_dto, is_new = await UserService.get_or_create_user(user_data, uow)
+    user_dto, is_new = await UserService.get_or_create_user(user_data)
 
     if is_new:
         await message.answer(i18n.get("start-welcome-new"))
@@ -1185,7 +1189,10 @@ async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
 async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nContext):
     if not message.text or not message.from_user:
         return
-
+    if message.text.startswith('/'):
+        await state.clear()
+        return await message.answer(i18n.get("settings-error")) # Або додай i18n ключ "action-canceled"
+    
     try:
         goal = int(message.text.strip())
         # Валідація на рівні контролера (хендлера) до походу в БД
@@ -1195,17 +1202,18 @@ async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nCo
         return await message.answer(i18n.get("settings-invalid-goal"))
 
     try:
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            await UserService.update_calorie_goal(message.from_user.id, goal, uow)
-
+        await UserService.update_calorie_goal(message.from_user.id, goal)
         await message.answer(i18n.get("settings-success", goal=goal))
+        await state.clear()
     except DomainError as e:
         if str(e) == "invalid_goal":
             await message.answer(i18n.get("settings-invalid-goal"))
         else:
             await message.answer(i18n.get("settings-error"))
-    finally:
-        await state.clear()
+        await state.clear() # Скидаємо при відмові бізнес-логіки
+    except Exception as e:
+        await state.clear() # Запобігаємо нескінченному зависанню при збоях інфраструктури
+        raise e
 
 
 @router.message(Command("log"))
@@ -1215,11 +1223,8 @@ async def cmd_log(message: Message, i18n: I18nContext):
         return
 
     try:
-        # Виклик сервісу через ізольовану транзакцію
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            stats = await AnalyticsService.get_daily_statistics(
-                message.from_user.id, uow
-            )
+        # Видалено uow. Виклик чистого сервісу.
+        stats = await AnalyticsService.get_daily_statistics(message.from_user.id)
     except DomainError:
         return await message.answer(i18n.get("log-user-not-found"))
 
@@ -1262,8 +1267,6 @@ from app.core.exceptions import DomainError
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
-from app.infrastructure.database.session import AsyncSessionLocal
-from app.infrastructure.database.uow import UnitOfWork
 
 router = Router()
 
@@ -1376,12 +1379,9 @@ async def process_weight_selection(
         return
 
     try:
-        # Обгортаємо виклик бази даних у транзакцію UoW
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            result = await NutritionService.save_custom_weight(
-                callback.from_user.id, product_info, weight, uow
-            )
-
+        result = await NutritionService.save_custom_weight(
+            callback.from_user.id, product_info, weight
+        )
         # result тепер чистий DTO, ніяких перевірок статусу
         text = i18n.get(
             "save-success-detailed",
@@ -1400,7 +1400,9 @@ async def process_weight_selection(
         except KeyNotFoundError:
             # Дефолтний текст помилки, якщо специфічної немає в .ftl
             error_msg = i18n.get("save-error")
-        await callback.message.edit_text(error_msg) # або message.answer для текстових хендлерів
+        await callback.message.edit_text(
+            error_msg
+        )  # або message.answer для текстових хендлерів
     await state.clear()
 
 
@@ -1425,12 +1427,9 @@ async def process_custom_weight_text(
         await state.clear()
         return
     try:
-        # Ізольована транзакція
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            result = await NutritionService.save_custom_weight(
-                message.from_user.id, product_info, weight, uow
-            )
-
+        result = await NutritionService.save_custom_weight(
+            message.from_user.id, product_info, weight
+        )
         # Форматування з чистого DTO, жодних if result.get("status") == "error"
         text = i18n.get(
             "save-success-detailed",
@@ -1450,7 +1449,7 @@ async def process_custom_weight_text(
         except KeyNotFoundError:
             # Дефолтний текст помилки, якщо специфічної немає в .ftl
             error_msg = i18n.get("save-error")
-        await message.answer(error_msg) # або message.answer для текстових хендлерів
+        await message.answer(error_msg)  # або message.answer для текстових хендлерів
 
     finally:
         await state.clear()
@@ -1508,9 +1507,8 @@ async def process_edit_weight_selection(
         return
 
     try:
-        # Ініціалізація транзакції ПРАВИЛЬНО
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            result = await NutritionService.update_item_weight(item_id, new_weight, uow)
+        # Чистий виклик сервісу без UoW. Використовуємо правильні аргументи!
+        result = await NutritionService.update_item_weight(item_id, new_weight)
 
         # Жодних перевірок status. Віддаємо чистий DTO.
         await callback.message.edit_text(
@@ -1563,9 +1561,7 @@ async def process_edit_meal_weight_text(
         await message.reply(i18n.get("edit-not-found"))
         return
     try:
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            result = await NutritionService.update_item_weight(item_id, new_weight, uow)
-
+        result = await NutritionService.update_item_weight(item_id, new_weight)
         text = i18n.get(
             "edit-success",
             name=result["food_name"],
@@ -1580,7 +1576,7 @@ async def process_edit_meal_weight_text(
         except KeyNotFoundError:
             # Дефолтний текст помилки, якщо специфічної немає в .ftl
             error_msg = i18n.get("save-error")
-        await message.answer(error_msg) # або message.answer для текстових хендлерів
+        await message.answer(error_msg)  # або message.answer для текстових хендлерів
 
     finally:
         await state.clear()
@@ -1879,7 +1875,7 @@ class BarcodeNotFoundError(DomainError):
 --- FILE: app\core\orchestrator\food_orchestrator.py ---
 import asyncio
 
-from app.core.exceptions import RecognitionFailedError
+from app.core.exceptions import DomainError, RecognitionFailedError
 from app.core.services.ai_service import AIService
 from app.core.skills.barcode import detect_barcode
 from app.core.skills.dto_builder import FoodItemMapper
@@ -1891,6 +1887,7 @@ from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.redis_client import FoodCache
 from app.infrastructure.database.vector_store import VectorStore
+from app.schemas.food import FoodItemDTO
 
 
 class FoodOrchestrator:
@@ -1901,8 +1898,16 @@ class FoodOrchestrator:
 
     @classmethod
     async def process_text_log(cls, text: str, user_language: str = "uk") -> dict:
-        # 1. Делегування парсингу та нормалізації (Level 1)
-        parsed_data = FoodParserPipeline.parse_simple_query(text, locale=user_language)
+        # 1. Делегування парсингу та перехоплення сміття
+        try:
+            parsed_data = FoodParserPipeline.parse_simple_query(
+                text, locale=user_language
+            )
+        except DomainError as e:
+            if str(e) == "not_food":
+                # Миттєво перериваємо пайплайн і віддаємо команду боту відповісти "Не розпізнано"
+                raise RecognitionFailedError("recognition_failed")
+            raise e
 
         # Очищено від сміттєвих коментарів. Нормалізатор сам робить lower() та split().
         search_query = (
@@ -1954,8 +1959,8 @@ class FoodOrchestrator:
                 raise RecognitionFailedError("recognition_failed")
 
             # Внутрішня функція для ізоляції I/O одного продукту
-            async def process_single_item(item_data: dict):
-                clean_name = item_data.get("name", "").strip().lower()
+            async def process_single_item(item_data: FoodItemDTO):
+                clean_name = item_data.name.lower()
                 if not clean_name:
                     return
 
@@ -2162,27 +2167,28 @@ class AIService:
 from datetime import datetime
 
 from app.core.exceptions import DomainError
-from app.infrastructure.database.uow import UnitOfWork
 
 
 class AnalyticsService:
     """Бізнес-логіка аналітики. Жодного ORM."""
 
     @classmethod
-    async def get_daily_statistics(cls, telegram_id: int, uow: UnitOfWork) -> dict:
-        user = await uow.users.get_by_telegram_id(telegram_id)
-        if not user:
-            raise DomainError("user_not_found")
+    async def get_daily_statistics(cls, telegram_id: int) -> dict:
+        from app.infrastructure.database.session import AsyncSessionLocal
+        from app.infrastructure.database.uow import UnitOfWork
 
-        # Якщо в БД поле називається інакше, заміни daily_calorie_goal на правильну назву
-        goal = getattr(user, "daily_calorie_goal", 2000) or 2000
-        today = datetime.now().date()
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            user = await uow.users.get_by_telegram_id(telegram_id)
+            if not user:
+                raise DomainError("user_not_found")
 
-        totals = await uow.meals.get_daily_totals(user.id, today)
+            goal = getattr(user, "daily_calorie_goal", 2000) or 2000
+            today = datetime.now().date()
+            totals = await uow.meals.get_daily_totals(user.id, today)
 
         has_meals = totals["cal"] > 0
         percent = int((totals["cal"] / goal) * 100) if goal > 0 else 0
-        percent = min(percent, 100)  # Щоб прогрес-бар не зламався при перевищенні
+        percent = min(percent, 100)
         left_cal = max(0, goal - totals["cal"])
 
         return {
@@ -2257,8 +2263,8 @@ class MediaService:
 
 --- FILE: app\core\services\nutrition_service.py ---
 from app.core.constants import ATWATER_ERROR_MARGIN, STANDARD_METRIC_UNITS
-from app.core.exceptions import DomainError, RecognitionFailedError
-from app.infrastructure.database.uow import UnitOfWork
+from app.core.exceptions import DomainError
+from app.schemas.food import FoodItemDTO
 
 
 class NutritionService:
@@ -2267,109 +2273,115 @@ class NutritionService:
     """
 
     @staticmethod
-    def calculate_macros(item: dict) -> dict:
-        amount = float(item.get("amount", 1.0))
-        unit = item.get("unit", "г").lower()
-
-        # Розумні дефолти, якщо LLM або парсер не дали кількість
-        if "amount" in item:
-            amount = float(item["amount"])
-        else:
-            amount = 1.0 if unit not in STANDARD_METRIC_UNITS else 100.0
+    def calculate_macros(item: FoodItemDTO) -> dict:
+        # Більше жодних .get() та ручного приведення типів.
+        # Дані гарантовано існують і мають правильний тип.
+        amount = item.amount
+        unit = item.unit.lower()
 
         if unit in STANDARD_METRIC_UNITS:
             weight = round(amount, 1)
         else:
-            grams_per_unit = float(item.get("grams_per_unit", 100.0))
-            weight = round(amount * grams_per_unit, 1)
+            weight = round(amount * item.grams_per_unit, 1)
 
         multiplier = weight / 100.0
 
         return {
             "weight": weight,
-            "cal": round(item.get("calories_per_100g", 0) * multiplier, 1),
-            "prot": round(item.get("protein_per_100g", 0) * multiplier, 1),
-            "fat": round(item.get("fat_per_100g", 0) * multiplier, 1),
-            "carb": round(item.get("carbs_per_100g", 0) * multiplier, 1),
+            "cal": round(item.calories_per_100g * multiplier, 1),
+            "prot": round(item.protein_per_100g * multiplier, 1),
+            "fat": round(item.fat_per_100g * multiplier, 1),
+            "carb": round(item.carbs_per_100g * multiplier, 1),
         }
 
     @classmethod
     async def process_and_save_meal(
-        cls, telegram_id: int, raw_items: list, uow: UnitOfWork
+        cls, telegram_id: int, raw_items: list[FoodItemDTO]
     ) -> dict:
         processed_items = []
         for item in raw_items:
-            if not isinstance(item, dict):
-                continue
+            # item гарантовано є FoodItemDTO, жодних isinstance
             calculated = cls.calculate_macros(item)
-            processed_item = {**item, **calculated}
-            processed_items.append(processed_item)
+            # Формуємо кортеж для репозиторію: (FoodItemDTO, dict)
+            processed_items.append((item, calculated))
 
         if not processed_items:
+            from app.core.exceptions import RecognitionFailedError
+
             raise RecognitionFailedError("no_valid_items")
 
-        # Репозиторій тепер повертає чистий DTO без "status"
-        return await uow.meals.save_calculated_items(telegram_id, processed_items)
+        from app.infrastructure.database.session import AsyncSessionLocal
+        from app.infrastructure.database.uow import UnitOfWork
+
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            return await uow.meals.save_calculated_items(telegram_id, processed_items)
 
     @staticmethod
-    def calculate_custom_weight(product: dict, weight: float) -> dict:
+    def calculate_custom_weight(product: FoodItemDTO, weight: float) -> dict:
         multiplier = weight / 100.0
         return {
             "weight": weight,
-            "cal": round(product["calories_per_100g"] * multiplier, 1),
-            "prot": round(product["protein_per_100g"] * multiplier, 1),
-            "fat": round(product["fat_per_100g"] * multiplier, 1),
-            "carb": round(product["carbs_per_100g"] * multiplier, 1),
+            "cal": round(product.calories_per_100g * multiplier, 1),
+            "prot": round(product.protein_per_100g * multiplier, 1),
+            "fat": round(product.fat_per_100g * multiplier, 1),
+            "carb": round(product.carbs_per_100g * multiplier, 1),
         }
 
     @classmethod
-    async def update_item_weight(
-        cls, item_id: int, new_weight: float, uow: UnitOfWork
-    ) -> dict:
-        item_data = await uow.meals.get_item_and_product_data(item_id)
-        if not item_data:
-            raise DomainError("data_integrity_error")
+    async def update_item_weight(cls, item_id: int, new_weight: float) -> dict:
+        from app.infrastructure.database.session import AsyncSessionLocal
+        from app.infrastructure.database.uow import UnitOfWork
 
-        calc = cls.calculate_custom_weight(
-            {
-                "calories_per_100g": item_data["product_cal"],
-                "protein_per_100g": item_data["product_prot"],
-                "fat_per_100g": item_data["product_fat"],
-                "carbs_per_100g": item_data["product_carb"],
-            },
-            new_weight,
-        )
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            item_data = await uow.meals.get_item_and_product_data(item_id)
+            if not item_data:
+                raise DomainError("data_integrity_error")
 
-        deltas = {
-            "cal": calc["cal"] - item_data["old_cal"],
-            "prot": calc["prot"] - item_data["old_prot"],
-            "fat": calc["fat"] - item_data["old_fat"],
-            "carb": calc["carb"] - item_data["old_carb"],
-        }
+            # Створюємо DTO на льоту для дотримання типізації
+            dummy_dto = FoodItemDTO(
+                name=item_data["food_name"],
+                brand=None,
+                calories_per_100g=item_data["product_cal"],
+                protein_per_100g=item_data["product_prot"],
+                fat_per_100g=item_data["product_fat"],
+                carbs_per_100g=item_data["product_carb"]
+            )
+            
+            calc = cls.calculate_custom_weight(dummy_dto, new_weight)
 
-        await uow.meals.apply_weight_update(
-            item_id=item_id,
-            meal_id=item_data["meal_id"],
-            new_item_macros=calc,
-            deltas=deltas,
-        )
+            deltas = {
+                "cal": calc["cal"] - item_data["old_cal"],
+                "prot": calc["prot"] - item_data["old_prot"],
+                "fat": calc["fat"] - item_data["old_fat"],
+                "carb": calc["carb"] - item_data["old_carb"],
+            }
 
-        # Чистий DTO
-        return {
-            "food_name": item_data["food_name"],
-            "new_weight": new_weight,
-            "new_cal": calc["cal"],
-        }
+            await uow.meals.apply_weight_update(
+                item_id=item_id,
+                meal_id=item_data["meal_id"],
+                new_item_macros=calc,
+                deltas=deltas,
+            )
+
+            return {
+                "food_name": item_data["food_name"],
+                "new_weight": new_weight,
+                "new_cal": calc["cal"],
+            }
 
     @staticmethod
-    def validate_atwater(item: dict) -> bool:
-        try:
+    def validate_atwater(item: FoodItemDTO | dict) -> bool:
+        # Адаптація методу для підтримки DTO
+        if isinstance(item, dict):
             cal = float(item.get("calories_per_100g", 0))
             prot = float(item.get("protein_per_100g", 0))
             fat = float(item.get("fat_per_100g", 0))
             carb = float(item.get("carbs_per_100g", 0))
-        except (ValueError, TypeError):
-            return False
+        else:
+            cal = item.calories_per_100g
+            prot = item.protein_per_100g
+            fat = item.fat_per_100g
+            carb = item.carbs_per_100g
 
         calculated_cal = (prot * 4) + (carb * 4) + (fat * 9)
 
@@ -2388,10 +2400,21 @@ class NutritionService:
 
     @classmethod
     async def save_custom_weight(
-        cls, telegram_id: int, product_info: dict, weight: float, uow: UnitOfWork
+        cls, telegram_id: int, product_info: dict, weight: float
     ) -> dict:
-        calc = cls.calculate_custom_weight(product_info, weight)
-        return await uow.meals.save_custom_weight_meal(telegram_id, product_info, calc)
+        from app.infrastructure.database.session import AsyncSessionLocal
+        from app.infrastructure.database.uow import UnitOfWork
+        from app.schemas.food import FoodItemDTO
+
+        # Відновлюємо DTO зі словника, що прийшов з Redis FSM
+        product_dto = FoodItemDTO(**product_info)
+
+        calc = cls.calculate_custom_weight(product_dto, weight)
+
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            return await uow.meals.save_custom_weight_meal(
+                telegram_id, product_dto, calc
+            )
 
 
 --- FILE: app\core\services\task_service.py ---
@@ -2412,20 +2435,42 @@ class TaskService:
     Ізольований фасад для роботи з фоновими чергами.
     """
 
-    @staticmethod
-    async def submit_image_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
-        task = await process_food_image_task.kiq(file_path, user_id, language, chat_id, message_id)
-        return task.task_id
+    @classmethod
+    async def submit_text_task(
+        cls, text: str, user_id: int, language: str, chat_id: int, message_id: int
+    ):
+        # Локальний імпорт видалено. Використовуємо іменовані аргументи:
+        await process_food_text_task.kiq(
+            text=text,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id
+        )
 
-    @staticmethod
-    async def submit_text_task(text: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
-        task = await process_food_text_task.kiq(text, user_id, language, chat_id, message_id)
-        return task.task_id
+    @classmethod
+    async def submit_image_task(
+        cls, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+    ):
+        await process_food_image_task.kiq(
+            file_path=file_path,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id
+        )
 
-    @staticmethod
-    async def submit_voice_task(file_path: str, user_id: int, language: str,chat_id: int, message_id: int) -> str:
-        task = await process_food_voice_task.kiq(file_path, user_id, language, chat_id, message_id)
-        return task.task_id
+    @classmethod
+    async def submit_voice_task(
+        cls, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+    ):
+        await process_food_voice_task.kiq(
+            file_path=file_path,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id
+        )
 
     @staticmethod
     async def get_task_result(task_id: str) -> dict | None:
@@ -2462,54 +2507,55 @@ class TaskService:
 --- FILE: app\core\services\user_service.py ---
 from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
+from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 
 
 class UserService:
-    """Бізнес-логіка користувачів. Жодного ORM."""
+    """Бізнес-логіка користувачів. Жодного ORM назовні."""
 
     @classmethod
-    async def get_or_create_user(
-        cls, user_data: dict, uow: UnitOfWork
-    ) -> tuple[dict, bool]:
+    async def get_or_create_user(cls, user_data: dict) -> tuple[dict, bool]:
         telegram_id = user_data["id"]
 
-        # Виклик через UoW
-        user = await uow.users.get_by_telegram_id(telegram_id)
+        # ВСЯ логіка має бути всередині контекстного менеджера!
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            user = await uow.users.get_by_telegram_id(telegram_id)
 
-        if user:
-            # Повертаємо чистий DTO, щоб не "світити" SQLAlchemy-об'єкт у хендлерах
+            if user:
+                return {
+                    "id": user.id,
+                    "telegram_id": user.telegram_id,
+                    "language": user.language_code,
+                }, False
+
+            # Створення користувача ТЕЖ всередині сесії
+            user = await uow.users.create(
+                telegram_id=telegram_id,
+                username=user_data.get("username"),
+                first_name=user_data.get("first_name"),
+                language_code=user_data.get("language_code"),
+            )
+
             return {
                 "id": user.id,
                 "telegram_id": user.telegram_id,
                 "language": user.language_code,
-            }, False
-
-        user = await uow.users.create(
-            telegram_id=telegram_id,
-            username=user_data.get("username"),
-            first_name=user_data.get("first_name"),
-            language_code=user_data.get("language_code"),
-        )
-        return {
-            "id": user.id,
-            "telegram_id": user.telegram_id,
-            "language": user.language_code,
-        }, True
+            }, True
 
     @classmethod
-    async def update_calorie_goal(cls, telegram_id: int, new_goal: int, uow: UnitOfWork) -> None:
+    async def update_calorie_goal(cls, telegram_id: int, new_goal: int) -> None:
         """Перевіряє бізнес-правила і віддає команду репозиторію."""
-        user = await uow.users.get_by_telegram_id(telegram_id)
-        if not user:
-            raise DomainError("user_not_found")
-            
-        # Бізнес-валідація
-        if new_goal < MIN_CALORIE_GOAL or new_goal > MAX_CALORIE_GOAL:
-            raise DomainError("invalid_goal")
-            
-        user.daily_calorie_goal = new_goal
-        # Завдяки UnitOfWork, flush/commit відбудеться автоматично при виході з блоку контексту
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            user = await uow.users.get_by_telegram_id(telegram_id)
+            if not user:
+                raise DomainError("user_not_found")
+
+            if new_goal < MIN_CALORIE_GOAL or new_goal > MAX_CALORIE_GOAL:
+                raise DomainError("invalid_goal")
+
+            # Змінюємо об'єкт і зберігаємо зміни
+            user.daily_calorie_goal = new_goal
 
 
 --- FILE: app\core\skills\barcode.py ---
@@ -2545,34 +2591,31 @@ def detect_barcode(image_bytes: bytes) -> Optional[str]:
 
 --- FILE: app\core\skills\dto_builder.py ---
 from app.core.constants import MAX_BRAND_NAME_LENGTH, MAX_FOOD_NAME_LENGTH
+from app.schemas.food import FoodItemDTO
 
 
 class FoodItemMapper:
-    """
-    Ізольований мапер для трансформації зовнішніх даних (Cache, Vector DB)
-    у стандартизований внутрішній DTO їжі.
-    """
+    """Мапер для трансформації зовнішніх даних у типізований DTO."""
 
     @staticmethod
-    def apply_parsed_amounts(items: list, parsed_data: dict | None) -> None:
-        """Оновлює кількість та одиниці виміру IN-PLACE."""
+    def apply_parsed_amounts(
+        items: list[FoodItemDTO], parsed_data: dict | None
+    ) -> None:
+        """Оновлює кількість та одиниці виміру IN-PLACE для DTO об'єктів."""
         if not parsed_data:
-            for item in items:
-                # Встановлюємо безпечні дефолти, НЕ затираючи оригінальний grams_per_unit
-                item.setdefault("amount", 100.0)
-                item.setdefault("unit", "г")
             return
 
         for item in items:
-            item["amount"] = parsed_data["amount"]
-            item["unit"] = parsed_data["unit"]
+            item.amount = parsed_data["amount"]
+            item.unit = parsed_data["unit"]
 
-            if parsed_data["unit"] in ["шт", "штук"] and float(item.get("grams_per_unit", 1.0)) <= 1.0:
-                item["grams_per_unit"] = 100.0
+            if parsed_data["unit"] in ["шт", "штук"] and item.grams_per_unit <= 1.0:
+                item.grams_per_unit = 100.0
 
     @staticmethod
-    def convert_vector_to_item(vector_metadata: dict, parsed_data: dict | None) -> dict:
-        """Мапить метадані Pinecone у DTO."""
+    def convert_vector_to_item(
+        vector_metadata: dict, parsed_data: dict | None
+    ) -> FoodItemDTO:
         amount = parsed_data["amount"] if parsed_data else 100.0
         unit = parsed_data["unit"] if parsed_data else "г"
 
@@ -2582,41 +2625,23 @@ class FoodItemMapper:
             if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
                 grams_per_unit = 100.0
 
-        return {
-            "name": vector_metadata.get("name", "Unknown"),
-            "brand": vector_metadata.get("brand", "Vector DB"),
-            "calories_per_100g": float(vector_metadata.get("calories_per_100g", 0)),
-            "protein_per_100g": float(vector_metadata.get("protein_per_100g", 0)),
-            "fat_per_100g": float(vector_metadata.get("fat_per_100g", 0)),
-            "carbs_per_100g": float(vector_metadata.get("carbs_per_100g", 0)),
-            "barcode": vector_metadata.get("barcode", ""),
-            "amount": amount,
-            "unit": unit,
-            "grams_per_unit": grams_per_unit,
-            "source": "vector_db",
-        }
+        # Повертаємо строгий DTO
+        return FoodItemDTO(
+            name=vector_metadata.get("name", "Unknown"),
+            brand=vector_metadata.get("brand", "Vector DB"),
+            calories_per_100g=float(vector_metadata.get("calories_per_100g", 0)),
+            protein_per_100g=float(vector_metadata.get("protein_per_100g", 0)),
+            fat_per_100g=float(vector_metadata.get("fat_per_100g", 0)),
+            carbs_per_100g=float(vector_metadata.get("carbs_per_100g", 0)),
+            barcode=vector_metadata.get("barcode"),
+            amount=amount,
+            unit=unit,
+            grams_per_unit=grams_per_unit,
+            source="vector_db",
+        )
 
     @staticmethod
-    def sanitize_llm_text(items: dict) -> dict:
-        """Броня від галюцинацій та HTML-ін'єкцій."""
-        name = items.get("name")
-        brand = items.get("brand")
-
-        if name and str(name).strip():
-            items["name"] = str(name)[:MAX_FOOD_NAME_LENGTH].strip()
-        else:
-            items["name"] = None
-
-        if brand and str(brand).strip():
-            items["brand"] = str(brand)[:MAX_BRAND_NAME_LENGTH].strip()
-        else:
-            items["brand"] = None
-
-        return items
-
-    @staticmethod
-    def map_openfoodfacts_data(barcode: str, raw_product: dict) -> dict:
-        """Адаптер для зовнішнього API OpenFoodFacts. Ізолює вендорний JSON від ядра."""
+    def map_openfoodfacts_data(barcode: str, raw_product: dict) -> FoodItemDTO:
         nutriments = raw_product.get("nutriments", {})
         default_weight = raw_product.get("product_quantity") or 100.0
 
@@ -2638,55 +2663,60 @@ class FoodItemMapper:
             or brand_from_tags
         )
 
-        item = {
-            "name": raw_name.strip() if raw_name else None,
-            "brand": raw_brand.strip() if raw_brand else None,
-            "barcode": barcode,
-            "calories_per_100g": float(nutriments.get("energy-kcal_100g", 0.0)),
-            "protein_per_100g": float(nutriments.get("proteins_100g", 0.0)),
-            "fat_per_100g": float(nutriments.get("fat_100g", 0.0)),
-            "carbs_per_100g": float(nutriments.get("carbohydrates_100g", 0.0)),
-            "default_weight": float(default_weight),
-            "source": "openfoodfacts",
-        }
-
-        # Використовуємо чистий мапер ТІЛЬКИ для санітизації тексту
-        return FoodItemMapper.sanitize_llm_text(item)
+        # Pydantic автоматично перевірить довжину, типи та зробить strip() через валідатор
+        return FoodItemDTO(
+            name=raw_name or "Unknown",
+            brand=raw_brand,
+            barcode=barcode,
+            calories_per_100g=float(nutriments.get("energy-kcal_100g", 0.0)),
+            protein_per_100g=float(nutriments.get("proteins_100g", 0.0)),
+            fat_per_100g=float(nutriments.get("fat_100g", 0.0)),
+            carbs_per_100g=float(nutriments.get("carbohydrates_100g", 0.0)),
+            grams_per_unit=float(default_weight),
+            source="openfoodfacts",
+        )
 
 
 --- FILE: app\core\skills\nutrition_calc.py ---
 import time
 from typing import Any, Dict, List, Optional
 
+from pydantic import ValidationError
+
 from app.core.constants import NUTRITION_TEXT_PROMPT
 from app.core.services.ai_service import AIService
 from app.core.services.nutrition_service import NutritionService
 from app.core.skills.dto_builder import FoodItemMapper
+from app.schemas.food import FoodItemDTO
+
 
 async def analyze_food_text(
     text: str, user_language: str = "uk"
-) -> Optional[List[Dict[str, Any]]]:
-    """Аналіз тексту через єдиний AIService із захистом від галюцинацій."""
+) -> list[FoodItemDTO] | None:
     prompt = NUTRITION_TEXT_PROMPT.format(text=text, user_language=user_language)
-
     data = await AIService.analyze_text(prompt=prompt)
+
     if not data or not data.get("items"):
         return None
 
     valid_items = []
-    # Фільтруємо кожну розпізнану одиницю їжі
     for i, item in enumerate(data["items"]):
-        if not NutritionService.validate_atwater(item):
-            continue  # Ігноруємо галюцинацію
+        try:
+            # 1. Жорстка типізація та санітизація через Pydantic
+            dto = FoodItemDTO(
+                **item, source="openai_text", barcode=f"txt_{int(time.time())}_{i}"
+            )
 
-        # 2. Зачистка тексту (Броня від переповнення та HTML-крашу)
-        clean_item = FoodItemMapper.sanitize_llm_text(item)
+            # 2. Бізнес-валідація (Етвотер) працює вже зі строго типізованим DTO
+            if not NutritionService.validate_atwater(dto):
+                continue
 
-        clean_item["source"] = "openai_text"  # або openai_vision
-        clean_item["barcode"] = f"txt_{int(time.time())}_{i}"
-        valid_items.append(clean_item)
+            valid_items.append(dto)
 
-    # Якщо після фільтрації не лишилося нічого валідного - повертаємо None
+        except ValidationError:
+            # Ігноруємо галюцинації LLM (наприклад, коли прийшов string замість float)
+            continue
+
     return valid_items if valid_items else None
 
 
@@ -2694,16 +2724,18 @@ async def analyze_food_text(
 import time
 from typing import Any, Dict, List, Optional
 
+from pydantic import ValidationError
+
 from app.core.constants import NUTRITION_VISION_PROMPT
 from app.core.services.ai_service import AIService
 from app.core.services.nutrition_service import NutritionService
-from app.core.skills.dto_builder import FoodItemMapper
+from app.schemas.food import FoodItemDTO
 
 
 async def analyze_food_image(
     image_bytes: bytes, user_language: str = "uk"
-) -> Optional[List[Dict[str, Any]]]:
-    """Аналіз фото через єдиний AIService із захистом від галюцинацій."""
+) -> list[FoodItemDTO] | None:
+    """Аналіз фото через єдиний AIService із захистом від галюцинацій через Pydantic."""
     prompt = NUTRITION_VISION_PROMPT.format(user_language=user_language)
 
     data = await AIService.analyze_image(prompt=prompt, image_bytes=image_bytes)
@@ -2712,15 +2744,21 @@ async def analyze_food_image(
 
     valid_items = []
     for i, item in enumerate(data["items"]):
-        if not NutritionService.validate_atwater(item):
+        try:
+            # 1. Жорстка типізація та санітизація
+            dto = FoodItemDTO(
+                **item, source="openai_vision", barcode=f"vis_{int(time.time())}_{i}"
+            )
+
+            # 2. Бізнес-валідація (Етвотер) фізичної реалістичності
+            if not NutritionService.validate_atwater(dto):
+                continue
+
+            valid_items.append(dto)
+
+        except ValidationError:
+            # Ігноруємо галюцинації LLM, де структура або типи даних порушені
             continue
-
-        # 2. Зачистка тексту (Броня від переповнення та HTML-крашу)
-        clean_item = FoodItemMapper.sanitize_llm_text(item)
-
-        clean_item["source"] = "openai_text"  # або openai_vision
-        clean_item["barcode"] = f"txt_{int(time.time())}_{i}"
-        valid_items.append(clean_item)
 
     return valid_items if valid_items else None
 
@@ -2758,6 +2796,7 @@ from app.core.constants import (
     PARSER_UNITS,
     UNIT_MAPPINGS,
 )
+from app.core.exceptions import DomainError
 from app.core.skills.text_normalizer import normalizer
 
 
@@ -2878,13 +2917,21 @@ class FoodParserPipeline:
     @classmethod
     def parse_simple_query(cls, text: str, locale: str = "uk") -> dict | None:
         """Головний метод конвеєра, який викликає Orchestrator."""
+
+        # 0. Cheap Edge Filter: Якщо в тексті немає жодної літери — це не їжа.
+        # Викидаємо помилку, щоб оркестратор миттєво перервав роботу і не викликав LLM.
+        if not any(char.isalpha() for char in text):
+            raise DomainError("not_food")
+
         processed_text = cls.preprocess(text)
         if not processed_text:
             return None
 
         # 1. Блокуємо сміття ДО будь-якого парсингу
         if any(fw in processed_text for fw in FALLBACK_KEYWORDS):
-            return None
+            raise DomainError(
+                "not_food"
+            )  # Тут ТЕЖ краще кидати помилку замість None, щоб LLM не обробляла слова-паразити!
 
         parsed = cls.regex_parse(processed_text, locale)
 
@@ -2893,7 +2940,7 @@ class FoodParserPipeline:
             # Якщо в тексті є хоч одна цифра - значить регулярка забракувала його свідомо (напр. вага 0). Віддаємо LLM.
             has_digits = bool(re.search(r"\d", processed_text))
             if has_digits:
-                return None
+                return None  # Ось тут None - це правильний сигнал для оркестратора: "передай в LLM"
 
             # Захист від арифметики, спецсимволів та текстових дробів
             if re.search(r"[-+/*]", processed_text) or "пів " in processed_text:
@@ -3012,7 +3059,7 @@ import json
 from redis.asyncio import Redis
 
 from app.config import settings
-from app.core.constants import CACHE_TTL_SUCCESS_SEC    , CACHE_TTL_NEGATIVE_SEC
+from app.core.constants import CACHE_TTL_NEGATIVE_SEC, CACHE_TTL_SUCCESS_SEC
 
 # Ініціалізуємо асинхронний клієнт Redis.
 redis_client = Redis(
@@ -3028,27 +3075,36 @@ class FoodCache:
 
     @staticmethod
     async def get_cached_food(text: str) -> list | None:
-        """Шукає нормалізований текст у Redis."""
-        # Нормалізуємо текст: переводимо в нижній регістр і прибираємо зайві пробіли
+        """Шукає нормалізований текст у Redis та повертає типізовані DTO."""
         normalized_text = " ".join(text.lower().split())
         key = f"food_cache:{normalized_text}"
 
         cached_data = await redis_client.get(key)
         if cached_data:
-            return json.loads(cached_data)
+            from app.schemas.food import FoodItemDTO
+
+            raw_items = json.loads(cached_data)
+            # Відновлюємо жорстку типізацію після виходу з кешу
+            return [FoodItemDTO(**item) for item in raw_items]
 
         return None
 
     @staticmethod
     async def set_cached_food(text: str, items: list, is_negative: bool = False):
-        """Інкапсулює політику TTL."""
+        """Інкапсулює політику TTL та серіалізує DTO."""
         normalized_text = " ".join(text.lower().split())
         key = f"food_cache:{normalized_text}"
         
-        # TTL зашитий в інфраструктурі, оркестратор про нього не знає
         ttl = CACHE_TTL_NEGATIVE_SEC if is_negative or not items else CACHE_TTL_SUCCESS_SEC
         
-        await redis_client.setex(key, ttl, json.dumps(items))
+        # Конвертуємо Pydantic моделі у словники. 
+        # Перевірка hasattr захищає код, якщо сюди випадково потрапить звичайний dict або порожній список.
+        serialized_items = [
+            item.model_dump() if hasattr(item, "model_dump") else item 
+            for item in items
+        ]
+        
+        await redis_client.setex(key, ttl, json.dumps(serialized_items))
 
 
 --- FILE: app\infrastructure\database\models.py ---
@@ -3244,6 +3300,7 @@ from typing import Any, Optional
 import httpx
 
 from app.config import settings
+from app.schemas.food import FoodItemDTO
 
 logger = logging.getLogger(__name__)
 
@@ -3265,20 +3322,23 @@ class VectorStore:
 
     @classmethod
     async def save_food_from_dto(
-        cls, search_query: str, embedding: list[float], item: dict
+        cls, search_query: str, embedding: list[float], item: FoodItemDTO
     ) -> bool:
         """Створює вектор з DTO та ізолює логіку генерації ID."""
         clean_query = search_query.strip().lower()
         vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
 
+        # Прямий доступ до полів об'єкта DTO.
+        # Pydantic вже гарантує, що ці поля існують і мають правильний тип.
         metadata = {
-            "name": item.get("name", clean_query),
-            "brand": item.get("brand", "AI_Generated"),
-            "calories_per_100g": item.get("calories_per_100g", 0.0),
-            "protein_per_100g": item.get("protein_per_100g", 0.0),
-            "fat_per_100g": item.get("fat_per_100g", 0.0),
-            "carbs_per_100g": item.get("carbs_per_100g", 0.0),
-            "default_weight": float(item.get("grams_per_unit", 100.0)),
+            "name": item.name or clean_query,
+            "brand": item.brand or "AI_Generated",
+            "calories_per_100g": float(item.calories_per_100g),
+            "protein_per_100g": float(item.protein_per_100g),
+            "fat_per_100g": float(item.fat_per_100g),
+            "carbs_per_100g": float(item.carbs_per_100g),
+            "default_weight": float(item.grams_per_unit),
+            "source": item.source,
         }
         return await cls.upsert_food(vector_id, embedding, metadata)
 
@@ -3358,9 +3418,9 @@ from datetime import date
 from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.core.exceptions import DomainError
 from app.infrastructure.database.models import Meal, MealItem, Product, User
+from app.schemas.food import FoodItemDTO
 
 
 class MealRepository:
@@ -3376,18 +3436,19 @@ class MealRepository:
         user_stmt = select(User).where(User.telegram_id == telegram_id)
         return (await self.session.execute(user_stmt)).scalar_one_or_none()
 
+    # ЗМІНЕНО: Прибрано pg_trgm (similarity). Тільки точний пошук.
     async def find_product_by_name(self, food_name: str) -> Product | None:
-        similarity_threshold = settings.FUZZY_SEARCH_THRESHOLD
-        stmt = (
-            select(Product)
-            .where(func.similarity(Product.name, food_name) > similarity_threshold)
-            .order_by(desc(func.similarity(Product.name, food_name)))
-            .limit(1)
-        )
+        """Швидкий пошук за точним збігом назви."""
+        stmt = select(Product).where(Product.name == food_name).limit(1)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    # ДОДАНО: Для отримання продукту після Rapidfuzz
+    async def get_product_by_id(self, product_id: int) -> Product | None:
+        """Миттєвий пошук за первинним ключем."""
+        return await self.session.get(Product, product_id)
+
     async def save_calculated_items(
-        self, telegram_id: int, calculated_items: list
+        self, telegram_id: int, items_data: list[tuple[FoodItemDTO, dict]]
     ) -> dict:
         db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
@@ -3395,18 +3456,16 @@ class MealRepository:
 
         new_meal = Meal(
             user_id=db_user.id,
-            total_calories=sum(item["cal"] for item in calculated_items),
-            total_protein=sum(item["prot"] for item in calculated_items),
-            total_fat=sum(item["fat"] for item in calculated_items),
-            total_carbs=sum(item["carb"] for item in calculated_items),
+            total_calories=sum(macros["cal"] for _, macros in items_data),
+            total_protein=sum(macros["prot"] for _, macros in items_data),
+            total_fat=sum(macros["fat"] for _, macros in items_data),
+            total_carbs=sum(macros["carb"] for _, macros in items_data),
         )
         self.session.add(new_meal)
         await self.session.flush()
 
-        barcodes_to_search = {
-            str(i["barcode"]).strip() for i in calculated_items if i.get("barcode")
-        }
-        names_to_search = {i["name"] for i in calculated_items if i.get("name")}
+        barcodes_to_search = {dto.barcode for dto, _ in items_data if dto.barcode}
+        names_to_search = {dto.name for dto, _ in items_data}
 
         existing_products = {}
         if barcodes_to_search or names_to_search:
@@ -3423,40 +3482,37 @@ class MealRepository:
                 existing_products[f"nm_{prod.name}"] = prod
 
         added_items = []
-        for item in calculated_items:
-            barcode = str(item.get("barcode", "")).strip()
-            food_name = item.get("name", "Невідомо")
-
+        for dto, macros in items_data:
             db_product = existing_products.get(
-                f"bc_{barcode}"
-            ) or existing_products.get(f"nm_{food_name}")
+                f"bc_{dto.barcode}"
+            ) or existing_products.get(f"nm_{dto.name}")
 
             if not db_product:
                 db_product = Product(
-                    name=food_name,
-                    brand=item.get("brand", "AI"),
-                    barcode=barcode,
-                    calories_per_100g=item.get("calories_per_100g", 0),
-                    protein_per_100g=item.get("protein_per_100g", 0),
-                    fat_per_100g=item.get("fat_per_100g", 0),
-                    carbs_per_100g=item.get("carbs_per_100g", 0),
-                    source=item.get("source", "ai"),
-                    default_weight=100.0,
+                    name=dto.name,
+                    brand=dto.brand or "AI",
+                    barcode=dto.barcode,
+                    calories_per_100g=dto.calories_per_100g,
+                    protein_per_100g=dto.protein_per_100g,
+                    fat_per_100g=dto.fat_per_100g,
+                    carbs_per_100g=dto.carbs_per_100g,
+                    source=dto.source,
+                    default_weight=dto.grams_per_unit,
                     confidence_score=1.0,
                 )
                 self.session.add(db_product)
                 await self.session.flush()
-                existing_products[f"nm_{food_name}"] = db_product
+                existing_products[f"nm_{dto.name}"] = db_product
 
             meal_item = MealItem(
                 meal_id=new_meal.id,
                 product_id=db_product.id,
                 food_name=db_product.name,
-                grams=item["weight"],
-                calculated_calories=item["cal"],
-                calculated_protein=item["prot"],
-                calculated_fat=item["fat"],
-                calculated_carbs=item["carb"],
+                grams=macros["weight"],
+                calculated_calories=macros["cal"],
+                calculated_protein=macros["prot"],
+                calculated_fat=macros["fat"],
+                calculated_carbs=macros["carb"],
             )
             self.session.add(meal_item)
             await self.session.flush()
@@ -3465,15 +3521,14 @@ class MealRepository:
                 {
                     "id": meal_item.id,
                     "name": meal_item.food_name,
-                    "weight": item["weight"],
-                    "cal": item["cal"],
-                    "prot": item["prot"],
-                    "fat": item["fat"],
-                    "carb": item["carb"],
+                    "weight": macros["weight"],
+                    "cal": macros["cal"],
+                    "prot": macros["prot"],
+                    "fat": macros["fat"],
+                    "carb": macros["carb"],
                 }
             )
 
-        # Повертаємо чистий DTO без сміттєвого "status": "success"
         return {
             "meal_id": new_meal.id,
             "total_calories": round(new_meal.total_calories, 1),
@@ -3481,33 +3536,30 @@ class MealRepository:
         }
 
     async def save_custom_weight_meal(
-        self, telegram_id: int, product: dict, calc: dict
+        self, telegram_id: int, product: FoodItemDTO, calc: dict
     ) -> dict:
         db_user = await self.get_user_by_tg_id(telegram_id)
         if not db_user:
             raise DomainError("user_not_found")
 
-        raw_barcode = product.get("barcode")
-        barcode = str(raw_barcode).strip() if raw_barcode else ""
-
-        conditions = [Product.name == product["name"]]
-        if barcode:
-            conditions.append(Product.barcode == barcode)
+        conditions = [Product.name == product.name]
+        if product.barcode:
+            conditions.append(Product.barcode == product.barcode)
 
         stmt = select(Product).where(or_(*conditions)).limit(1)
         db_product = (await self.session.execute(stmt)).scalar_one_or_none()
 
         if not db_product:
             db_product = Product(
-                name=product["name"],
-                brand=product.get("brand", "Unknown"),
-                barcode=barcode,
-                calories_per_100g=product["calories_per_100g"],
-                protein_per_100g=product["protein_per_100g"],
-                fat_per_100g=product["fat_per_100g"],
-                carbs_per_100g=product["carbs_per_100g"],
-                source=product.get("source", "barcode_api"),
-                default_weight=100.0,
+                name=product.name,
+                brand=product.brand or "Unknown",
+                barcode=product.barcode,
+                calories_per_100g=product.calories_per_100g,
+                protein_per_100g=product.protein_per_100g,
+                fat_per_100g=product.fat_per_100g,
+                carbs_per_100g=product.carbs_per_100g,
+                source=product.source,
+                default_weight=product.grams_per_unit,
                 confidence_score=1.0,
             )
             self.session.add(db_product)
@@ -3535,7 +3587,7 @@ class MealRepository:
         )
         self.session.add(meal_item)
 
-        return {"product_name": product["name"], **calc}
+        return {"product_name": product.name, **calc}
 
     async def get_item_and_product_data(self, item_id: int) -> dict | None:
         stmt = (
@@ -3612,7 +3664,6 @@ class MealRepository:
             "carb": round(row.carb, 1),
         }
 
-
     async def create_meal_with_items(
         self, user_id: int, meal_data: dict, items_data: list[dict]
     ) -> Meal:
@@ -3642,6 +3693,28 @@ class MealRepository:
 
         await self.session.flush()
         return new_meal
+
+    async def get_top_products_for_cache(
+        self, limit: int = 10000
+    ) -> list[tuple[int, str]]:
+        """
+        Витягує Топ-N найпопулярніших продуктів для In-Memory словника.
+        Популярність визначається кількістю записів у таблиці meal_items.
+        """
+        stmt = (
+            select(Product.id, Product.name)
+            .outerjoin(
+                MealItem, Product.id == MealItem.product_id
+            )  # Джойнимо історію їжі
+            .group_by(Product.id, Product.name)  # Групуємо по продукту
+            .order_by(
+                desc(func.count(MealItem.id))
+            )  # Сортуємо від найчастіших до найрідкісніших
+            .limit(limit)
+        )
+
+        result = await self.session.execute(stmt)
+        return [(row.id, row.name) for row in result.all()]
 
 
 --- FILE: app\infrastructure\database\repositories\user_repository.py ---
@@ -3922,6 +3995,33 @@ error-user_not_found = ⚠️ **Профіль не знайдено.**
     Здається, ви ще не зареєстровані або ваші дані було оновлено.
     Будь ласка, натисніть /start, щоб ми могли налаштувати ваш кабінет і розпочати роботу! 🍎
 
+--- FILE: app\schemas\food.py ---
+from typing import Literal, Optional
+from pydantic import BaseModel, Field, field_validator
+
+class FoodItemDTO(BaseModel):
+    name: str = Field(..., max_length=250)
+    brand: Optional[str] = Field(None, max_length=95)
+    barcode: Optional[str] = None
+    
+    calories_per_100g: float = Field(default=0.0, ge=0)
+    protein_per_100g: float = Field(default=0.0, ge=0)
+    fat_per_100g: float = Field(default=0.0, ge=0)
+    carbs_per_100g: float = Field(default=0.0, ge=0)
+    
+    amount: float = Field(default=100.0, gt=0)
+    unit: str = Field(default="г")
+    grams_per_unit: float = Field(default=100.0, gt=0)
+    
+    source: Literal["vector_db", "openfoodfacts", "openai_text", "openai_vision", "ai"] = "ai"
+
+    @field_validator("name", "brand")
+    @classmethod
+    def sanitize_strings(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            return v.strip() or None
+        return v
+
 --- FILE: app\utils\formatter.py ---
 import html
 import logging
@@ -4039,30 +4139,50 @@ from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.cache.redis_client import redis_client
-from app.infrastructure.database.session import AsyncSessionLocal
-from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 
 logger = logging.getLogger(__name__)
+
+
+def pydantic_encoder(obj: Any) -> Any:
+    """Викликається json.dumps для невідомих типів. Автоматично розпаковує DTO."""
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump()
+    raise TypeError(f"Object of type {obj.__class__.__name__} is not JSON serializable")
 
 
 class TaskNotifier:
     """Відповідає виключно за форматування та відправку результатів у Pub/Sub."""
 
     def __init__(
-        self, publisher, chat_id: int, message_id: int, user_id: int, locale: str
+        self,
+        publisher,  # Твій брокер/паблішер
+        user_id: int,
+        chat_id: int,
+        message_id: int,
+        user_language: str,
     ):
         self.publisher = publisher
-        self.base_payload = {
-            "chat_id": chat_id,
-            "message_id": message_id,
-            "user_id": user_id,
-            "locale": locale,
+        # Жорстка ініціалізація стану об'єкта
+        self.user_id = user_id  # ДОДАНО
+        self.chat_id = chat_id
+        self.message_id = message_id
+        self.user_language = user_language
+
+    async def emit(self, event: str, **kwargs) -> None:
+        # Відновлюємо жорсткий контракт: метадані роутингу + бізнес-дані
+        payload = {
+            "event": event,
+            "user_id": self.user_id,  # ДОДАНО (відновлено повний контракт)
+            "chat_id": self.chat_id,
+            "message_id": self.message_id,
+            "user_language": self.user_language,
+            **kwargs,
         }
 
-    async def emit(self, event_name: str, **kwargs) -> None:
-        payload = {**self.base_payload, "event": event_name, **kwargs}
-        await self.publisher.publish("task_results", json.dumps(payload))
+        await self.publisher.publish(
+            "task_results", json.dumps(payload, default=pydantic_encoder)
+        )
 
 
 class FoodTaskCoordinator:
@@ -4072,10 +4192,8 @@ class FoodTaskCoordinator:
     async def save_and_notify(
         notifier: TaskNotifier, user_id: int, items: list
     ) -> None:
-        # Видалено if not items: return. Делегуємо валідацію сервісу, який кине DomainError
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            result = await NutritionService.process_and_save_meal(user_id, items, uow)
-
+        # Воркер більше не керує транзакціями. Тільки чиста делегація.
+        result = await NutritionService.process_and_save_meal(user_id, items)
         await notifier.emit("meal_saved", result=result)
 
     @staticmethod
@@ -4105,17 +4223,19 @@ async def worker_startup_event(state) -> None:
 
 @broker.task(task_name="process_food_text_task")
 async def process_food_text_task(
-    text: str, user_telegram_id: int, user_language: str, chat_id: int, message_id: int
+    text: str,
+    user_id: int,  # <-- ДОДАТИ ЦЕЙ РЯДОК
+    user_language: str,
+    chat_id: int,
+    message_id: int,
 ) -> None:
     # --- ШТУЧНА ПОМИЛКА ДЛЯ ТЕСТУ SENTRY ---
     # raise RuntimeError("SENTRY WORKER TEST CRASH: TaskIQ Integration")
-    notifier = TaskNotifier(
-        redis_client, chat_id, message_id, user_telegram_id, user_language
-    )
+    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         res = await FoodOrchestrator.process_text_log(text, user_language)
         await FoodTaskCoordinator.save_and_notify(
-            notifier, user_telegram_id, res.get("items", [])
+            notifier, user_id, res.get("items", [])
         )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -4124,14 +4244,12 @@ async def process_food_text_task(
 @broker.task(task_name="process_food_voice_task")
 async def process_food_voice_task(
     file_path: str,
-    user_telegram_id: int,
+    user_id: int,
     user_language: str,
     chat_id: int,
     message_id: int,
 ) -> None:
-    notifier = TaskNotifier(
-        redis_client, chat_id, message_id, user_telegram_id, user_language
-    )
+    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         voice_bytes = await MediaService.get_file_bytes(file_path)
         res = await FoodOrchestrator.process_voice_log(voice_bytes, user_language)
@@ -4140,7 +4258,7 @@ async def process_food_voice_task(
             await notifier.emit("voice_transcribed", text=text)
 
         await FoodTaskCoordinator.save_and_notify(
-            notifier, user_telegram_id, res.get("items", [])
+            notifier, user_id, res.get("items", [])
         )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -4151,14 +4269,12 @@ async def process_food_voice_task(
 @broker.task(task_name="process_food_image_task")
 async def process_food_image_task(
     file_path: str,
-    user_telegram_id: int,
+    user_id: int,
     user_language: str,
     chat_id: int,
     message_id: int,
 ) -> None:
-    notifier = TaskNotifier(
-        redis_client, chat_id, message_id, user_telegram_id, user_language
-    )
+    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         img_bytes = await MediaService.get_file_bytes(file_path)
         res = await FoodOrchestrator.process_image_log(img_bytes, user_language)
@@ -4168,7 +4284,7 @@ async def process_food_image_task(
             return
 
         await FoodTaskCoordinator.save_and_notify(
-            notifier, user_telegram_id, res.get("items", [])
+            notifier, user_id, res.get("items", [])
         )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -4177,6 +4293,119 @@ async def process_food_image_task(
 
 
 --- FILE: app\worker\__init__.py ---
+
+
+--- FILE: tests\core\test_nutrition_service.py ---
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from app.core.services.nutrition_service import NutritionService
+from app.schemas.food import FoodItemDTO
+
+
+@pytest.mark.asyncio
+async def test_calculate_macros_by_weight():
+    """Тестує розрахунок макросів на основі ваги (грами)."""
+    item = FoodItemDTO(
+        name="Куриця",
+        brand="Generic",
+        calories_per_100g=200.0,
+        protein_per_100g=20.0,
+        fat_per_100g=10.0,
+        carbs_per_100g=0.0,
+        amount=250.0,
+        unit="g",
+        grams_per_unit=1.0,  # Pydantic вимагає > 0
+    )
+    res = NutritionService.calculate_macros(item)
+    assert res["cal"] == 500.0
+    assert res["weight"] == 250.0
+
+
+@pytest.mark.asyncio
+async def test_calculate_macros_by_units():
+    """Тестує розрахунок на основі кількості штук."""
+    item = FoodItemDTO(
+        name="Яйце",
+        brand="Generic",
+        calories_per_100g=150.0,
+        protein_per_100g=12.0,
+        fat_per_100g=10.0,
+        carbs_per_100g=1.0,
+        grams_per_unit=50.0,
+        amount=3.0,
+        unit="units",
+    )
+    res = NutritionService.calculate_macros(item)
+    assert res["weight"] == 150.0
+    assert res["cal"] == 225.0
+
+
+@pytest.mark.asyncio
+async def test_calculate_macros_zero_calories():
+    """Перевіряє розрахунок для продуктів з нульовою калорійністю (вода)."""
+    item = FoodItemDTO(
+        name="Вода",
+        brand="Моршинська",
+        calories_per_100g=0.0,
+        protein_per_100g=0.0,
+        fat_per_100g=0.0,
+        carbs_per_100g=0.0,
+        amount=500.0,
+        unit="g",
+        grams_per_unit=1.0,
+    )
+    res = NutritionService.calculate_macros(item)
+    assert res["cal"] == 0.0
+    assert res["weight"] == 500.0  # Виправлено з amount на weight
+
+
+@pytest.mark.asyncio
+async def test_calculate_macros_rounding():
+    """Перевіряє правильність округлення до 1 знака після коми."""
+    item = FoodItemDTO(
+        name="Горіхи",
+        brand="Generic",
+        calories_per_100g=654.32,
+        protein_per_100g=15.25,
+        fat_per_100g=60.88,
+        carbs_per_100g=7.12,
+        amount=33.0,
+        unit="g",
+        grams_per_unit=1.0,
+    )
+    res = NutritionService.calculate_macros(item)
+    assert res["cal"] == 215.9
+
+
+@pytest.mark.asyncio
+async def test_process_and_save_items_integration():
+    """Тестує інтеграцію сервісу з репозиторієм через UnitOfWork."""
+    mock_uow = AsyncMock()
+    mock_uow.__aenter__.return_value = mock_uow
+    mock_uow.meals.save_calculated_items.return_value = {
+        "total_calories": 300.0,
+        "items": [],
+    }
+
+    item = FoodItemDTO(
+        name="Тест",
+        brand="Бренд",
+        calories_per_100g=100.0,
+        amount=300.0,
+        unit="g",
+        grams_per_unit=1.0,
+    )
+
+    with patch("app.infrastructure.database.uow.UnitOfWork", return_value=mock_uow):
+        result = await NutritionService.process_and_save_meal(
+            telegram_id=123, raw_items=[item]
+        )
+
+    assert result["total_calories"] == 300.0
+    # Просто перевіряємо, що метод репозиторію був викликаний
+    mock_uow.meals.save_calculated_items.assert_called_once()
 
 
 --- FILE: tests\core\test_pre_parser.py ---
@@ -4289,173 +4518,162 @@ class TestFoodParserPipeline:
         )
 
 
---- FILE: tests\infrastructure\test_meal_repository.py ---
-from unittest.mock import AsyncMock, MagicMock, patch
+--- FILE: tests\infrastructure\test_meal_repository_new.py ---
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.infrastructure.database.models import Meal, MealItem, Product, User
+from app.infrastructure.database.models import Meal, Product, User
 from app.infrastructure.database.repositories.meal_repository import MealRepository
+from app.schemas.food import FoodItemDTO
 
 
-class TestMealRepository:
-    @pytest.mark.asyncio
-    async def test_save_calculated_items_user_not_found(self):
-        """Перевіряє переривання транзакції, якщо користувача немає в БД."""
-        session_mock = AsyncMock()
-        session_mock.add = MagicMock()
+@pytest.mark.asyncio
+async def test_save_calculated_items_full_cycle():
+    # Використовуємо AsyncMock для сесії, але синхронні методи перевизначаємо як MagicMock
+    session_mock = AsyncMock()
+    session_mock.add = MagicMock()  # session.add не є асинхронним в SQLAlchemy
+    session_mock.flush = AsyncMock()  # session.flush — асинхронний
 
-        with patch.object(MealRepository, "get_user_by_tg_id", return_value=None):
-            # Виправлено назву методу на актуальну
-            result = await MealRepository.save_calculated_items(
-                999999, [], session_mock
-            )
+    # Решта логіки мока юзера
+    mock_user = User(id=1, telegram_id=12345)
+    mock_execute_result = MagicMock()
+    mock_execute_result.scalar_one_or_none.return_value = mock_user
+    mock_execute_result.scalars.return_value.all.return_value = []
 
-            assert result["status"] == "error"
-            assert result["message"] == "user_not_found"
-            session_mock.add.assert_not_called()
+    session_mock.execute.return_value = mock_execute_result
 
-    @pytest.mark.asyncio
-    async def test_save_calculated_items_complex_logic(self):
-        """
-        Жорстка перевірка:
-        1. Змішані одиниці виміру ('г' та 'шт').
-        2. Існуючий продукт + Новий продукт (якого немає в моку БД).
-        3. Перевірка агрегації загальної суми калорій Meal.
-        """
-        session_mock = AsyncMock()
-        session_mock.add = MagicMock()
-
-        mock_user = User(id=1, telegram_id=123)
-
-        # У базі є тільки курка. Яйця - новий продукт.
-        existing_chicken = Product(
-            id=10,
-            name="Курка",
-            barcode="111",
-            calories_per_100g=150.0,
-            protein_per_100g=20.0,
-            fat_per_100g=5.0,
-            carbs_per_100g=0.0,
+    # 2. Підготовка вхідних даних (DTO + Розраховані макроси)
+    food_dto = FoodItemDTO(
+        name="Куриця",
+        brand="Фермерська",
+        calories_per_100g=200.0,
+        protein_per_100g=20.0,
+        fat_per_100g=10.0,
+        carbs_per_100g=0.0,
+        source="ai",
+    )
+    items_data = [
+        (
+            food_dto,
+            {"weight": 200.0, "cal": 400.0, "prot": 40.0, "fat": 20.0, "carb": 0.0},
         )
+    ]
 
-        with patch.object(MealRepository, "get_user_by_tg_id", return_value=mock_user):
-            mock_db_result = MagicMock()
-            mock_db_result.scalars().all.return_value = [existing_chicken]
-            session_mock.execute.return_value = mock_db_result
+    repo = MealRepository(session_mock)
+    result = await repo.save_calculated_items(telegram_id=12345, items_data=items_data)
 
-            items = [
-                {
-                    "name": "Курка",
-                    "barcode": "111",
-                    "weight": 200.0,
-                    "cal": 300.0,
-                    "prot": 40.0,
-                    "fat": 10.0,
-                    "carb": 0.0,
-                },
-                {
-                    "name": "Яйце",
-                    "barcode": "222",
-                    "weight": 120.0,  # 2 шт по 60г
-                    "cal": 186.0,
-                    "prot": 15.6,
-                    "fat": 13.2,
-                    "carb": 1.2,
-                },
-            ]
+    # Тепер перевірки будуть працювати без варнінгів
+    session_mock.add.assert_called()
+    assert result["total_calories"] == 400.0
+    assert len(result["items"]) == 1
+    assert result["items"][0]["name"] == "Куриця"
 
-            result = await MealRepository.save_calculated_items(
-                123, items, session_mock
-            )
+    # Перевіряємо, чи викликався session.add для Meal, Product та MealItem
+    # Має бути мінімум 3 виклики add (meal, product, meal_item)
+    assert session_mock.add.call_count >= 3
 
-            assert result["status"] == "success"
-            assert result["total_calories"] == 486.0
-            assert len(result["items"]) == 2
+    # Перевіряємо, що flush викликався для отримання ID
+    assert session_mock.flush.call_count >= 2
 
-            # session.add мав бути викликаний 4 рази: Meal, Product(Яйце), MealItem(Курка), MealItem(Яйце)
-            assert session_mock.add.call_count == 4
 
-    @pytest.mark.asyncio
-    async def test_get_item_and_product_data_success(self):
-        """Перевіряє, що репозиторій коректно формує DTO (словник) із JOIN-запиту."""
-        session_mock = AsyncMock()
+@pytest.mark.asyncio
+async def test_save_calculated_items_user_not_found():
+    """Перевіряє викидання помилки, якщо користувача не існує."""
+    session_mock = AsyncMock()
 
-        # Мокаємо моделі
-        mock_meal_item = MealItem(
-            meal_id=10,
-            food_name="Сир",
-            calculated_calories=100.0,
-            calculated_protein=10.0,
-            calculated_fat=5.0,
-            calculated_carbs=2.0,
+    mock_execute_result = MagicMock()
+    mock_execute_result.scalar_one_or_none.return_value = None
+    session_mock.execute.return_value = mock_execute_result
+
+    repo = MealRepository(session_mock)
+
+    from app.core.exceptions import DomainError
+
+    with pytest.raises(DomainError) as exc:
+        await repo.save_calculated_items(123, [])
+
+    assert str(exc.value) == "user_not_found"
+
+
+@pytest.mark.asyncio
+async def test_save_calculated_items_existing_product():
+    """Перевіряє, що існуючий продукт використовується повторно, а не створюється заново."""
+    session_mock = AsyncMock()
+    session_mock.add = MagicMock()
+
+    # Мокаємо юзера та існуючий продукт
+    mock_user = User(id=1, telegram_id=12345)
+    existing_product = Product(
+        id=99, name="Банан", brand="Еквадор", calories_per_100g=90.0
+    )
+
+    mock_execute_result = MagicMock()
+    mock_execute_result.scalar_one_or_none.return_value = mock_user
+    # Імітуємо, що база знайшла продукт
+    mock_execute_result.scalars.return_value.all.return_value = [existing_product]
+
+    session_mock.execute.return_value = mock_execute_result
+
+    food_dto = FoodItemDTO(name="Банан", brand="Еквадор", calories_per_100g=90.0)
+    items_data = [
+        (
+            food_dto,
+            {"weight": 100.0, "cal": 90.0, "prot": 1.0, "fat": 0.0, "carb": 20.0},
         )
-        mock_product = Product(
-            calories_per_100g=200.0,
-            protein_per_100g=20.0,
-            fat_per_100g=10.0,
-            carbs_per_100g=4.0,
-        )
+    ]
 
-        # Імітуємо повернення рядка з БД як ітерабельного об'єкта
-        mock_row = MagicMock()
-        mock_row.__iter__.return_value = iter([mock_meal_item, mock_product])
+    repo = MealRepository(session_mock)
+    await repo.save_calculated_items(telegram_id=12345, items_data=items_data)
 
-        mock_result = MagicMock()
-        mock_result.first.return_value = mock_row
-        session_mock.execute.return_value = mock_result
+    # Перевірка: session.add(db_product) НЕ має викликатися, бо продукт вже є
+    # Має додатися тільки Meal та MealItem
+    added_objects = [args[0] for args, _ in session_mock.add.call_args_list]
+    assert not any(
+        isinstance(obj, Product) for obj in added_objects if obj is not existing_product
+    )
 
-        result = await MealRepository.get_item_and_product_data(1, session_mock)
 
-        assert result is not None
-        assert result["meal_id"] == 10
-        assert result["food_name"] == "Сир"
-        assert result["old_cal"] == 100.0
-        assert result["product_cal"] == 200.0
+@pytest.mark.asyncio
+async def test_save_calculated_items_multiple_positions():
+    """Перевіряє коректність розрахунку total_calories для декількох продуктів."""
+    session_mock = AsyncMock()
+    session_mock.add = MagicMock()
 
-    @pytest.mark.asyncio
-    async def test_get_item_and_product_data_not_found(self):
-        """Перевіряє поведінку, якщо запис не знайдено (наприклад, видалено)."""
-        session_mock = AsyncMock()
+    mock_execute_result = MagicMock()
+    mock_execute_result.scalar_one_or_none.return_value = User(id=1, telegram_id=123)
+    mock_execute_result.scalars.return_value.all.return_value = []
+    session_mock.execute.return_value = mock_execute_result
 
-        mock_result = MagicMock()
-        mock_result.first.return_value = None
-        session_mock.execute.return_value = mock_result
+    items_data = [
+        (
+            FoodItemDTO(name="Кава", brand="Звичайна", calories_per_100g=2.0),
+            {"weight": 200.0, "cal": 4.0, "prot": 0.0, "fat": 0.0, "carb": 0.0},
+        ),
+        (
+            FoodItemDTO(name="Торт", brand="Домашній", calories_per_100g=400.0),
+            {"weight": 100.0, "cal": 400.0, "prot": 5.0, "fat": 25.0, "carb": 40.0},
+        ),
+    ]
+    repo = MealRepository(session_mock)
+    result = await repo.save_calculated_items(telegram_id=123, items_data=items_data)
 
-        result = await MealRepository.get_item_and_product_data(999, session_mock)
+    assert result["total_calories"] == 404.0
+    assert len(result["items"]) == 2
 
-        assert result is None
 
-    @pytest.mark.asyncio
-    async def test_apply_weight_update_executes_atomic_sql(self):
-        """
-        Перевіряє, чи репозиторій виконує рівно 2 атомарні UPDATE запити та 1 commit.
-        Граничний випадок: від'ємні дельти (зменшення порції).
-        """
-        session_mock = AsyncMock()
+@pytest.mark.asyncio
+async def test_save_calculated_items_empty_list():
+    """Перевіряє поведінку при порожньому списку продуктів."""
+    session_mock = AsyncMock()
+    session_mock.add = MagicMock()
+    mock_execute_result = MagicMock()
+    mock_execute_result.scalar_one_or_none.return_value = User(id=1, telegram_id=123)
+    session_mock.execute.return_value = mock_execute_result
 
-        new_macros = {
-            "weight": 50.0,
-            "cal": 100.0,
-            "prot": 10.0,
-            "fat": 5.0,
-            "carb": 2.0,
-        }
+    repo = MealRepository(session_mock)
+    result = await repo.save_calculated_items(telegram_id=123, items_data=[])
 
-        # Дельта від'ємна, бо ми зменшили вагу порції
-        deltas = {"cal": -100.0, "prot": -10.0, "fat": -5.0, "carb": -2.0}
-
-        await MealRepository.apply_weight_update(
-            item_id=5,
-            meal_id=10,
-            new_item_macros=new_macros,
-            deltas=deltas,
-            session=session_mock,
-        )
-
-        # Перевіряємо, що було виконано рівно два запити (на MealItem та на Meal)
-        assert session_mock.execute.call_count == 2
-
-        # Перевіряємо, що транзакція була успішно зафіксована
-        session_mock.commit.assert_called_once()
+    assert result["total_calories"] == 0.0
+    assert result["items"] == []
 

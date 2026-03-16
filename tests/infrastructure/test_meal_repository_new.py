@@ -94,7 +94,9 @@ async def test_save_calculated_items_existing_product():
 
     session_mock.execute.return_value = mock_execute_result
 
-    food_dto = FoodItemDTO(name="Банан", brand="Еквадор", calories_per_100g=90.0)
+    food_dto = FoodItemDTO(
+        name="Банан", brand="Еквадор", calories_per_100g=90.0, source="ai"
+    )
     items_data = [
         (
             food_dto,
@@ -126,11 +128,15 @@ async def test_save_calculated_items_multiple_positions():
 
     items_data = [
         (
-            FoodItemDTO(name="Кава", brand="Звичайна", calories_per_100g=2.0),
+            FoodItemDTO(
+                name="Кава", brand="Звичайна", calories_per_100g=2.0, source="ai"
+            ),
             {"weight": 200.0, "cal": 4.0, "prot": 0.0, "fat": 0.0, "carb": 0.0},
         ),
         (
-            FoodItemDTO(name="Торт", brand="Домашній", calories_per_100g=400.0),
+            FoodItemDTO(
+                name="Торт", brand="Домашній", calories_per_100g=400.0, source="ai"
+            ),
             {"weight": 100.0, "cal": 400.0, "prot": 5.0, "fat": 25.0, "carb": 40.0},
         ),
     ]

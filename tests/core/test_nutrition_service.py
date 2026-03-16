@@ -19,6 +19,7 @@ async def test_calculate_macros_by_weight():
         amount=250.0,
         unit="g",
         grams_per_unit=1.0,  # Pydantic вимагає > 0
+        source="ai"
     )
     res = NutritionService.calculate_macros(item)
     assert res["cal"] == 500.0
@@ -38,6 +39,7 @@ async def test_calculate_macros_by_units():
         grams_per_unit=50.0,
         amount=3.0,
         unit="units",
+        source="ai"
     )
     res = NutritionService.calculate_macros(item)
     assert res["weight"] == 150.0
@@ -57,6 +59,7 @@ async def test_calculate_macros_zero_calories():
         amount=500.0,
         unit="g",
         grams_per_unit=1.0,
+        source="ai"
     )
     res = NutritionService.calculate_macros(item)
     assert res["cal"] == 0.0
@@ -76,6 +79,7 @@ async def test_calculate_macros_rounding():
         amount=33.0,
         unit="g",
         grams_per_unit=1.0,
+        source="ai"
     )
     res = NutritionService.calculate_macros(item)
     assert res["cal"] == 215.9
@@ -98,6 +102,7 @@ async def test_process_and_save_items_integration():
         amount=300.0,
         unit="g",
         grams_per_unit=1.0,
+        source="ai"
     )
 
     with patch("app.infrastructure.database.uow.UnitOfWork", return_value=mock_uow):

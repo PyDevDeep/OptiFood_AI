@@ -1,6 +1,6 @@
 import asyncio
 
-from app.core.exceptions import RecognitionFailedError
+from app.core.exceptions import DomainError, RecognitionFailedError
 from app.core.services.ai_service import AIService
 from app.core.skills.barcode import detect_barcode
 from app.core.skills.dto_builder import FoodItemMapper
@@ -23,8 +23,16 @@ class FoodOrchestrator:
 
     @classmethod
     async def process_text_log(cls, text: str, user_language: str = "uk") -> dict:
-        # 1. Делегування парсингу та нормалізації (Level 1)
-        parsed_data = FoodParserPipeline.parse_simple_query(text, locale=user_language)
+        # 1. Делегування парсингу та перехоплення сміття
+        try:
+            parsed_data = FoodParserPipeline.parse_simple_query(
+                text, locale=user_language
+            )
+        except DomainError as e:
+            if str(e) == "not_food":
+                # Миттєво перериваємо пайплайн і віддаємо команду боту відповісти "Не розпізнано"
+                raise RecognitionFailedError("recognition_failed")
+            raise e
 
         # Очищено від сміттєвих коментарів. Нормалізатор сам робить lower() та split().
         search_query = (

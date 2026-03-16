@@ -8,6 +8,7 @@ from app.core.constants import (
     PARSER_UNITS,
     UNIT_MAPPINGS,
 )
+from app.core.exceptions import DomainError
 from app.core.skills.text_normalizer import normalizer
 
 
@@ -128,13 +129,21 @@ class FoodParserPipeline:
     @classmethod
     def parse_simple_query(cls, text: str, locale: str = "uk") -> dict | None:
         """Головний метод конвеєра, який викликає Orchestrator."""
+
+        # 0. Cheap Edge Filter: Якщо в тексті немає жодної літери — це не їжа.
+        # Викидаємо помилку, щоб оркестратор миттєво перервав роботу і не викликав LLM.
+        if not any(char.isalpha() for char in text):
+            raise DomainError("not_food")
+
         processed_text = cls.preprocess(text)
         if not processed_text:
             return None
 
         # 1. Блокуємо сміття ДО будь-якого парсингу
         if any(fw in processed_text for fw in FALLBACK_KEYWORDS):
-            return None
+            raise DomainError(
+                "not_food"
+            )  # Тут ТЕЖ краще кидати помилку замість None, щоб LLM не обробляла слова-паразити!
 
         parsed = cls.regex_parse(processed_text, locale)
 
@@ -143,7 +152,7 @@ class FoodParserPipeline:
             # Якщо в тексті є хоч одна цифра - значить регулярка забракувала його свідомо (напр. вага 0). Віддаємо LLM.
             has_digits = bool(re.search(r"\d", processed_text))
             if has_digits:
-                return None
+                return None  # Ось тут None - це правильний сигнал для оркестратора: "передай в LLM"
 
             # Захист від арифметики, спецсимволів та текстових дробів
             if re.search(r"[-+/*]", processed_text) or "пів " in processed_text:

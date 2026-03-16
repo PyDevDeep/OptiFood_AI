@@ -41,7 +41,7 @@ class Settings(BaseSettings):
 
     # App Settings
     ENVIRONMENT: str = "development"
-    LOG_LEVEL: str = "INFO"
+    LOG_LEVEL: str = "development"
     SENTRY_DSN: str | None = None
 
     model_config = SettingsConfigDict(

@@ -59,7 +59,10 @@ async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
 async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nContext):
     if not message.text or not message.from_user:
         return
-
+    if message.text.startswith('/'):
+        await state.clear()
+        return await message.answer(i18n.get("settings-error")) # Або додай i18n ключ "action-canceled"
+    
     try:
         goal = int(message.text.strip())
         # Валідація на рівні контролера (хендлера) до походу в БД
@@ -69,16 +72,18 @@ async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nCo
         return await message.answer(i18n.get("settings-invalid-goal"))
 
     try:
-        # Видалено uow. Виклик чистого сервісу.
         await UserService.update_calorie_goal(message.from_user.id, goal)
         await message.answer(i18n.get("settings-success", goal=goal))
+        await state.clear()
     except DomainError as e:
         if str(e) == "invalid_goal":
             await message.answer(i18n.get("settings-invalid-goal"))
         else:
             await message.answer(i18n.get("settings-error"))
-    finally:
-        await state.clear()
+        await state.clear() # Скидаємо при відмові бізнес-логіки
+    except Exception as e:
+        await state.clear() # Запобігаємо нескінченному зависанню при збоях інфраструктури
+        raise e
 
 
 @router.message(Command("log"))

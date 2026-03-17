@@ -81,7 +81,6 @@ error-internal-voice = ❌ An internal error occurred while processing audio.
 error-internal-image = ❌ An internal error occurred while processing the photo.
 meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }g)
    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
-error-recognition_failed = ❌ Could not recognize the food. Are you sure it's edible? Try describing it differently.
 kb-cancel = ❌ Cancel
 fallback-brand-ai = 🤖 AI
 fallback-unknown-product = ❓ Unknown Product
@@ -91,4 +90,10 @@ error-user_not_found = ⚠️ **Profile not found.**
     It seems you are not registered yet or your data has been updated.
     Please press /start to set up your account and get started! 🍎
 meal-updated = 🔄 <b>Meal updated:</b>
-error-vision_recognition_failed = 🤷‍♂️ Oops! I couldn't identify any food here. Please try a clearer photo or type the dish name manually.
+# Помилки розпізнавання (проблема в даних)
+error-recognition_failed = ❌ Не вдалося розпізнати їжу. Спробуй описати інакше або перевір мікрофон.
+error-no_valid_items = ❌ У запиті не знайдено жодного продукту.
+error-vision_recognition_failed = 🤷‍♂️ На жаль, штучний інтелект не зміг розпізнати їжу на цьому фото. Спробуй зробити більш чіткий знімок або опиши страву текстом.
+# Системні помилки (проблема в коді/сервері)
+error-internal_error = ❌ Ой! Щось пішло не так на наших серверах. Ми вже це лагодимо, спробуй за хвилину.
+error-data_integrity_error = ❌ Помилка цілісності даних. Зверніться в підтримку.

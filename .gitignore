@@ -23,6 +23,7 @@ VS Code settings
 Logs
 logs/
 *.log
+media/
 
 OS generated files
 .DS_Store

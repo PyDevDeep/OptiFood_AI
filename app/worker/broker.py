@@ -4,12 +4,23 @@ from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
 
 from app.config import settings
 
+
+def before_send(event, hint):
+    if "exc_info" in hint:
+        exc_type, exc_value, tb = hint["exc_info"]
+        # Можна додати імпорт HTTPException або просто перевіряти атрибут status_code
+        if hasattr(exc_value, "status_code") and exc_value.status_code == 404:
+            return None
+    return event
+
+
 # 1. Ініціалізація Sentry на рівні процесу воркера
 if settings.SENTRY_DSN:
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
         traces_sample_rate=1.0,
+        before_send=before_send,
     )
 
 
@@ -28,7 +39,7 @@ class SentryMiddleware(TaskiqMiddleware):
                 scope.set_tag("task_name", message.task_name)
                 # Відправляємо помилку в дашборд Sentry
                 sentry_sdk.capture_exception(exception)
-    
+
 
 redis_url = f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/0"
 

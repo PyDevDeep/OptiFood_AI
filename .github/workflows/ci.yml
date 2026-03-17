@@ -57,7 +57,7 @@ jobs:
       # Деконструкція: Pydantic Settings впаде при старті, якщо не знайде обов'язкових змінних.
       # Ми підкидаємо йому фейкові токени та реальні доступи до піднятих вище сервісів.
       env:
-        TELEGRAM_BOT_TOKEN: "fake_token_for_tests_only"
+        TELEGRAM_BOT_TOKEN: "fake_token"
         WEBHOOK_URL: "https://fake.url"
         POSTGRES_USER: postgres
         POSTGRES_PASSWORD: postgres
@@ -67,5 +67,11 @@ jobs:
         REDIS_HOST: localhost
         REDIS_PORT: 6379
         OPENAI_API_KEY: "fake_openai_key"
+        ENVIRONMENT: development
+        # Виправлення: Pydantic вимагає НЕ порожні значення для обов'язкових полів
+        PINECONE_API_KEY: "fake_pinecone_key"
+        PINECONE_INDEX_HOST: "https://fake-index.pinecone.io"
+        DATABASE_URL: "postgresql+asyncpg://postgres:postgres@localhost:5432/optifood_test"
+        SENTRY_DSN: "https://fake@sentry.io/1"
       run: |
         pytest tests/ -v

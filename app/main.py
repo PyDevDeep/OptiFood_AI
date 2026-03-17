@@ -10,7 +10,7 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import Update
 from aiogram_i18n import I18nMiddleware
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from redis.asyncio import Redis
 
 # Імпорти роутерів та мідлварів
@@ -26,14 +26,29 @@ from app.worker.broker import broker
 logging.basicConfig(
     level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    handlers=[
+        logging.FileHandler("/app/logs/api.log"),  # Пишемо у файл
+        logging.StreamHandler(),  # І в консоль Docker
+    ],
 )
 logger = logging.getLogger(__name__)
+
+
+def before_send(event, hint):
+    if "exc_info" in hint:
+        exc_type, exc_value, tb = hint["exc_info"]
+        # Перевіряємо, чи це помилка 404
+        if isinstance(exc_value, HTTPException) and exc_value.status_code == 404:
+            return None  # Повертаємо None, щоб Sentry ігнорував подію
+    return event
+
 
 if settings.SENTRY_DSN:
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
         traces_sample_rate=1.0,
+        before_send=before_send,
     )
 
 # 2. ІНІЦІАЛІЗАЦІЯ БОТА ТА FSM

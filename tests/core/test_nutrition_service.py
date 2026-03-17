@@ -1,9 +1,9 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from app.core.services.nutrition_service import NutritionService
-from app.schemas.food import FoodItemDTO
+from app.schemas.food import FoodItemDTO, MealItemResponseDTO, MealResponseDTO
 
 
 @pytest.mark.asyncio
@@ -19,7 +19,7 @@ async def test_calculate_macros_by_weight():
         amount=250.0,
         unit="g",
         grams_per_unit=1.0,  # Pydantic вимагає > 0
-        source="ai"
+        source="ai",
     )
     res = NutritionService.calculate_macros(item)
     assert res["cal"] == 500.0
@@ -39,7 +39,7 @@ async def test_calculate_macros_by_units():
         grams_per_unit=50.0,
         amount=3.0,
         unit="units",
-        source="ai"
+        source="ai",
     )
     res = NutritionService.calculate_macros(item)
     assert res["weight"] == 150.0
@@ -59,7 +59,7 @@ async def test_calculate_macros_zero_calories():
         amount=500.0,
         unit="g",
         grams_per_unit=1.0,
-        source="ai"
+        source="ai",
     )
     res = NutritionService.calculate_macros(item)
     assert res["cal"] == 0.0
@@ -79,7 +79,7 @@ async def test_calculate_macros_rounding():
         amount=33.0,
         unit="g",
         grams_per_unit=1.0,
-        source="ai"
+        source="ai",
     )
     res = NutritionService.calculate_macros(item)
     assert res["cal"] == 215.9
@@ -87,13 +87,26 @@ async def test_calculate_macros_rounding():
 
 @pytest.mark.asyncio
 async def test_process_and_save_items_integration():
-    """Тестує інтеграцію сервісу з репозиторієм через UnitOfWork."""
+    """Тестує інтеграцію сервісу з репозиторіями через переданий UnitOfWork."""
     mock_uow = AsyncMock()
-    mock_uow.__aenter__.return_value = mock_uow
-    mock_uow.meals.save_calculated_items.return_value = {
-        "total_calories": 300.0,
-        "items": [],
-    }
+
+    # 1. Мокаємо перевірку юзера
+    mock_user = MagicMock(id=1)
+    mock_uow.users.get_by_telegram_id.return_value = mock_user
+
+    # 2. Мокаємо створення/отримання продуктів
+    mock_product = MagicMock(id=99)
+    mock_uow.products.get_or_create_bulk.return_value = {"nm_Тест": mock_product}
+
+    # 3. Мокаємо відповідь запису прийому їжі (тепер це DTO)
+    mock_uow.meals.create_meal_with_items.return_value = MealResponseDTO(
+        meal_id=1,
+        total_calories=300.0,
+        total_protein=0.0,
+        total_fat=0.0,
+        total_carbs=0.0,
+        items=[],
+    )
 
     item = FoodItemDTO(
         name="Тест",
@@ -102,14 +115,16 @@ async def test_process_and_save_items_integration():
         amount=300.0,
         unit="g",
         grams_per_unit=1.0,
-        source="ai"
+        source="ai",
     )
 
-    with patch("app.infrastructure.database.uow.UnitOfWork", return_value=mock_uow):
-        result = await NutritionService.process_and_save_meal(
-            telegram_id=123, raw_items=[item]
-        )
+    # 4. Викликаємо сервіс, ЯВНО передаючи mock_uow
+    result = await NutritionService.process_and_save_meal(
+        uow=mock_uow, telegram_id=123, raw_items=[item]
+    )
 
-    assert result["total_calories"] == 300.0
-    # Просто перевіряємо, що метод репозиторію був викликаний
-    mock_uow.meals.save_calculated_items.assert_called_once()
+    # 5. Перевіряємо атрибут DTO (через крапку)
+    assert result.total_calories == 300.0
+
+    # 6. Перевіряємо, чи викликався правильний новий метод репозиторію
+    mock_uow.meals.create_meal_with_items.assert_called_once()

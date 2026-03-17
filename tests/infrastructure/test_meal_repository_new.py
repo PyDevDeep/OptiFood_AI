@@ -2,162 +2,114 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.infrastructure.database.models import Meal, Product, User
+from app.infrastructure.database.models import Meal, MealItem
 from app.infrastructure.database.repositories.meal_repository import MealRepository
-from app.schemas.food import FoodItemDTO
+from app.schemas.food import MealItemResponseDTO, MealResponseDTO
 
 
 @pytest.mark.asyncio
-async def test_save_calculated_items_full_cycle():
-    # Використовуємо AsyncMock для сесії, але синхронні методи перевизначаємо як MagicMock
+async def test_create_meal_with_items_success():
+    """Перевіряє, що репозиторій коректно створює Meal та MealItem і зберігає їх у БД."""
     session_mock = AsyncMock()
-    session_mock.add = MagicMock()  # session.add не є асинхронним в SQLAlchemy
-    session_mock.flush = AsyncMock()  # session.flush — асинхронний
+    session_mock.add = MagicMock()  # session.add є синхронним
+    session_mock.flush = AsyncMock()
 
-    # Решта логіки мока юзера
-    mock_user = User(id=1, telegram_id=12345)
-    mock_execute_result = MagicMock()
-    mock_execute_result.scalar_one_or_none.return_value = mock_user
-    mock_execute_result.scalars.return_value.all.return_value = []
+    repo = MealRepository(session_mock)
 
-    session_mock.execute.return_value = mock_execute_result
-
-    # 2. Підготовка вхідних даних (DTO + Розраховані макроси)
-    food_dto = FoodItemDTO(
-        name="Куриця",
-        brand="Фермерська",
-        calories_per_100g=200.0,
-        protein_per_100g=20.0,
-        fat_per_100g=10.0,
-        carbs_per_100g=0.0,
-        source="ai",
+    # Імітуємо відповідь методу get_full_meal_dict, щоб не мокати складні SQL-селекти
+    expected_dto = MealResponseDTO(
+        meal_id=1,
+        total_calories=400.0,
+        total_protein=40.0,
+        total_fat=20.0,
+        total_carbs=0.0,
+        items=[
+            MealItemResponseDTO(
+                id=1,
+                name="Куриця",
+                weight=200.0,
+                cal=400.0,
+                prot=40.0,
+                fat=20.0,
+                carb=0.0,
+            )
+        ],
     )
+    repo.get_full_meal = AsyncMock(return_value=expected_dto)
+
+    meal_totals = {"cal": 400.0, "prot": 40.0, "fat": 20.0, "carb": 0.0}
     items_data = [
-        (
-            food_dto,
-            {"weight": 200.0, "cal": 400.0, "prot": 40.0, "fat": 20.0, "carb": 0.0},
-        )
+        {
+            "product_id": 99,
+            "name": "Куриця",
+            "weight": 200.0,
+            "cal": 400.0,
+            "prot": 40.0,
+            "fat": 20.0,
+            "carb": 0.0,
+        }
     ]
 
-    repo = MealRepository(session_mock)
-    result = await repo.save_calculated_items(telegram_id=12345, items_data=items_data)
+    result = await repo.create_meal_with_items(
+        user_id=1, meal_totals=meal_totals, items_data=items_data
+    )
 
-    # Тепер перевірки будуть працювати без варнінгів
-    session_mock.add.assert_called()
-    assert result["total_calories"] == 400.0
-    assert len(result["items"]) == 1
-    assert result["items"][0]["name"] == "Куриця"
+    # 1. Перевірка кількості викликів до БД
+    assert session_mock.add.call_count == 2  # 1 Meal + 1 MealItem
+    assert session_mock.flush.call_count == 2
 
-    # Перевіряємо, чи викликався session.add для Meal, Product та MealItem
-    # Має бути мінімум 3 виклики add (meal, product, meal_item)
-    assert session_mock.add.call_count >= 3
+    # 2. Перевірка правильності створених ORM об'єктів
+    added_objects = [call.args[0] for call in session_mock.add.call_args_list]
 
-    # Перевіряємо, що flush викликався для отримання ID
-    assert session_mock.flush.call_count >= 2
+    meal_obj = added_objects[0]
+    assert isinstance(meal_obj, Meal)
+    assert meal_obj.user_id == 1
+    assert meal_obj.total_calories == 400.0
 
+    meal_item_obj = added_objects[1]
+    assert isinstance(meal_item_obj, MealItem)
+    assert meal_item_obj.product_id == 99
+    assert meal_item_obj.food_name == "Куриця"
 
-@pytest.mark.asyncio
-async def test_save_calculated_items_user_not_found():
-    """Перевіряє викидання помилки, якщо користувача не існує."""
-    session_mock = AsyncMock()
-
-    mock_execute_result = MagicMock()
-    mock_execute_result.scalar_one_or_none.return_value = None
-    session_mock.execute.return_value = mock_execute_result
-
-    repo = MealRepository(session_mock)
-
-    from app.core.exceptions import DomainError
-
-    with pytest.raises(DomainError) as exc:
-        await repo.save_calculated_items(123, [])
-
-    assert str(exc.value) == "user_not_found"
+    # 3. Перевірка контракту повернення
+    assert result == expected_dto
 
 
 @pytest.mark.asyncio
-async def test_save_calculated_items_existing_product():
-    """Перевіряє, що існуючий продукт використовується повторно, а не створюється заново."""
+async def test_create_meal_multiple_items():
+    """Перевіряє збереження прийому їжі з декількома інгредієнтами."""
     session_mock = AsyncMock()
     session_mock.add = MagicMock()
+    session_mock.flush = AsyncMock()
 
-    # Мокаємо юзера та існуючий продукт
-    mock_user = User(id=1, telegram_id=12345)
-    existing_product = Product(
-        id=99, name="Банан", brand="Еквадор", calories_per_100g=90.0
-    )
+    repo = MealRepository(session_mock)
+    repo.get_full_meal = AsyncMock()
 
-    mock_execute_result = MagicMock()
-    mock_execute_result.scalar_one_or_none.return_value = mock_user
-    # Імітуємо, що база знайшла продукт
-    mock_execute_result.scalars.return_value.all.return_value = [existing_product]
-
-    session_mock.execute.return_value = mock_execute_result
-
-    food_dto = FoodItemDTO(
-        name="Банан", brand="Еквадор", calories_per_100g=90.0, source="ai"
-    )
+    meal_totals = {"cal": 500.0, "prot": 10.0, "fat": 20.0, "carb": 30.0}
     items_data = [
-        (
-            food_dto,
-            {"weight": 100.0, "cal": 90.0, "prot": 1.0, "fat": 0.0, "carb": 20.0},
-        )
+        {
+            "product_id": 1,
+            "name": "Продукт 1",
+            "weight": 100,
+            "cal": 100,
+            "prot": 1,
+            "fat": 1,
+            "carb": 1,
+        },
+        {
+            "product_id": 2,
+            "name": "Продукт 2",
+            "weight": 200,
+            "cal": 400,
+            "prot": 9,
+            "fat": 19,
+            "carb": 29,
+        },
     ]
 
-    repo = MealRepository(session_mock)
-    await repo.save_calculated_items(telegram_id=12345, items_data=items_data)
-
-    # Перевірка: session.add(db_product) НЕ має викликатися, бо продукт вже є
-    # Має додатися тільки Meal та MealItem
-    added_objects = [args[0] for args, _ in session_mock.add.call_args_list]
-    assert not any(
-        isinstance(obj, Product) for obj in added_objects if obj is not existing_product
+    await repo.create_meal_with_items(
+        user_id=1, meal_totals=meal_totals, items_data=items_data
     )
 
-
-@pytest.mark.asyncio
-async def test_save_calculated_items_multiple_positions():
-    """Перевіряє коректність розрахунку total_calories для декількох продуктів."""
-    session_mock = AsyncMock()
-    session_mock.add = MagicMock()
-
-    mock_execute_result = MagicMock()
-    mock_execute_result.scalar_one_or_none.return_value = User(id=1, telegram_id=123)
-    mock_execute_result.scalars.return_value.all.return_value = []
-    session_mock.execute.return_value = mock_execute_result
-
-    items_data = [
-        (
-            FoodItemDTO(
-                name="Кава", brand="Звичайна", calories_per_100g=2.0, source="ai"
-            ),
-            {"weight": 200.0, "cal": 4.0, "prot": 0.0, "fat": 0.0, "carb": 0.0},
-        ),
-        (
-            FoodItemDTO(
-                name="Торт", brand="Домашній", calories_per_100g=400.0, source="ai"
-            ),
-            {"weight": 100.0, "cal": 400.0, "prot": 5.0, "fat": 25.0, "carb": 40.0},
-        ),
-    ]
-    repo = MealRepository(session_mock)
-    result = await repo.save_calculated_items(telegram_id=123, items_data=items_data)
-
-    assert result["total_calories"] == 404.0
-    assert len(result["items"]) == 2
-
-
-@pytest.mark.asyncio
-async def test_save_calculated_items_empty_list():
-    """Перевіряє поведінку при порожньому списку продуктів."""
-    session_mock = AsyncMock()
-    session_mock.add = MagicMock()
-    mock_execute_result = MagicMock()
-    mock_execute_result.scalar_one_or_none.return_value = User(id=1, telegram_id=123)
-    session_mock.execute.return_value = mock_execute_result
-
-    repo = MealRepository(session_mock)
-    result = await repo.save_calculated_items(telegram_id=123, items_data=[])
-
-    assert result["total_calories"] == 0.0
-    assert result["items"] == []
+    # 1 Meal + 2 MealItems
+    assert session_mock.add.call_count == 3

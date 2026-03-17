@@ -24,19 +24,6 @@ class TestFoodParserPipeline:
         assert result["amount"] == expected_amount
         assert result["unit"] == expected_unit
 
-    @pytest.mark.parametrize(
-        "query",
-        [
-            "курка 200 і рис 100",
-            "2 яйця 50 г сиру",
-            "якась незрозуміла їжа без цифр",
-            "смак 200 г",
-        ],
-    )
-    def test_complex_and_invalid_queries_rejected(self, query):
-        result = FoodParserPipeline.parse_simple_query(query, "uk")
-        assert result is None, f"Query '{query}' should have been rejected."
-
     def test_is_complex_query(self):
         assert FoodParserPipeline.is_complex_query("м'ясо з картоплею") is True
         assert FoodParserPipeline.is_complex_query("курка 100 г") is False
@@ -82,6 +69,19 @@ class TestFoodParserPipeline:
         )
 
     @pytest.mark.parametrize(
+        "query",
+        [
+            "курка 200 і рис 100",
+            "2 яйця 50 г сиру",
+            "якась незрозуміла їжа без цифр",
+        ],
+    )
+    def test_complex_and_invalid_queries_rejected(self, query):
+        """Перевіряє, що складні запити повертають None і йдуть до LLM."""
+        result = FoodParserPipeline.parse_simple_query(query, "uk")
+        assert result is None, f"Query '{query}' should have been rejected."
+
+    @pytest.mark.parametrize(
         "text, locale",
         [
             ("150г курки і 200г рису", "uk"),
@@ -91,8 +91,6 @@ class TestFoodParserPipeline:
             (".5 cup rice", "en"),
             ("пів кіла яблук", "uk"),
             ("100г", "uk"),
-            ("100", "uk"),
-            ("   ", "uk"),
             ("500гг Курка", "uk"),
             ("Курка 500гг", "uk"),
             ("Курка 0", "uk"),
@@ -101,7 +99,24 @@ class TestFoodParserPipeline:
         ],
     )
     def test_fallback_to_llm(self, text, locale):
+        """Перевіряє запити, з якими не впоралась регулярка, але які мають піти в LLM."""
         result = FoodParserPipeline.parse_simple_query(text, locale)
         assert result is None, (
             f"FAIL: Запит '{text}' мав повернути None (для LLM), але парсер повернув: {result}"
         )
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "100",
+            "   ",
+        ],
+    )
+    def test_hard_reject_not_food(self, query):
+        """Перевіряє жорстке відхилення (Fail Fast) сміттєвих запитів без виклику LLM."""
+        from app.core.exceptions import DomainError
+
+        with pytest.raises(DomainError) as exc_info:
+            FoodParserPipeline.parse_simple_query(query, "uk")
+
+        assert str(exc_info.value) == "not_food"

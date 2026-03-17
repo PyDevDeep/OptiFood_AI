@@ -139,11 +139,9 @@ class FoodParserPipeline:
         if not processed_text:
             return None
 
-        # 1. Блокуємо сміття ДО будь-якого парсингу
+        # 1. Складні бренди та абстракції ДО будь-якого парсингу
         if any(fw in processed_text for fw in FALLBACK_KEYWORDS):
-            raise DomainError(
-                "not_food"
-            )  # Тут ТЕЖ краще кидати помилку замість None, щоб LLM не обробляла слова-паразити!
+            return None  # Повертаємо None, щоб гарантовано відправити запит до LLM
 
         parsed = cls.regex_parse(processed_text, locale)
 

@@ -32,3 +32,22 @@ class FoodItemDTO(BaseModel):
         if v is not None:
             return v.strip() or None
         return v
+
+
+class MealItemResponseDTO(BaseModel):
+    id: int
+    name: str
+    weight: float
+    cal: float
+    prot: float
+    fat: float
+    carb: float
+
+
+class MealResponseDTO(BaseModel):
+    meal_id: int
+    total_calories: float
+    total_protein: float
+    total_fat: float
+    total_carbs: float
+    items: list[MealItemResponseDTO]

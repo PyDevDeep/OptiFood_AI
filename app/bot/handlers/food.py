@@ -18,6 +18,8 @@ from app.core.exceptions import DomainError
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.core.services.task_service import TaskService
+from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import UIBuilder
 
 router = Router()
@@ -131,11 +133,13 @@ async def process_weight_selection(
         return
 
     try:
-        result = await NutritionService.save_custom_weight(
-            callback.from_user.id, product_info, weight
-        )
+        # Відкриваємо транзакцію для запису кастомної ваги
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            result = await NutritionService.save_custom_weight(
+                uow, callback.from_user.id, product_info, weight
+            )
 
-        # --- ВИПРАВЛЕНО: Використовуємо UIBuilder замість ручного тексту ---
+        # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale
         )
@@ -174,16 +178,17 @@ async def process_custom_weight_text(
         await state.clear()
         return
     try:
-        result = await NutritionService.save_custom_weight(
-            message.from_user.id, product_info, weight
-        )
+        # Відкриваємо транзакцію для запису кастомної ваги
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            result = await NutritionService.save_custom_weight(
+                uow, message.from_user.id, product_info, weight
+            )
 
-        # --- ВИПРАВЛЕНО: Використовуємо UIBuilder ---
+        # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale
         )
         await message.answer(text, reply_markup=keyboard)
-
     except DomainError as e:
         try:
             error_msg = i18n.get(f"error-{str(e)}")
@@ -259,19 +264,22 @@ async def process_edit_weight_selection(
         return
 
     try:
-        updated_meal = await NutritionService.update_item_weight(item_id, new_weight)
-
+        # Відкриваємо транзакцію для оновлення ваги існуючого запису
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            updated_meal = await NutritionService.update_item_weight(
+                uow, item_id, new_weight
+            )
         lines = [i18n.get("meal-updated"), ""]
-        for item in updated_meal["items"]:
+        for item in updated_meal.items:
             lines.append(
                 i18n.get(
                     "meal-item-row",
-                    name=item["name"],
-                    weight=item["weight"],
-                    cal=item["cal"],
-                    prot=item["prot"],
-                    fat=item["fat"],
-                    carb=item["carb"],
+                    name=item.name,
+                    weight=item.weight,
+                    cal=item.cal,
+                    prot=item.prot,
+                    fat=item.fat,
+                    carb=item.carb,
                 )
             )
 
@@ -279,15 +287,17 @@ async def process_edit_weight_selection(
         lines.append(
             i18n.get(
                 "total-per-meal",
-                cals=updated_meal["total_calories"],
-                prot=updated_meal["total_protein"],
-                fat=updated_meal["total_fat"],
-                carb=updated_meal["total_carbs"],
+                cals=updated_meal.total_calories,
+                prot=updated_meal.total_protein,
+                fat=updated_meal.total_fat,
+                carb=updated_meal.total_carbs,
             )
         )
 
         keyboard = get_edit_meal_keyboard(
-            updated_meal["items"], _get=i18n.get, locale=i18n.locale
+            [item.model_dump() for item in updated_meal.items],
+            _get=i18n.get,
+            locale=i18n.locale,
         )
 
         # Оновлюємо оригінальну картку (вона і є callback.message)
@@ -350,19 +360,23 @@ async def process_edit_meal_weight_text(
         return
 
     try:
-        updated_meal = await NutritionService.update_item_weight(item_id, new_weight)
+        # Відкриваємо транзакцію для оновлення ваги існуючого запису
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            updated_meal = await NutritionService.update_item_weight(
+                uow, item_id, new_weight
+            )
 
         lines = [i18n.get("meal-updated"), ""]
-        for item in updated_meal["items"]:
+        for item in updated_meal.items:
             lines.append(
                 i18n.get(
                     "meal-item-row",
-                    name=item["name"],
-                    weight=item["weight"],
-                    cal=item["cal"],
-                    prot=item["prot"],
-                    fat=item["fat"],
-                    carb=item["carb"],
+                    name=item.name,
+                    weight=item.weight,
+                    cal=item.cal,
+                    prot=item.prot,
+                    fat=item.fat,
+                    carb=item.carb,
                 )
             )
 
@@ -370,15 +384,17 @@ async def process_edit_meal_weight_text(
         lines.append(
             i18n.get(
                 "total-per-meal",
-                cals=updated_meal["total_calories"],
-                prot=updated_meal["total_protein"],
-                fat=updated_meal["total_fat"],
-                carb=updated_meal["total_carbs"],
+                cals=updated_meal.total_calories,
+                prot=updated_meal.total_protein,
+                fat=updated_meal.total_fat,
+                carb=updated_meal.total_carbs,
             )
         )
 
         keyboard = get_edit_meal_keyboard(
-            updated_meal["items"], _get=i18n.get, locale=i18n.locale
+            [item.model_dump() for item in updated_meal.items],
+            _get=i18n.get,
+            locale=i18n.locale,
         )
 
         # 1. Видаляємо повідомлення юзера з цифрою

@@ -113,9 +113,13 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             await bot.send_message(chat_id, text, reply_markup=keyboard)
 
         elif event == "meal_saved":
-            # Передаємо _get у білдер
+            from app.schemas.food import MealResponseDTO
+
+            # Відновлюємо жорсткий контракт із JSON-словника
+            meal_dto = MealResponseDTO(**payload["result"])
+
             text, keyboard = UIBuilder.build_success_meal_response(
-                payload["result"], _get, locale
+                meal_dto, _get, locale
             )
             await bot.send_message(chat_id, text, reply_markup=keyboard)
 

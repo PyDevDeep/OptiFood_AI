@@ -11,6 +11,8 @@ from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
+from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import TelegramFormatter
 
 # Створюємо роутер для спільних команд
@@ -31,7 +33,8 @@ async def cmd_start(message: Message, state: FSMContext, i18n: I18nContext):
         "language_code": message.from_user.language_code,
     }
     # I18nContext автоматично визначив мову користувача і підставив переклад!
-    user_dto, is_new = await UserService.get_or_create_user(user_data)
+    async with UnitOfWork(AsyncSessionLocal) as uow:
+        user_dto, is_new = await UserService.get_or_create_user(uow, user_data)
 
     if is_new:
         await message.answer(i18n.get("start-welcome-new"))
@@ -76,7 +79,8 @@ async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nCo
         return await message.answer(i18n.get("settings-invalid-goal"))
 
     try:
-        await UserService.update_calorie_goal(message.from_user.id, goal)
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            await UserService.update_calorie_goal(uow, message.from_user.id, goal)
         await message.answer(i18n.get("settings-success", goal=goal))
         await state.clear()
     except DomainError as e:
@@ -99,8 +103,10 @@ async def cmd_log(message: Message, i18n: I18nContext):
         return
 
     try:
-        # Видалено uow. Виклик чистого сервісу.
-        stats = await AnalyticsService.get_daily_statistics(message.from_user.id)
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            stats = await AnalyticsService.get_daily_statistics(
+                uow, message.from_user.id
+            )
     except DomainError:
         return await message.answer(i18n.get("log-user-not-found"))
 

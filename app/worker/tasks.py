@@ -10,6 +10,8 @@ from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import NutritionService
 from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
 from app.infrastructure.cache.redis_client import redis_client
+from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 
 logger = logging.getLogger(__name__)
@@ -61,10 +63,9 @@ class FoodTaskCoordinator:
 
     @staticmethod
     async def save_and_notify(
-        notifier: TaskNotifier, user_id: int, items: list
+        uow, notifier: TaskNotifier, user_id: int, items: list
     ) -> None:
-        # Воркер більше не керує транзакціями. Тільки чиста делегація.
-        result = await NutritionService.process_and_save_meal(user_id, items)
+        result = await NutritionService.process_and_save_meal(uow, user_id, items)
         await notifier.emit("meal_saved", result=result)
 
     @staticmethod
@@ -100,19 +101,18 @@ async def worker_startup_event(state) -> None:
 @broker.task(task_name="process_food_text_task")
 async def process_food_text_task(
     text: str,
-    user_id: int,  # <-- ДОДАТИ ЦЕЙ РЯДОК
+    user_id: int,
     user_language: str,
     chat_id: int,
     message_id: int,
 ) -> None:
-    # --- ШТУЧНА ПОМИЛКА ДЛЯ ТЕСТУ SENTRY ---
-    # raise RuntimeError("SENTRY WORKER TEST CRASH: TaskIQ Integration")
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
-        res = await FoodOrchestrator.process_text_log(text, user_language)
-        await FoodTaskCoordinator.save_and_notify(
-            notifier, user_id, res.get("items", [])
-        )
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            res = await FoodOrchestrator.process_text_log(uow, text, user_language)
+            await FoodTaskCoordinator.save_and_notify(
+                uow, notifier, user_id, res.get("items", [])
+            )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
 
@@ -128,14 +128,18 @@ async def process_food_voice_task(
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         voice_bytes = await MediaService.get_file_bytes(file_path)
-        res = await FoodOrchestrator.process_voice_log(voice_bytes, user_language)
 
-        if text := res.get("transcribed_text"):
-            await notifier.emit("voice_transcribed", text=text)
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            res = await FoodOrchestrator.process_voice_log(
+                uow, voice_bytes, user_language
+            )
 
-        await FoodTaskCoordinator.save_and_notify(
-            notifier, user_id, res.get("items", [])
-        )
+            if text := res.get("transcribed_text"):
+                await notifier.emit("voice_transcribed", text=text)
+
+            await FoodTaskCoordinator.save_and_notify(
+                uow, notifier, user_id, res.get("items", [])
+            )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     finally:
@@ -153,15 +157,19 @@ async def process_food_image_task(
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         img_bytes = await MediaService.get_file_bytes(file_path)
-        res = await FoodOrchestrator.process_image_log(img_bytes, user_language)
 
-        if res.get("barcode_found"):
-            await notifier.emit("barcode_found", product=res.get("product"))
-            return
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            res = await FoodOrchestrator.process_image_log(
+                uow, img_bytes, user_language
+            )
 
-        await FoodTaskCoordinator.save_and_notify(
-            notifier, user_id, res.get("items", [])
-        )
+            if res.get("barcode_found"):
+                await notifier.emit("barcode_found", product=res.get("product"))
+                return
+
+            await FoodTaskCoordinator.save_and_notify(
+                uow, notifier, user_id, res.get("items", [])
+            )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     finally:

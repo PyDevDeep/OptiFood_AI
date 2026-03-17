@@ -25,7 +25,7 @@ class FuzzyProductIndex:
         """
         logger.info(f"Завантаження Топ-{limit} продуктів у Fuzzy Index...")
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            items = await uow.meals.get_top_products_for_cache(limit=limit)
+            items = await uow.products.get_top_products_for_cache(limit=limit)
 
             cls._index = {item[0]: item[1].lower() for item in items}
 

@@ -1,6 +1,9 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.infrastructure.database.repositories.meal_repository import MealRepository
+from app.infrastructure.database.repositories.product_repository import (
+    ProductRepository,
+)
 from app.infrastructure.database.repositories.user_repository import UserRepository
 
 
@@ -15,6 +18,7 @@ class UnitOfWork:
         # Ініціалізація репозиторіїв із прив'язкою до поточної сесії
         self.meals = MealRepository(self.session)
         self.users = UserRepository(self.session)
+        self.products = ProductRepository(self.session)
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):

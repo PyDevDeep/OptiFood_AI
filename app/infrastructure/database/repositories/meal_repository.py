@@ -3,9 +3,8 @@ from datetime import date
 from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import DomainError
 from app.infrastructure.database.models import Meal, MealItem, Product, User
-from app.schemas.food import FoodItemDTO
+from app.schemas.food import FoodItemDTO, MealItemResponseDTO, MealResponseDTO
 
 
 class MealRepository:
@@ -20,163 +19,6 @@ class MealRepository:
     async def get_user_by_tg_id(self, telegram_id: int) -> User | None:
         user_stmt = select(User).where(User.telegram_id == telegram_id)
         return (await self.session.execute(user_stmt)).scalar_one_or_none()
-
-    # ЗМІНЕНО: Прибрано pg_trgm (similarity). Тільки точний пошук.
-    async def find_product_by_name(self, food_name: str) -> Product | None:
-        """Швидкий пошук за точним збігом назви."""
-        stmt = select(Product).where(Product.name == food_name).limit(1)
-        return (await self.session.execute(stmt)).scalar_one_or_none()
-
-    async def get_real_product_by_barcode(self, barcode: str) -> Product | None:
-        """L0 Кеш: Миттєвий пошук продукту за штрихкодом у локальній базі."""
-        stmt = select(Product).where(Product.barcode == barcode).limit(1)
-        return (await self.session.execute(stmt)).scalar_one_or_none()
-
-    # ДОДАНО: Для отримання продукту після Rapidfuzz
-    async def get_product_by_id(self, product_id: int) -> Product | None:
-        """Миттєвий пошук за первинним ключем."""
-        return await self.session.get(Product, product_id)
-
-    async def save_calculated_items(
-        self, telegram_id: int, items_data: list[tuple[FoodItemDTO, dict]]
-    ) -> dict:
-        db_user = await self.get_user_by_tg_id(telegram_id)
-        if not db_user:
-            raise DomainError("user_not_found")
-
-        new_meal = Meal(
-            user_id=db_user.id,
-            total_calories=sum(macros["cal"] for _, macros in items_data),
-            total_protein=sum(macros["prot"] for _, macros in items_data),
-            total_fat=sum(macros["fat"] for _, macros in items_data),
-            total_carbs=sum(macros["carb"] for _, macros in items_data),
-        )
-        self.session.add(new_meal)
-        await self.session.flush()
-
-        barcodes_to_search = {dto.barcode for dto, _ in items_data if dto.barcode}
-        names_to_search = {dto.name for dto, _ in items_data}
-
-        existing_products = {}
-        if barcodes_to_search or names_to_search:
-            conditions = []
-            if barcodes_to_search:
-                conditions.append(Product.barcode.in_(barcodes_to_search))
-            if names_to_search:
-                conditions.append(Product.name.in_(names_to_search))
-
-            prod_stmt = select(Product).where(or_(*conditions))
-            for prod in (await self.session.execute(prod_stmt)).scalars().all():
-                if prod.barcode:
-                    existing_products[f"bc_{prod.barcode}"] = prod
-                existing_products[f"nm_{prod.name}"] = prod
-
-        added_items = []
-        for dto, macros in items_data:
-            db_product = existing_products.get(
-                f"bc_{dto.barcode}"
-            ) or existing_products.get(f"nm_{dto.name}")
-
-            if not db_product:
-                db_product = Product(
-                    name=dto.name,
-                    brand=dto.brand or "AI",
-                    barcode=dto.barcode,
-                    calories_per_100g=dto.calories_per_100g,
-                    protein_per_100g=dto.protein_per_100g,
-                    fat_per_100g=dto.fat_per_100g,
-                    carbs_per_100g=dto.carbs_per_100g,
-                    source=dto.source,
-                    default_weight=dto.grams_per_unit,
-                    confidence_score=1.0,
-                )
-                self.session.add(db_product)
-                await self.session.flush()
-                existing_products[f"nm_{dto.name}"] = db_product
-
-            meal_item = MealItem(
-                meal_id=new_meal.id,
-                product_id=db_product.id,
-                food_name=db_product.name,
-                grams=macros["weight"],
-                calculated_calories=macros["cal"],
-                calculated_protein=macros["prot"],
-                calculated_fat=macros["fat"],
-                calculated_carbs=macros["carb"],
-            )
-            self.session.add(meal_item)
-            await self.session.flush()
-
-            added_items.append(
-                {
-                    "id": meal_item.id,
-                    "name": meal_item.food_name,
-                    "weight": macros["weight"],
-                    "cal": macros["cal"],
-                    "prot": macros["prot"],
-                    "fat": macros["fat"],
-                    "carb": macros["carb"],
-                }
-            )
-        await self.session.flush()
-
-        return await self.get_full_meal_dict(new_meal.id)
-
-    async def save_custom_weight_meal(
-        self, telegram_id: int, product: FoodItemDTO, calc: dict
-    ) -> dict:
-        db_user = await self.get_user_by_tg_id(telegram_id)
-        if not db_user:
-            raise DomainError("user_not_found")
-
-        conditions = [Product.name == product.name]
-        if product.barcode:
-            conditions.append(Product.barcode == product.barcode)
-
-        stmt = select(Product).where(or_(*conditions)).limit(1)
-        db_product = (await self.session.execute(stmt)).scalar_one_or_none()
-
-        if not db_product:
-            db_product = Product(
-                name=product.name,
-                brand=product.brand or "Unknown",
-                barcode=product.barcode,
-                calories_per_100g=product.calories_per_100g,
-                protein_per_100g=product.protein_per_100g,
-                fat_per_100g=product.fat_per_100g,
-                carbs_per_100g=product.carbs_per_100g,
-                source=product.source,
-                default_weight=product.grams_per_unit,
-                confidence_score=1.0,
-            )
-            self.session.add(db_product)
-            await self.session.flush()
-
-        new_meal = Meal(
-            user_id=db_user.id,
-            total_calories=calc["cal"],
-            total_protein=calc["prot"],
-            total_fat=calc["fat"],
-            total_carbs=calc["carb"],
-        )
-        self.session.add(new_meal)
-        await self.session.flush()
-
-        meal_item = MealItem(
-            meal_id=new_meal.id,
-            product_id=db_product.id,
-            food_name=db_product.name,
-            grams=calc["weight"],
-            calculated_calories=calc["cal"],
-            calculated_protein=calc["prot"],
-            calculated_fat=calc["fat"],
-            calculated_carbs=calc["carb"],
-        )
-        self.session.add(meal_item)
-
-        await self.session.flush()
-
-        return await self.get_full_meal_dict(new_meal.id)
 
     async def get_item_and_product_data(self, item_id: int) -> dict | None:
         stmt = (
@@ -254,15 +96,15 @@ class MealRepository:
         }
 
     async def create_meal_with_items(
-        self, user_id: int, meal_data: dict, items_data: list[dict]
-    ) -> Meal:
+        self, user_id: int, meal_totals: dict, items_data: list[dict]
+    ) -> MealResponseDTO:
         """Тільки CRUD. Ніяких підрахунків чи створення Product тут."""
         new_meal = Meal(
-            user_id=user_id,
-            total_calories=meal_data["cal"],
-            total_protein=meal_data["prot"],
-            total_fat=meal_data["fat"],
-            total_carbs=meal_data["carb"],
+            user_id=user_id,  # Виправлено F821: використовуємо аргумент user_id
+            total_calories=meal_totals["cal"],
+            total_protein=meal_totals["prot"],
+            total_fat=meal_totals["fat"],
+            total_carbs=meal_totals["carb"],
         )
         self.session.add(new_meal)
         await self.session.flush()
@@ -270,7 +112,7 @@ class MealRepository:
         for item in items_data:
             meal_item = MealItem(
                 meal_id=new_meal.id,
-                product_id=item.get("product_id"),
+                product_id=item["product_id"],
                 food_name=item["name"],
                 grams=item["weight"],
                 calculated_calories=item["cal"],
@@ -281,32 +123,12 @@ class MealRepository:
             self.session.add(meal_item)
 
         await self.session.flush()
-        return new_meal
 
-    async def get_top_products_for_cache(
-        self, limit: int = 10000
-    ) -> list[tuple[int, str]]:
-        """
-        Витягує Топ-N найпопулярніших продуктів для In-Memory словника.
-        Популярність визначається кількістю записів у таблиці meal_items.
-        """
-        stmt = (
-            select(Product.id, Product.name)
-            .outerjoin(
-                MealItem, Product.id == MealItem.product_id
-            )  # Джойнимо історію їжі
-            .group_by(Product.id, Product.name)  # Групуємо по продукту
-            .order_by(
-                desc(func.count(MealItem.id))
-            )  # Сортуємо від найчастіших до найрідкісніших
-            .limit(limit)
-        )
+        # Виправлено reportReturnType: повертаємо словник, а не об'єкт Meal
+        return await self.get_full_meal(new_meal.id)
 
-        result = await self.session.execute(stmt)
-        return [(row.id, row.name) for row in result.all()]
-
-    async def get_full_meal_dict(self, meal_id: int) -> dict:
-        """Повертає повну структуру прийому їжі для рендеру картки UI."""
+    async def get_full_meal(self, meal_id: int) -> MealResponseDTO:
+        """Повертає повну структуру прийому їжі у вигляді строгого DTO."""
         stmt = select(Meal).where(Meal.id == meal_id)
         meal = (await self.session.execute(stmt)).scalar_one()
 
@@ -315,22 +137,22 @@ class MealRepository:
         )
         items = (await self.session.execute(stmt_items)).scalars().all()
 
-        return {
-            "meal_id": meal.id,
-            "total_calories": round(meal.total_calories, 1),
-            "total_protein": round(meal.total_protein, 1),
-            "total_fat": round(meal.total_fat, 1),
-            "total_carbs": round(meal.total_carbs, 1),
-            "items": [
-                {
-                    "id": i.id,
-                    "name": i.food_name,
-                    "weight": i.grams,
-                    "cal": i.calculated_calories,
-                    "prot": i.calculated_protein,
-                    "fat": i.calculated_fat,
-                    "carb": i.calculated_carbs,
-                }
+        return MealResponseDTO(
+            meal_id=meal.id,
+            total_calories=round(meal.total_calories, 1),
+            total_protein=round(meal.total_protein, 1),
+            total_fat=round(meal.total_fat, 1),
+            total_carbs=round(meal.total_carbs, 1),
+            items=[
+                MealItemResponseDTO(
+                    id=i.id,
+                    name=i.food_name,
+                    weight=i.grams,
+                    cal=i.calculated_calories,
+                    prot=i.calculated_protein,
+                    fat=i.calculated_fat,
+                    carb=i.calculated_carbs,
+                )
                 for i in items
             ],
-        }
+        )

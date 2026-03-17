@@ -1,5 +1,6 @@
 import json
 import logging
+import traceback
 from typing import Any
 
 from taskiq import TaskiqEvents
@@ -18,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 
 def pydantic_encoder(obj: Any) -> Any:
-    """Викликається json.dumps для невідомих типів. Автоматично розпаковує DTO."""
     if hasattr(obj, "model_dump"):
         return obj.model_dump()
     raise TypeError(f"Object of type {obj.__class__.__name__} is not JSON serializable")
@@ -28,16 +28,10 @@ class TaskNotifier:
     """Відповідає виключно за форматування та відправку результатів у Pub/Sub."""
 
     def __init__(
-        self,
-        publisher,  # Твій брокер/паблішер
-        user_id: int,
-        chat_id: int,
-        message_id: int,
-        user_language: str,
+        self, publisher, user_id: int, chat_id: int, message_id: int, user_language: str
     ):
         self.publisher = publisher
-        # Жорстка ініціалізація стану об'єкта
-        self.user_id = user_id  # ДОДАНО
+        self.user_id = user_id
         self.chat_id = chat_id
         self.message_id = message_id
         self.user_language = user_language
@@ -53,6 +47,8 @@ class TaskNotifier:
             **kwargs,
         }
 
+        # Логуємо вихідну подію для відлагодження Pub/Sub
+        logger.debug(f"Emitting event '{event}' to Pub/Sub for user {self.user_id}")
         await self.publisher.publish(
             "task_results", json.dumps(payload, default=pydantic_encoder)
         )
@@ -65,6 +61,10 @@ class FoodTaskCoordinator:
     async def save_and_notify(
         uow, notifier: TaskNotifier, user_id: int, items: list
     ) -> None:
+        if not items:
+            logger.warning(f"No items to save for user {user_id}")
+            raise DomainError("recognition_failed")
+
         result = await NutritionService.process_and_save_meal(uow, user_id, items)
         await notifier.emit("meal_saved", result=result)
 
@@ -78,33 +78,29 @@ class FoodTaskCoordinator:
 
 
 # ==========================================
-# ТАСКИ (ENTRY POINTS)
+# STARTUP EVENT (ВОРКАП МОДЕЛЕЙ)
 # ==========================================
-@broker.on_event(
-    TaskiqEvents.WORKER_STARTUP
-)  # Тригериться для кожного воркер-процесу окремо
+@broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state) -> None:
-    import logging
-
-    logging.info("Warming up NLP models...")
+    """Ініціалізація важких ресурсів при старті кожного воркера."""
+    logger.info("Warming up NLP models (pymorphy3)...")
     from app.core.skills.text_normalizer import normalizer
 
     normalizer.normalize("тест", "uk")
-    logging.info("NLP models are ready.")
 
-    # ДОДАНО: Завантажуємо продукти в In-Memory словник Rapidfuzz
-    logging.info("Warming up FuzzyProductIndex...")
+    logger.info("Warming up FuzzyProductIndex (Rapidfuzz)...")
     await FuzzyProductIndex.initialize()
-    logging.info("FuzzyProductIndex is ready.")
+    logger.info("Worker is fully warmed up and ready.")
+
+
+# ==========================================
+# ТАСКИ (ENTRY POINTS)
+# ==========================================
 
 
 @broker.task(task_name="process_food_text_task")
 async def process_food_text_task(
-    text: str,
-    user_id: int,
-    user_language: str,
-    chat_id: int,
-    message_id: int,
+    text: str, user_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
@@ -115,20 +111,18 @@ async def process_food_text_task(
             )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
+    except Exception as e:
+        logger.exception(f"Unhandled error in text task: {e}")
+        await notifier.emit("error", error_code="internal_error")
 
 
 @broker.task(task_name="process_food_voice_task")
 async def process_food_voice_task(
-    file_path: str,
-    user_id: int,
-    user_language: str,
-    chat_id: int,
-    message_id: int,
+    file_path: str, user_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         voice_bytes = await MediaService.get_file_bytes(file_path)
-
         async with UnitOfWork(AsyncSessionLocal) as uow:
             res = await FoodOrchestrator.process_voice_log(
                 uow, voice_bytes, user_language
@@ -142,28 +136,27 @@ async def process_food_voice_task(
             )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
+    except Exception as e:
+        logger.exception(f"Unhandled error in voice task: {e}")
+        await notifier.emit("error", error_code="internal_error")
     finally:
         FoodTaskCoordinator.cleanup(file_path)
 
 
 @broker.task(task_name="process_food_image_task")
 async def process_food_image_task(
-    file_path: str,
-    user_id: int,
-    user_language: str,
-    chat_id: int,
-    message_id: int,
+    file_path: str, user_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         img_bytes = await MediaService.get_file_bytes(file_path)
-
         async with UnitOfWork(AsyncSessionLocal) as uow:
             res = await FoodOrchestrator.process_image_log(
                 uow, img_bytes, user_language
             )
 
             if res.get("barcode_found"):
+                logger.info(f"Barcode processing success for user {user_id}")
                 await notifier.emit("barcode_found", product=res.get("product"))
                 return
 
@@ -172,5 +165,8 @@ async def process_food_image_task(
             )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
+    except Exception as e:
+        logger.exception(f"Unhandled error in image task: {e}")
+        await notifier.emit("error", error_code="internal_error")
     finally:
         FoodTaskCoordinator.cleanup(file_path)

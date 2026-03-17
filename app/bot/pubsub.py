@@ -66,21 +66,25 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
         if event == "voice_transcribed":
             await bot.send_message(
-                chat_id, _get("voice-transcribed", text=payload["text"])
+                chat_id, _get("voice-transcribed", locale=locale, text=payload["text"])
             )
 
         elif event == "error":
-            error_code = payload.get("error_code", "unknown_error")
+            error_code = payload.get("error_code", "internal_error")
 
-            # --- ДОДАНО: ЖОРСТКЕ ЛОГУВАННЯ ПОМИЛОК ВІД ВОРКЕРА ---
+            # 1. Логуємо як серйозний інцидент
             logger.error(
-                f"❌ ВОРКЕР ПІЙМАВ ПОМИЛКУ: error_code='{error_code}'. Повний payload: {payload}"
+                f"❌ WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
             )
 
+            # 2. Визначаємо повідомлення для юзера
             try:
-                error_msg = _get(f"error-{error_code}")
-            except KeyNotFoundError:
-                error_msg = _get("save-error")
+                # Намагаємося отримати специфічну помилку (напр. error-recognition_failed)
+                error_msg = _get(f"error-{error_code}", locale=locale)
+            except (KeyNotFoundError, Exception):
+                # Якщо ключа немає або сталася помилка — видаємо універсальний системний збій
+                logger.warning(f"⚠️ Missing translation key for error-{error_code}")
+                error_msg = _get("error-internal_error", locale=locale)
 
             await bot.send_message(chat_id, error_msg)
 

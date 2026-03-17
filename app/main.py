@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -22,13 +23,18 @@ from app.bot.pubsub import listen_task_results
 from app.config import settings
 from app.worker.broker import broker
 
+# Створюємо папку логів програмно (захист від помилок монтування)
+log_dir = "/app/logs"
+if not os.path.exists(log_dir):
+    os.makedirs(log_dir, exist_ok=True)
+
 # 1. КОНФІГУРАЦІЯ
 logging.basicConfig(
     level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler("/app/logs/api.log"),  # Пишемо у файл
-        logging.StreamHandler(),  # І в консоль Docker
+        logging.FileHandler(f"{log_dir}/api.log"),
+        logging.StreamHandler(),
     ],
 )
 logger = logging.getLogger(__name__)

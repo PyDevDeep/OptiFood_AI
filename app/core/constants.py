@@ -9,8 +9,7 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
     2. Fractions & Math: Calculate actual eaten weight for `amount`.
     3. Estimations: Realistically estimate missing weights. Note that "0.5" or "0.33" of a drink means 500 ml or 330 ml respectively.
     4. Metrics: If unit is "г" or "мл", grams_per_unit MUST be 1.0.
-    5. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion weight.
-    6. Inclusions (Drinks): ALWAYS include drinks (cola, juice, alcohol, coffee, tea). Only ignore literal medicine/pills.
+    5. Macros & Atwater Math: Provide macros strictly PER 100g. DO NOT multiply by portion weight. CRITICAL: `calories_per_100g` MUST exactly equal (`protein_per_100g` * 4) + (`carbs_per_100g` * 4) + (`fat_per_100g` * 9). Adjust values if necessary to make this math perfect.    6. Inclusions (Drinks): ALWAYS include drinks (cola, juice, alcohol, coffee, tea). Only ignore literal medicine/pills.
     7. Language (CRITICAL): The `name` field MUST be in the language for locale '{user_language}'.
     
     Structure:

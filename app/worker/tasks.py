@@ -116,6 +116,7 @@ async def process_food_text_task(
         await notifier.emit("error", error_code="internal_error")
 
 
+@broker.task(task_name="process_food_voice_task")
 async def process_food_voice_task(
     file_path: str, user_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:

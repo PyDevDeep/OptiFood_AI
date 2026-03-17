@@ -7,18 +7,14 @@ class AnalyticsService:
     """Бізнес-логіка аналітики. Жодного ORM."""
 
     @classmethod
-    async def get_daily_statistics(cls, telegram_id: int) -> dict:
-        from app.infrastructure.database.session import AsyncSessionLocal
-        from app.infrastructure.database.uow import UnitOfWork
+    async def get_daily_statistics(cls, uow, telegram_id: int) -> dict:
+        user = await uow.users.get_by_telegram_id(telegram_id)
+        if not user:
+            raise DomainError("user_not_found")
 
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            user = await uow.users.get_by_telegram_id(telegram_id)
-            if not user:
-                raise DomainError("user_not_found")
-
-            goal = getattr(user, "daily_calorie_goal", 2000) or 2000
-            today = datetime.now().date()
-            totals = await uow.meals.get_daily_totals(user.id, today)
+        goal = getattr(user, "daily_calorie_goal", 2000) or 2000
+        today = datetime.now().date()
+        totals = await uow.meals.get_daily_totals(user.id, today)
 
         has_meals = totals["cal"] > 0
         percent = int((totals["cal"] / goal) * 100) if goal > 0 else 0

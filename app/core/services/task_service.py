@@ -1,4 +1,7 @@
 import logging
+from typing import cast
+
+from taskiq import AsyncTaskiqDecoratedTask
 
 from app.worker.broker import broker
 from app.worker.tasks import (
@@ -7,6 +10,7 @@ from app.worker.tasks import (
     process_food_voice_task,
 )
 
+# Імпортуємо твою таску
 logger = logging.getLogger(__name__)
 
 
@@ -25,7 +29,7 @@ class TaskService:
             user_id=user_id,
             user_language=language,
             chat_id=chat_id,
-            message_id=message_id
+            message_id=message_id,
         )
 
     @classmethod
@@ -37,19 +41,21 @@ class TaskService:
             user_id=user_id,
             user_language=language,
             chat_id=chat_id,
-            message_id=message_id
+            message_id=message_id,
         )
 
     @classmethod
     async def submit_voice_task(
         cls, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
     ):
-        await process_food_voice_task.kiq(
+        typed_task = cast(AsyncTaskiqDecoratedTask, process_food_voice_task)
+        # Тепер Pylance бачить метод .kiq і буде перевіряти типи аргументів
+        await typed_task.kiq(
             file_path=file_path,
             user_id=user_id,
             user_language=language,
             chat_id=chat_id,
-            message_id=message_id
+            message_id=message_id,
         )
 
     @staticmethod

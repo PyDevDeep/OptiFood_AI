@@ -109,17 +109,6 @@ class FoodOrchestrator:
         return {"items": items}
 
     @classmethod
-    async def process_voice_log(
-        cls, uow, voice_bytes: bytes, user_language: str
-    ) -> dict:
-        transcribed_text = await transcribe_voice(voice_bytes, user_language)
-        if not transcribed_text:
-            raise RecognitionFailedError("transcription_failed")
-
-        result = await cls.process_text_log(uow, transcribed_text, user_language)
-        return {**result, "transcribed_text": transcribed_text}
-
-    @classmethod
     async def process_image_log(
         cls, uow, image_bytes: bytes, user_language: str
     ) -> dict:

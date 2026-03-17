@@ -116,24 +116,35 @@ async def process_food_text_task(
         await notifier.emit("error", error_code="internal_error")
 
 
-@broker.task(task_name="process_food_voice_task")
 async def process_food_voice_task(
     file_path: str, user_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         voice_bytes = await MediaService.get_file_bytes(file_path)
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            res = await FoodOrchestrator.process_voice_log(
-                uow, voice_bytes, user_language
-            )
 
-            if text := res.get("transcribed_text"):
-                await notifier.emit("voice_transcribed", text=text)
+        # 1. ТРАНСКРИБОВУЄМО ОДРАЗУ
+        from app.core.skills.voice import transcribe_voice
+
+        transcribed_text = await transcribe_voice(voice_bytes, user_language)
+
+        if not transcribed_text:
+            raise DomainError("recognition_failed")
+
+        # 2. МИТТЄВО ВІДПРАВЛЯЄМО РЕЗУЛЬТАТ В TELEGRAM
+        await notifier.emit("voice_transcribed", text=transcribed_text)
+
+        # 3. ТІЛЬКИ ТЕПЕР ПЕРЕДАЄМО ТЕКСТ В ОРКЕСТРАТОР
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            # Використовуємо існуючий метод process_text_log замість process_voice_log
+            res = await FoodOrchestrator.process_text_log(
+                uow, transcribed_text, user_language
+            )
 
             await FoodTaskCoordinator.save_and_notify(
                 uow, notifier, user_id, res.get("items", [])
             )
+
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     except Exception as e:

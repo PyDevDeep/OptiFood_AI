@@ -1,5 +1,5 @@
-from app.core.constants import MAX_BRAND_NAME_LENGTH, MAX_FOOD_NAME_LENGTH
-from app.schemas.food import FoodItemDTO
+from typing import Optional, Any
+from app.schemas.food import FoodItemDTO, FoodSourceType
 
 
 class FoodItemMapper:
@@ -24,14 +24,13 @@ class FoodItemMapper:
     def convert_vector_to_item(
         vector_metadata: dict, parsed_data: dict | None
     ) -> FoodItemDTO:
+        """Трансформація даних з Vector DB."""
         amount = parsed_data["amount"] if parsed_data else 100.0
         unit = parsed_data["unit"] if parsed_data else "г"
 
-        grams_per_unit = 1.0
-        if unit != "г":
-            grams_per_unit = float(vector_metadata.get("default_weight", 100.0))
-            if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
-                grams_per_unit = 100.0
+        grams_per_unit = float(vector_metadata.get("default_weight", 100.0))
+        if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
+            grams_per_unit = 100.0
 
         # Повертаємо строгий DTO
         return FoodItemDTO(
@@ -39,7 +38,7 @@ class FoodItemMapper:
             brand=vector_metadata.get("brand", "Vector DB"),
             calories_per_100g=float(vector_metadata.get("calories_per_100g", 0)),
             protein_per_100g=float(vector_metadata.get("protein_per_100g", 0)),
-            fat_per_100g=float(vector_metadata.get("fat_per_100g", 0)),
+            fat_per_100g=float(vector_metadata.get("fat_100g", 0)),
             carbs_per_100g=float(vector_metadata.get("carbs_per_100g", 0)),
             barcode=vector_metadata.get("barcode"),
             amount=amount,
@@ -50,28 +49,28 @@ class FoodItemMapper:
 
     @staticmethod
     def map_openfoodfacts_data(barcode: str, raw_product: dict) -> FoodItemDTO:
+        """Єдиний метод для трансформації даних з Open Food Facts."""
         nutriments = raw_product.get("nutriments", {})
-        default_weight = raw_product.get("product_quantity") or 100.0
+        product_quantity = raw_product.get("product_quantity") or 100.0
 
+        # Пріоритет імен: українська -> англійська -> загальна
         raw_name = (
-            raw_product.get("product_name")
+            raw_product.get("product_name_uk")
+            or raw_product.get("product_name")
             or raw_product.get("product_name_en")
             or raw_product.get("generic_name")
         )
 
-        brands_tags = raw_product.get("brands_tags")
-        brand_from_tags = (
-            brands_tags[0]
-            if isinstance(brands_tags, list) and len(brands_tags) > 0
-            else None
-        )
         raw_brand = (
             raw_product.get("brands")
             or raw_product.get("brand_owner")
-            or brand_from_tags
+            or (
+                raw_product.get("brands_tags", [None])[0]
+                if raw_product.get("brands_tags")
+                else None
+            )
         )
 
-        # Pydantic автоматично перевірить довжину, типи та зробить strip() через валідатор
         return FoodItemDTO(
             name=raw_name or "Unknown",
             brand=raw_brand,
@@ -80,26 +79,24 @@ class FoodItemMapper:
             protein_per_100g=float(nutriments.get("proteins_100g", 0.0)),
             fat_per_100g=float(nutriments.get("fat_100g", 0.0)),
             carbs_per_100g=float(nutriments.get("carbohydrates_100g", 0.0)),
-            grams_per_unit=float(default_weight),
+            grams_per_unit=float(product_quantity),
             source="openfoodfacts",
         )
 
     @classmethod
     def convert_db_product_to_item(
-        cls, db_product, parsed_data: dict | None
+        cls,
+        db_product: Any,
+        parsed_data: Optional[dict] = None,
+        source: FoodSourceType = "rapidfuzz_db",  # <-- Використовуємо правильний тип
     ) -> FoodItemDTO:
-        grams_per_unit = db_product.default_weight if db_product.default_weight else 100.0
-        amount = 100.0
-        unit = "г"
+        """Універсальна трансформація моделі БД у DTO."""
+        grams_per_unit = db_product.default_weight or 100.0
+        amount = parsed_data.get("amount", 100.0) if parsed_data else 100.0
+        unit = parsed_data.get("unit", "г") if parsed_data else "г"
 
-        if parsed_data:
-            amount = parsed_data.get("amount", amount)
-            unit = parsed_data.get("unit", unit)
-            if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
-                grams_per_unit = 100.0
-        elif db_product.default_weight:  # Якщо в базі є дефолтна вага для штуки
-            amount = 1.0
-            unit = "шт"
+        if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
+            grams_per_unit = 100.0
 
         return FoodItemDTO(
             name=db_product.name,
@@ -109,7 +106,7 @@ class FoodItemMapper:
             protein_per_100g=db_product.protein_per_100g,
             fat_per_100g=db_product.fat_per_100g,
             carbs_per_100g=db_product.carbs_per_100g,
-            source="rapidfuzz_db", # Явно вказуємо, що знайшли через швидкий кеш
+            source=source,
             grams_per_unit=grams_per_unit,
             amount=amount,
             unit=unit,

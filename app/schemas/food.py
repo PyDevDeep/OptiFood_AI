@@ -2,6 +2,16 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+# 1. Створюємо публічний тип джерела
+FoodSourceType = Literal[
+    "vector_db",
+    "openfoodfacts",
+    "openai_text",
+    "openai_vision",
+    "ai",
+    "rapidfuzz_db",
+]
+
 
 class FoodItemDTO(BaseModel):
     name: str = Field(..., max_length=250)
@@ -17,14 +27,7 @@ class FoodItemDTO(BaseModel):
     unit: str = Field(default="г")
     grams_per_unit: float = Field(default=100.0, gt=0)
 
-    source: Literal[
-        "vector_db",
-        "openfoodfacts",
-        "openai_text",
-        "openai_vision",
-        "ai",
-        "rapidfuzz_db",
-    ]
+    source: FoodSourceType
 
     @field_validator("name", "brand")
     @classmethod

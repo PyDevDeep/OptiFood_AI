@@ -6,7 +6,6 @@ from app.core.skills.barcode import detect_barcode
 from app.core.skills.dto_builder import FoodItemMapper
 from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.ocr import analyze_food_image
-from app.core.skills.openfoodfacts import fetch_from_openfoodfacts
 from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
 from app.core.skills.voice import transcribe_voice
@@ -124,14 +123,20 @@ class FoodOrchestrator:
     async def process_image_log(
         cls, uow, image_bytes: bytes, user_language: str
     ) -> dict:
+        from app.core.skills.dto_builder import FoodItemMapper
+        from app.infrastructure.external_api.openfoodfacts_client import (
+            OpenFoodFactsClient,
+        )
+        from app.schemas.food import FoodItemDTO
+
         raw_barcode = detect_barcode(image_bytes)
         barcode = raw_barcode.strip() if raw_barcode else None
 
         if barcode:
-            # Використовуємо інжектований uow
+            # 1. Шукаємо в локальній БД
             local_product = await uow.products.get_real_product_by_barcode(barcode)
             if local_product:
-                item_dto = FoodItemMapper.convert_db_product_to_item(
+                item_dto: FoodItemDTO = FoodItemMapper.convert_db_product_to_item(
                     local_product, None
                 )
                 return {
@@ -140,16 +145,28 @@ class FoodOrchestrator:
                     "product": item_dto,
                 }
 
-            product_info = await fetch_from_openfoodfacts(barcode)
+            # 2. Шукаємо в Open Food Facts
+            product_info: dict | None = await OpenFoodFactsClient.fetch_raw_product(
+                barcode
+            )
+
+            # Оскільки клієнт повертає data.get("product", {}),
+            # якщо словник не пустий - товар знайдено.
             if product_info:
+                clean_product_dto: FoodItemDTO = FoodItemMapper.map_openfoodfacts_data(
+                    barcode, product_info
+                )
                 return {
                     "barcode_found": True,
                     "barcode": barcode,
-                    "product": product_info,
+                    "product": clean_product_dto,
                 }
 
+        # 3. Vision AI (якщо баркод не знайдено)
         items = await analyze_food_image(image_bytes, user_language)
         if not items:
+            from app.core.exceptions import RecognitionFailedError
+
             raise RecognitionFailedError("vision_recognition_failed")
 
         return {"barcode_found": False, "items": items}

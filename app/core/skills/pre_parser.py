@@ -128,10 +128,12 @@ class FoodParserPipeline:
 
     @classmethod
     def parse_simple_query(cls, text: str, locale: str = "uk") -> dict | None:
-        """Головний метод конвеєра, який викликає Orchestrator."""
+        from app.core.constants import (
+            GARBAGE_PREFIXES_PATTERN,
+            SMART_DEFAULT_PIECES_LIMIT,
+        )
 
-        # 0. Cheap Edge Filter: Якщо в тексті немає жодної літери — це не їжа.
-        # Викидаємо помилку, щоб оркестратор миттєво перервав роботу і не викликав LLM.
+        # 0. Cheap Edge Filter
         if not any(char.isalpha() for char in text):
             raise DomainError("not_food")
 
@@ -139,35 +141,66 @@ class FoodParserPipeline:
         if not processed_text:
             return None
 
-        # 1. Складні бренди та абстракції ДО будь-якого парсингу
-        if any(fw in processed_text for fw in FALLBACK_KEYWORDS):
-            return None  # Повертаємо None, щоб гарантовано відправити запит до LLM
+        # 1. Відрізаємо розмовне сміття згідно з константами
+        clean_text = re.sub(GARBAGE_PREFIXES_PATTERN, "", processed_text).strip()
 
-        parsed = cls.regex_parse(processed_text, locale)
+        # 2. Складні бренди та абстракції
+        if any(fw in clean_text for fw in FALLBACK_KEYWORDS):
+            return None
 
-        # 2. Якщо регулярка не впоралась, але це не складний запит
-        if not parsed and not cls.is_complex_query(processed_text):
-            # Якщо в тексті є хоч одна цифра - значить регулярка забракувала його свідомо (напр. вага 0). Віддаємо LLM.
-            has_digits = bool(re.search(r"\d", processed_text))
-            if has_digits:
-                return None  # Ось тут None - це правильний сигнал для оркестратора: "передай в LLM"
+        # 3. Універсальний пошук [Число + Одиниця] у БУДЬ-ЯКОМУ місці рядка
+        unit_pattern = PARSER_UNITS.get(locale, PARSER_UNITS["en"])
+        pattern = rf"(?P<amount>\d+(?:[.,]\d+)?)\s*(?P<unit>{unit_pattern})?\b"
 
-            # Захист від арифметики, спецсимволів та текстових дробів
-            if re.search(r"[-+/*]", processed_text) or "пів " in processed_text:
+        match = re.search(pattern, clean_text, re.IGNORECASE)
+
+        # Якщо немає цифр, або запит складний ("і", "та") - йдемо в LLM
+        if not match or cls.is_complex_query(clean_text):
+            has_digits = bool(re.search(r"\d", clean_text))
+            if has_digits or not match:
                 return None
 
-            clean_text = re.sub(r"[^\w\s]", "", processed_text).strip()
+        amount = float(match.group("amount").replace(",", "."))
+        raw_unit = match.group("unit")
 
-            if len(clean_text) >= 2:
-                from app.core.skills.text_normalizer import normalizer
+        # 4. Визначаємо одиницю виміру (Inference)
+        unit = "г"
+        if raw_unit:
+            raw_unit = raw_unit.lower()
+            for std_unit, aliases in UNIT_MAPPINGS.items():
+                if raw_unit in aliases:
+                    if std_unit == "pieces":
+                        unit = "шт"
+                    elif std_unit == "weight_kilo":
+                        amount *= 1000
+                        unit = "г"
+                    elif std_unit == "volume":
+                        if raw_unit in ["л", "l"]:
+                            amount *= 1000
+                        unit = "мл"
+                    break
+        else:
+            # Смарт-дефолт на основі константи
+            if amount <= SMART_DEFAULT_PIECES_LIMIT:
+                unit = "шт"
 
-                return {
-                    "food_name": normalizer.normalize(clean_text, locale),
-                    "amount": 100.0,
-                    "unit": "г",
-                }
+        # 5. Екстракція назви їжі
+        food_name = re.sub(
+            pattern, "", clean_text, count=1, flags=re.IGNORECASE
+        ).strip()
+        food_name = re.sub(r"^[,\s]+|[,\s]+$", "", food_name)
 
-        return parsed
+        if not food_name or len(food_name) < 2:
+            # Навіть якщо знайшли цифри, але зникла їжа (напр. юзер написав просто "100г")
+            raise DomainError("not_food")
+
+        from app.core.skills.text_normalizer import normalizer
+
+        return {
+            "amount": amount,
+            "unit": unit,
+            "food_name": normalizer.normalize(food_name, locale=locale),
+        }
 
     @classmethod
     def is_complex_query(cls, text: str) -> bool:

@@ -2,7 +2,7 @@ from pydantic import ValidationError
 
 from app.core.constants import NUTRITION_VISION_PROMPT
 from app.core.services.ai_service import AIService
-from app.core.services.nutrition_service import NutritionService
+from app.core.services.nutrition_service import NutritionCalculator
 from app.schemas.food import FoodItemDTO
 
 
@@ -23,7 +23,7 @@ async def analyze_food_image(
             dto = FoodItemDTO(**item, source="openai_text")
 
             # 2. Бізнес-валідація (Етвотер) фізичної реалістичності
-            if not NutritionService.validate_atwater(dto):
+            if not NutritionCalculator.validate_atwater(dto):
                 continue
 
             valid_items.append(dto)

@@ -10,7 +10,7 @@ from app.core.constants import (
     NUTRITION_TEXT_PROMPT,
 )
 from app.core.services.ai_service import AIService
-from app.core.services.nutrition_service import NutritionService
+from app.core.services.nutrition_service import NutritionCalculator
 from app.schemas.food import FoodItemDTO
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ async def analyze_food_text(
                 continue  # Вбиваємо відвертий абсурд
 
             # 3. М'яка бізнес-валідація (Етвотер)
-            if not NutritionService.validate_atwater(dto):
+            if not NutritionCalculator.validate_atwater(dto):
                 logger.warning(
                     f"⚠️ Atwater discrepancy for '{dto.name}'. Forcing recalculation."
                 )

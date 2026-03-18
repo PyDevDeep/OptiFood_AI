@@ -1,6 +1,6 @@
 import html
 import logging
-from typing import Callable
+from typing import Callable, Tuple, Any
 
 from aiogram.types import InlineKeyboardMarkup
 
@@ -67,3 +67,43 @@ class UIBuilder:
         keyboard = get_edit_meal_keyboard(items_list, _get, locale)
 
         return text, keyboard
+
+    @staticmethod
+    def build_updated_meal_response(
+        updated_meal: MealResponseDTO, _get: Callable, locale: str
+    ) -> Tuple[str, InlineKeyboardMarkup]:
+        lines = [_get("meal-updated"), ""]
+
+        for item in updated_meal.items:
+            lines.append(
+                _get(
+                    "meal-item-row",
+                    name=item.name,
+                    weight=item.weight,
+                    cal=item.cal,
+                    prot=item.prot,
+                    fat=item.fat,
+                    carb=item.carb,
+                )
+            )
+
+        lines.extend(
+            [
+                "",
+                _get(
+                    "total-per-meal",
+                    cals=updated_meal.total_calories,
+                    prot=updated_meal.total_protein,
+                    fat=updated_meal.total_fat,
+                    carb=updated_meal.total_carbs,
+                ),
+            ]
+        )
+
+        keyboard = get_edit_meal_keyboard(
+            [item.model_dump() for item in updated_meal.items],
+            _get=_get,
+            locale=locale,
+        )
+
+        return "\n".join(lines), keyboard

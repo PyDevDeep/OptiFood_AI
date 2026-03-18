@@ -8,7 +8,7 @@ from taskiq import TaskiqEvents
 from app.core.exceptions import DomainError
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.media_service import MediaService
-from app.core.services.nutrition_service import NutritionService
+from app.core.services.nutrition_service import MealService
 from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
 from app.infrastructure.cache.redis_client import redis_client
 from app.infrastructure.database.session import AsyncSessionLocal
@@ -65,7 +65,8 @@ class FoodTaskCoordinator:
             logger.warning(f"No items to save for user {user_id}")
             raise DomainError("recognition_failed")
 
-        result = await NutritionService.process_and_save_meal(uow, user_id, items)
+        meal_service = MealService(uow)
+        result = await meal_service.process_and_save_meal(user_id, items)
         await notifier.emit("meal_saved", result=result)
 
     @staticmethod

@@ -4,6 +4,7 @@ from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject
 from aiogram.types import User as TgUser
 
+from app.core.services.nutrition_service import MealService
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 
@@ -35,8 +36,8 @@ class UserContextMiddleware(BaseMiddleware):
                     language_code=tg_user.language_code,
                 )
 
-            # Прокидаємо юзера та сесію UoW у словник data
+            # Прокидаємо юзера та готовий сервіс у словник data
             data["user"] = user
-            data["uow"] = uow
+            data["meal_service"] = MealService(uow)
 
             return await handler(event, data)

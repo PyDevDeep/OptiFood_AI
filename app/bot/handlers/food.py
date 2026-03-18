@@ -16,9 +16,9 @@ from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
 from app.core.exceptions import DomainError
 from app.core.services.media_service import MediaService
-from app.core.services.nutrition_service import NutritionService
+from app.core.services.nutrition_service import MealService
 from app.core.services.task_service import TaskService
-from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.models import UserModel
 from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import UIBuilder
 
@@ -31,7 +31,7 @@ router = Router()
 
 @router.message(F.photo)
 async def handle_food_photo(
-    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext
+    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext, user: UserModel
 ):
     """Приймає фото, завантажує його в пам'ять і передає Celery-воркеру."""
     if not message.photo or not isinstance(message.from_user, User):
@@ -47,17 +47,17 @@ async def handle_food_photo(
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "jpg")
 
     await TaskService.submit_image_task(
-        file_path,
-        message.from_user.id,
-        user_language,
-        message.chat.id,
-        status_msg.message_id,
+        file_path=file_path,
+        user_id=user.id,
+        language=user_language,
+        chat_id=message.chat.id,
+        message_id=status_msg.message_id,
     )
 
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
 async def handle_food_text(
-    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext
+    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext, user: UserModel
 ):
     """Приймає текст і передає його Celery-воркеру для парсингу."""
     if not message.text or not isinstance(message.from_user, User):
@@ -68,7 +68,7 @@ async def handle_food_text(
 
     await TaskService.submit_text_task(
         text=message.text,
-        user_id=message.from_user.id,
+        user_id=user.id,  # <-- ТЕПЕР ЦЕ ВНУТРІШНІЙ ID З БД
         language=user_language,
         chat_id=message.chat.id,
         message_id=status_msg.message_id,
@@ -77,7 +77,7 @@ async def handle_food_text(
 
 @router.message(F.voice)
 async def handle_food_voice(
-    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext
+    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext, user: UserModel
 ):
     """Приймає голос, завантажує і передає на транскрибацію Celery-воркеру."""
     if not message.voice or not isinstance(message.from_user, User):
@@ -93,11 +93,11 @@ async def handle_food_voice(
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "ogg")
 
     await TaskService.submit_voice_task(
-        file_path,
-        message.from_user.id,
-        user_language,
-        message.chat.id,
-        status_msg.message_id,
+        file_path=file_path,
+        user_id=user.id,  # <-- ТЕПЕР ЦЕ ВНУТРІШНІЙ ID З БД
+        language=user_language,
+        chat_id=message.chat.id,
+        message_id=status_msg.message_id,
     )
 
 
@@ -108,7 +108,11 @@ async def handle_food_voice(
 
 @router.callback_query(F.data.startswith("weight_"), FoodLogState.waiting_for_weight)
 async def process_weight_selection(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+    callback: CallbackQuery,
+    state: FSMContext,
+    i18n: I18nContext,
+    user: UserModel,  # Отримуємо з middleware
+    uow: UnitOfWork,  #  з middleware
 ):
     """Обробляє вибір ваги (кнопки 100г, 200г або 'інша'). Жодної сесії в аргументах."""
     if not callback.data or not isinstance(callback.message, Message):
@@ -133,11 +137,9 @@ async def process_weight_selection(
         return
 
     try:
-        # Відкриваємо транзакцію для запису кастомної ваги
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            result = await NutritionService.save_custom_weight(
-                uow, callback.from_user.id, product_info, weight
-            )
+        # Викликаємо сервіс через клас, передаємо uow та внутрішній user.id
+        meal_service = MealService(uow)
+        result = await meal_service.save_custom_weight(user.id, product_info, weight)
 
         # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
@@ -159,7 +161,11 @@ async def process_weight_selection(
 
 @router.message(FoodLogState.waiting_for_weight, F.text)
 async def process_custom_weight_text(
-    message: Message, state: FSMContext, i18n: I18nContext
+    message: Message,
+    state: FSMContext,
+    i18n: I18nContext,
+    user: UserModel,
+    uow: UnitOfWork,
 ):
     """Обробляє ручне введення ваги текстом."""
     if not message.text or not message.from_user:
@@ -178,11 +184,9 @@ async def process_custom_weight_text(
         await state.clear()
         return
     try:
-        # Відкриваємо транзакцію для запису кастомної ваги
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            result = await NutritionService.save_custom_weight(
-                uow, message.from_user.id, product_info, weight
-            )
+        # Передаємо uow та внутрішній user.id
+        meal_service = MealService(uow)
+        result = await meal_service.save_custom_weight(user.id, product_info, weight)
 
         # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
@@ -236,7 +240,11 @@ async def process_edit_meal_button(
     F.data.startswith("ew_val_"), StateFilter(EditWeightState.waiting_for_new_weight)
 )
 async def process_edit_weight_selection(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext, bot: Bot
+    callback: CallbackQuery,
+    state: FSMContext,
+    i18n: I18nContext,
+    user: UserModel,
+    uow: UnitOfWork,
 ):
     """Обробляє швидкі кнопки ваги."""
     if not callback.data or not isinstance(callback.message, Message):
@@ -264,11 +272,11 @@ async def process_edit_weight_selection(
         return
 
     try:
-        # Відкриваємо транзакцію для оновлення ваги існуючого запису
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            updated_meal = await NutritionService.update_item_weight(
-                uow, item_id, new_weight
-            )
+        # Викликаємо ізольований сервіс (транзакцією керує middleware)
+        meal_service = MealService(uow)
+        updated_meal = await meal_service.update_item_weight(
+            user.id, item_id, new_weight
+        )
         lines = [i18n.get("meal-updated"), ""]
         for item in updated_meal.items:
             lines.append(
@@ -336,7 +344,12 @@ async def process_edit_weight_cancel(
 
 @router.message(EditWeightState.waiting_for_new_weight, F.text)
 async def process_edit_meal_weight_text(
-    message: Message, state: FSMContext, i18n: I18nContext, bot: Bot
+    message: Message,
+    state: FSMContext,
+    i18n: I18nContext,
+    bot: Bot,
+    user: UserModel,
+    uow: UnitOfWork,
 ):
     """Обробляє ручне введення ваги, видаляє сміття і оновлює оригінальну картку."""
     if not message.text:
@@ -360,12 +373,11 @@ async def process_edit_meal_weight_text(
         return
 
     try:
-        # Відкриваємо транзакцію для оновлення ваги існуючого запису
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            updated_meal = await NutritionService.update_item_weight(
-                uow, item_id, new_weight
-            )
-
+        # Викликаємо ізольований сервіс (транзакцією керує middleware)
+        meal_service = MealService(uow)
+        updated_meal = await meal_service.update_item_weight(
+            user.id, item_id, new_weight
+        )
         lines = [i18n.get("meal-updated"), ""]
         for item in updated_meal.items:
             lines.append(

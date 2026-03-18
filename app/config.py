@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: SecretStr = Field(default=...)
     WEBHOOK_URL: str = Field(default=...)
     WEBHOOK_PATH: str = "/webhook"
+    ADMIN_IDS: list[int] = Field(default_factory=list)
 
     # --- Database (PostgreSQL) ---
     POSTGRES_USER: str = Field(default=...)

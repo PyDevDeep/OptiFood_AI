@@ -20,6 +20,7 @@ from app.bot.handlers.errors import router as errors_router
 from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.state_clear import command_state_clear_middleware
 from app.bot.middlewares.throttling import AntiSpamMiddleware, QuotaMiddleware
+from app.bot.middlewares.user_context import UserContextMiddleware
 from app.bot.pubsub import listen_task_results
 from app.config import settings
 from app.infrastructure.cache.redis_client import redis_client
@@ -75,6 +76,9 @@ dp = Dispatcher(storage=storage)
 # 3. РЕЄСТРАЦІЯ МІДЛВАРІВ
 # Найперший рубіж оборони - відбиваємо спам (outer_middleware спрацьовує до FSM)
 dp.message.outer_middleware(AntiSpamMiddleware(redis=redis_client))
+
+# 2. Дістаємо юзера з БД (записує data["user"])
+dp.message.outer_middleware(UserContextMiddleware())
 
 # Скидання станів FSM
 dp.message.outer_middleware(command_state_clear_middleware)

@@ -1,10 +1,12 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.infrastructure.database.models import User
+
 
 class UserRepository:
     """Ізольований доступ до таблиці users. Ініціалізується через UoW."""
-    
+
     def __init__(self, session: AsyncSession):
         self.session = session
 
@@ -12,14 +14,23 @@ class UserRepository:
         stmt = select(User).where(User.telegram_id == telegram_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    async def get_by_username(self, username: str) -> User | None:
+        # Шукаємо без урахування регістру (напр. @OptiFood і @optifood - це один юзер)
+        stmt = select(User).where(func.lower(User.username) == username.lower())
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
     async def create(
-        self, telegram_id: int, username: str | None, first_name: str | None, language_code: str | None
+        self,
+        telegram_id: int,
+        username: str | None,
+        first_name: str | None,
+        language_code: str | None,
     ) -> User:
         user = User(
             telegram_id=telegram_id,
             username=username,
             first_name=first_name,
-            language_code=language_code
+            language_code=language_code,
         )
         self.session.add(user)
         await self.session.flush()

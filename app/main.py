@@ -19,8 +19,10 @@ from app.bot.handlers.common import router as common_router
 from app.bot.handlers.errors import router as errors_router
 from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.state_clear import command_state_clear_middleware
+from app.bot.middlewares.throttling import AntiSpamMiddleware, QuotaMiddleware
 from app.bot.pubsub import listen_task_results
 from app.config import settings
+from app.infrastructure.cache.redis_client import redis_client
 from app.worker.broker import broker
 
 # Створюємо папку логів програмно (захист від помилок монтування)
@@ -71,13 +73,21 @@ storage = RedisStorage(
 dp = Dispatcher(storage=storage)
 
 # 3. РЕЄСТРАЦІЯ МІДЛВАРІВ
+# Найперший рубіж оборони - відбиваємо спам (outer_middleware спрацьовує до FSM)
+dp.message.outer_middleware(AntiSpamMiddleware(redis=redis_client))
+
+# Скидання станів FSM
 dp.message.outer_middleware(command_state_clear_middleware)
 
+# Локалізація
 i18n_middleware = I18nMiddleware(
     core=settings.i18n_core,
     default_locale="uk",
 )
 i18n_middleware.setup(dispatcher=dp)
+
+# Бізнес-логіка квот (middleware спрацьовує після FSM та i18n)
+dp.message.middleware(QuotaMiddleware(redis=redis_client))
 
 # 4. РЕЄСТРАЦІЯ РОУТЕРІВ
 dp.include_router(errors_router)

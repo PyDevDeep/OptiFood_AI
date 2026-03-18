@@ -18,8 +18,8 @@ RUN groupadd -r appuser && useradd -r -g appuser appuser
 
 # 3. Створюємо папку для медіа. 
 # ЯКЩО ти монтуєш її через docker-compose, chown у Dockerfile ПЕРЕКРИЄТЬСЯ правами хоста.
-RUN mkdir -p /tmp/optifood_media && chown appuser:appuser /tmp/optifood_media
-
+RUN mkdir -p /app/logs /app/assets/images /tmp/optifood_media && \
+#    chown -R appuser:appuser /app /tmp/optifood_media
 # 4. Спочатку тільки залежності (кешування)
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \

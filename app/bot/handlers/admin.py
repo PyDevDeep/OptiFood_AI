@@ -44,7 +44,7 @@ async def give_premium_cmd(message: Message, command: CommandObject, uow: UnitOf
                 return await message.answer("❌ Не можна видати преміум боту.")
 
             if len(args) != 1:
-                return await message.answer("❌ Формат при реплаї: /give_premium <дні>")
+                return await message.answer("❌ Формат при реплаї: /give_premium [дні]")
 
             target_id = reply_user.id
             days = int(args[0])
@@ -53,7 +53,7 @@ async def give_premium_cmd(message: Message, command: CommandObject, uow: UnitOf
         else:
             if len(args) != 2:
                 return await message.answer(
-                    "❌ Формат: /give_premium <ID або @username> <дні>"
+                    "❌ Формат: /give_premium [ID або @username] [дні]"
                 )
 
             target_ident = args[0]

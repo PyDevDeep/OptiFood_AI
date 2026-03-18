@@ -129,8 +129,10 @@ class FoodParserPipeline:
     @classmethod
     def parse_simple_query(cls, text: str, locale: str = "uk") -> dict | None:
         from app.core.constants import (
+            FRACTION_EDGE_CASE_PATTERN,  # <-- Додано
             GARBAGE_PREFIXES_PATTERN,
             SMART_DEFAULT_PIECES_LIMIT,
+            TYPO_DOUBLE_LETTERS_PATTERN,  # <-- Додано
         )
 
         # 0. Cheap Edge Filter
@@ -147,6 +149,13 @@ class FoodParserPipeline:
         # 2. Складні бренди та абстракції
         if any(fw in clean_text for fw in FALLBACK_KEYWORDS):
             return None
+        # ЗАХИСТ 1: Відловлюємо неповні дроби через константу
+        if re.search(FRACTION_EDGE_CASE_PATTERN, clean_text):
+            return None
+
+        # ЗАХИСТ 2: Відловлюємо друкарські помилки через константу
+        if re.search(TYPO_DOUBLE_LETTERS_PATTERN, clean_text.lower()):
+            return None
 
         # 3. Універсальний пошук [Число + Одиниця] у БУДЬ-ЯКОМУ місці рядка
         unit_pattern = PARSER_UNITS.get(locale, PARSER_UNITS["en"])
@@ -162,7 +171,9 @@ class FoodParserPipeline:
 
         amount = float(match.group("amount").replace(",", "."))
         raw_unit = match.group("unit")
-
+        # ЗАХИСТ: Нульова або від'ємна вага йде в LLM
+        if amount <= 0:
+            return None
         # 4. Визначаємо одиницю виміру (Inference)
         unit = "г"
         if raw_unit:

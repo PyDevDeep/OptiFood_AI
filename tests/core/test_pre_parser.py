@@ -90,7 +90,6 @@ class TestFoodParserPipeline:
             ("кава без цукру", "uk"),
             (".5 cup rice", "en"),
             ("пів кіла яблук", "uk"),
-            ("100г", "uk"),
             ("500гг Курка", "uk"),
             ("Курка 500гг", "uk"),
             ("Курка 0", "uk"),
@@ -110,6 +109,8 @@ class TestFoodParserPipeline:
         [
             "100",
             "   ",
+            "100г",
+            "200 мл",
         ],
     )
     def test_hard_reject_not_food(self, query):

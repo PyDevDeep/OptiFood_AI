@@ -2,7 +2,6 @@ from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.database.models import MealItem, Product
-from app.schemas.food import FoodItemDTO
 
 
 class ProductRepository:
@@ -35,13 +34,13 @@ class ProductRepository:
         result = await self.session.execute(stmt)
         return [(row.id, row.name) for row in result.all()]
 
-    async def get_or_create_bulk(self, items: list[FoodItemDTO]) -> dict[str, Product]:
-        """Знаходить існуючі продукти або створює нові. Повертає мапу {name/barcode: Product}."""
-        if not items:
+    async def get_or_create_bulk(self, items_data: list[dict]) -> dict[str, Product]:
+        """Знаходить існуючі продукти або створює нові. Приймає list of dicts."""
+        if not items_data:
             return {}
 
-        barcodes = {item.barcode for item in items if item.barcode}
-        names = {item.name for item in items}
+        barcodes = {item.get("barcode") for item in items_data if item.get("barcode")}
+        names = {item.get("name") for item in items_data if item.get("name")}
 
         existing_products = {}
         conditions = []
@@ -57,23 +56,27 @@ class ProductRepository:
                     existing_products[f"bc_{prod.barcode}"] = prod
                 existing_products[f"nm_{prod.name}"] = prod
 
-        for item in items:
-            key = f"bc_{item.barcode}" if item.barcode else f"nm_{item.name}"
+        for item in items_data:
+            key = (
+                f"bc_{item.get('barcode')}"
+                if item.get("barcode")
+                else f"nm_{item.get('name')}"
+            )
             if key not in existing_products:
                 new_prod = Product(
-                    name=item.name,
-                    brand=item.brand or "AI",
-                    barcode=item.barcode,
-                    calories_per_100g=item.calories_per_100g,
-                    protein_per_100g=item.protein_per_100g,
-                    fat_per_100g=item.fat_per_100g,
-                    carbs_per_100g=item.carbs_per_100g,
-                    source=item.source,
-                    default_weight=item.grams_per_unit,
+                    name=item["name"],
+                    brand=item.get("brand") or "AI",
+                    barcode=item.get("barcode"),
+                    calories_per_100g=item["calories_per_100g"],
+                    protein_per_100g=item["protein_per_100g"],
+                    fat_per_100g=item["fat_per_100g"],
+                    carbs_per_100g=item["carbs_per_100g"],
+                    source=item.get("source", "ai"),
+                    default_weight=item.get("grams_per_unit", 100.0),
                     confidence_score=1.0,
                 )
                 self.session.add(new_prod)
-                existing_products[f"nm_{item.name}"] = new_prod
+                existing_products[f"nm_{item['name']}"] = new_prod
 
         await self.session.flush()
         return existing_products

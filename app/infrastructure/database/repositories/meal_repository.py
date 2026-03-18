@@ -2,9 +2,9 @@ from datetime import date
 
 from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.infrastructure.database.models import Meal, MealItem, Product, User
-from app.schemas.food import FoodItemDTO, MealItemResponseDTO, MealResponseDTO
+from app.infrastructure.database.models import Meal, MealItem, Product, UserModel
 
 
 class MealRepository:
@@ -16,8 +16,8 @@ class MealRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def get_user_by_tg_id(self, telegram_id: int) -> User | None:
-        user_stmt = select(User).where(User.telegram_id == telegram_id)
+    async def get_user_by_tg_id(self, telegram_id: int) -> UserModel | None:
+        user_stmt = select(UserModel).where(UserModel.telegram_id == telegram_id)
         return (await self.session.execute(user_stmt)).scalar_one_or_none()
 
     async def get_item_and_product_data(self, item_id: int) -> dict | None:
@@ -97,7 +97,7 @@ class MealRepository:
 
     async def create_meal_with_items(
         self, user_id: int, meal_totals: dict, items_data: list[dict]
-    ) -> MealResponseDTO:
+    ) -> Meal:
         """Тільки CRUD. Ніяких підрахунків чи створення Product тут."""
         new_meal = Meal(
             user_id=user_id,  # Виправлено F821: використовуємо аргумент user_id
@@ -127,32 +127,7 @@ class MealRepository:
         # Виправлено reportReturnType: повертаємо словник, а не об'єкт Meal
         return await self.get_full_meal(new_meal.id)
 
-    async def get_full_meal(self, meal_id: int) -> MealResponseDTO:
-        """Повертає повну структуру прийому їжі у вигляді строгого DTO."""
-        stmt = select(Meal).where(Meal.id == meal_id)
-        meal = (await self.session.execute(stmt)).scalar_one()
-
-        stmt_items = (
-            select(MealItem).where(MealItem.meal_id == meal_id).order_by(MealItem.id)
-        )
-        items = (await self.session.execute(stmt_items)).scalars().all()
-
-        return MealResponseDTO(
-            meal_id=meal.id,
-            total_calories=round(meal.total_calories, 1),
-            total_protein=round(meal.total_protein, 1),
-            total_fat=round(meal.total_fat, 1),
-            total_carbs=round(meal.total_carbs, 1),
-            items=[
-                MealItemResponseDTO(
-                    id=i.id,
-                    name=i.food_name,
-                    weight=i.grams,
-                    cal=i.calculated_calories,
-                    prot=i.calculated_protein,
-                    fat=i.calculated_fat,
-                    carb=i.calculated_carbs,
-                )
-                for i in items
-            ],
-        )
+    async def get_full_meal(self, meal_id: int) -> Meal:
+        """Повертає ORM-сутність Meal з підвантаженими items."""
+        stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
+        return (await self.session.execute(stmt)).scalar_one()

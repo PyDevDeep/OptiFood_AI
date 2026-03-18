@@ -1,7 +1,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infrastructure.database.models import User
+from app.infrastructure.database.models import UserModel
 
 
 class UserRepository:
@@ -10,13 +10,15 @@ class UserRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def get_by_telegram_id(self, telegram_id: int) -> User | None:
-        stmt = select(User).where(User.telegram_id == telegram_id)
+    async def get_by_telegram_id(self, telegram_id: int) -> UserModel | None:
+        stmt = select(UserModel).where(UserModel.telegram_id == telegram_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def get_by_username(self, username: str) -> User | None:
+    async def get_by_username(self, username: str) -> UserModel | None:
         # Шукаємо без урахування регістру (напр. @OptiFood і @optifood - це один юзер)
-        stmt = select(User).where(func.lower(User.username) == username.lower())
+        stmt = select(UserModel).where(
+            func.lower(UserModel.username) == username.lower()
+        )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def create(
@@ -25,8 +27,8 @@ class UserRepository:
         username: str | None,
         first_name: str | None,
         language_code: str | None,
-    ) -> User:
-        user = User(
+    ) -> UserModel:
+        user = UserModel(
             telegram_id=telegram_id,
             username=username,
             first_name=first_name,

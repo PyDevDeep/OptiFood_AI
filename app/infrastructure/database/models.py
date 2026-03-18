@@ -18,7 +18,7 @@ class Base(DeclarativeBase):
     pass
 
 
-class User(Base):
+class UserModel(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -103,7 +103,7 @@ class Meal(Base):
     total_fat: Mapped[float] = mapped_column(Float, server_default="0.0")
     total_carbs: Mapped[float] = mapped_column(Float, server_default="0.0")
 
-    user: Mapped["User"] = relationship(back_populates="meals")
+    user: Mapped["UserModel"] = relationship(back_populates="meals")
     items: Mapped[List["MealItem"]] = relationship(
         back_populates="meal", cascade="all, delete-orphan"
     )

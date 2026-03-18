@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from sqlalchemy import (
@@ -34,6 +34,9 @@ class User(Base):
     weight: Mapped[Optional[float]] = mapped_column(Float)
     height: Mapped[Optional[float]] = mapped_column(Float)
     goal_type: Mapped[Optional[str]] = mapped_column(String(50))
+    premium_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     daily_calorie_target: Mapped[Optional[int]]
     protein_target: Mapped[Optional[int]]
@@ -48,6 +51,13 @@ class User(Base):
     meals: Mapped[List["Meal"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+    @property
+    def is_premium(self) -> bool:
+        """Динамічна властивість: перевіряє, чи активна підписка ПРЯМО ЗАРАЗ."""
+        if not self.premium_until:
+            return False
+        return self.premium_until > datetime.now(timezone.utc)
 
 
 class Product(Base):
@@ -73,6 +83,7 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
 
 class Meal(Base):
     __tablename__ = "meals"

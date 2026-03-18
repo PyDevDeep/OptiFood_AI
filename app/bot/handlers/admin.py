@@ -16,7 +16,9 @@ async def give_premium_cmd(message: Message, command: CommandObject, uow: UnitOf
     # 1. ПЕРЕВІРКА НА ІСНУВАННЯ ВІДПРАВНИКА
     if not message.from_user:
         return
-
+    print(
+        f"!!! АДМІНКА ТРИГЕРНУЛАСЬ. Мій ID: {message.from_user.id}. Список адмінів: {settings.ADMIN_IDS}"
+    )
     # 2. Фільтрація адміна
     if message.from_user.id not in settings.ADMIN_IDS:
         return

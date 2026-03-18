@@ -14,6 +14,8 @@ from aiogram_i18n import I18nMiddleware
 from fastapi import FastAPI, HTTPException, Request
 from redis.asyncio import Redis
 
+from app.bot.handlers.admin import admin_router
+
 # Імпорти роутерів та мідлварів
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.errors import router as errors_router
@@ -95,6 +97,7 @@ dp.message.middleware(QuotaMiddleware(redis=redis_client))
 
 # 4. РЕЄСТРАЦІЯ РОУТЕРІВ
 dp.include_router(errors_router)
+dp.include_router(admin_router)
 dp.include_router(common_router)
 dp.include_router(food_router)
 

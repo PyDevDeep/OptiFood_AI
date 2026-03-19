@@ -2,7 +2,7 @@ from pydantic import ValidationError
 
 from app.core.constants import NUTRITION_VISION_PROMPT
 from app.core.services.ai_service import AIService
-from app.core.services.nutrition_service import NutritionCalculator
+from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import FoodItemDTO
 
 

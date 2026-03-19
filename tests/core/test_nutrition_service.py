@@ -2,7 +2,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.core.services.nutrition_service import MealService, NutritionCalculator
+from app.core.services.nutrition_service import MealService
+from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import FoodItemDTO, MealItemResponseDTO, MealResponseDTO
 
 # ==========================================

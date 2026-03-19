@@ -7,6 +7,7 @@ from aiogram.types import User as TgUser
 from app.core.services.nutrition_service import MealService
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
+from app.schemas.user import UserDTO
 
 
 class UserContextMiddleware(BaseMiddleware):
@@ -36,8 +37,18 @@ class UserContextMiddleware(BaseMiddleware):
                     language_code=tg_user.language_code,
                 )
 
-            # Прокидаємо юзера та готовий сервіс у словник data
-            data["user"] = user
+            # МАПІНГ У DTO (Жорстка ізоляція ORM від Presentation-шару)
+            user_dto = UserDTO(
+                id=user.id,
+                telegram_id=user.telegram_id,
+                timezone=user.timezone,
+                language_code=user.language_code,
+                daily_calorie_goal=user.daily_calorie_goal,
+                is_premium=user.is_premium,
+            )
+
+            # Прокидаємо DTO, а не модель БД
+            data["user"] = user_dto
             data["uow"] = uow
             data["meal_service"] = MealService(uow)
 

@@ -7,12 +7,11 @@ from aiogram.types import Message
 from aiogram_i18n import I18nContext
 
 from app.bot.states.settings import SettingsState
-from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
-from app.infrastructure.database.models import UserModel
 from app.infrastructure.database.uow import UnitOfWork
+from app.schemas.user import UserDTO
 from app.utils.formatter import TelegramFormatter
 
 # Створюємо роутер для спільних команд
@@ -21,7 +20,7 @@ router = Router()
 
 @router.message(CommandStart())
 async def cmd_start(
-    message: Message, state: FSMContext, i18n: I18nContext, user: UserModel
+    message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO
 ):
     """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
     await state.clear()
@@ -41,11 +40,11 @@ async def cmd_cancel(message: Message, state: FSMContext, i18n: I18nContext):
     await message.answer(i18n.get("cancel-success"), reply_markup=None)
 
 
-@router.message(Command("settings"))
-async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
+@router.message(Command("profile"))
+async def cmd_profile(message: Message, state: FSMContext, i18n: I18nContext):
     """Запускає процес налаштування цілей користувача."""
     await state.set_state(SettingsState.waiting_for_calorie_goal)
-    await message.answer(i18n.get("settings-prompt"))
+    await message.answer(i18n.get("profile-prompt"))
 
 
 @router.message(SettingsState.waiting_for_calorie_goal)
@@ -54,7 +53,7 @@ async def process_calorie_goal(
     state: FSMContext,
     i18n: I18nContext,
     uow: UnitOfWork,
-    user: UserModel,
+    user: UserDTO,
 ):
     if not message.text or not message.from_user:
         return
@@ -67,48 +66,41 @@ async def process_calorie_goal(
     try:
         goal = int(message.text.strip())
         # Валідація на рівні контролера (хендлера) до походу в БД
-        if goal < MIN_CALORIE_GOAL or goal > MAX_CALORIE_GOAL:
-            raise ValueError
-    except ValueError:
-        return await message.answer(i18n.get("settings-invalid-goal"))
-
-    try:
-        # ВИПРАВЛЕНО: Жодного async with. Використовуємо інжектований uow.
         await UserService.update_calorie_goal(uow, user.telegram_id, goal)
         await message.answer(i18n.get("settings-success", goal=goal))
         await state.clear()
+    except ValueError:
+        return await message.answer(i18n.get("settings-invalid-goal"))
     except DomainError as e:
         if str(e) == "invalid_goal":
             await message.answer(i18n.get("settings-invalid-goal"))
         else:
             await message.answer(i18n.get("settings-error"))
-        await state.clear()  # Скидаємо при відмові бізнес-логіки
+        await state.clear()
     except Exception as e:
-        await (
-            state.clear()
-        )  # Запобігаємо нескінченному зависанню при збоях інфраструктури
+        await state.clear()
         raise e
 
 
-@router.message(Command("log"))
-async def cmd_log(
-    message: Message, i18n: I18nContext, uow: UnitOfWork, user: UserModel
+@router.message(Command("history"))
+async def cmd_history(
+    message: Message, i18n: I18nContext, uow: UnitOfWork, user: UserDTO
 ):
     """Виводить статистику за день, використовуючи AnalyticsService."""
     try:
         # ВИПРАВЛЕНО: Використовуємо інжектований uow та user
         stats = await AnalyticsService.get_daily_statistics(uow, user.telegram_id)
     except DomainError:
-        return await message.answer(i18n.get("log-user-not-found"))
+        return await message.answer(i18n.get("history-user-not-found"))
 
     if not stats.get("has_meals"):
-        return await message.answer(i18n.get("log-no-meals"))
+        return await message.answer(i18n.get("history-no-meals"))
 
     ui_progress_bar = TelegramFormatter.generate_progress_bar(stats["percent"])
 
     await message.answer(
         i18n.get(
-            "log-stats",
+            "history-stats",
             date=stats["date_str"],
             progress=ui_progress_bar,
             percent=stats["percent"],

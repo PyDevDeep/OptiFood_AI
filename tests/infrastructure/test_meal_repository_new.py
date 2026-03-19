@@ -4,7 +4,12 @@ import pytest
 
 from app.infrastructure.database.models import Meal, MealItem
 from app.infrastructure.database.repositories.meal_repository import MealRepository
-from app.schemas.food import MealItemResponseDTO, MealResponseDTO
+from app.schemas.food import (
+    MealCreateDTO,
+    MealItemDTO,
+    MealItemResponseDTO,
+    MealResponseDTO,
+)
 
 
 @pytest.mark.asyncio
@@ -16,7 +21,6 @@ async def test_create_meal_with_items_success():
 
     repo = MealRepository(session_mock)
 
-    # Імітуємо відповідь методу get_full_meal_dict, щоб не мокати складні SQL-селекти
     expected_dto = MealResponseDTO(
         meal_id=1,
         total_calories=400.0,
@@ -37,28 +41,32 @@ async def test_create_meal_with_items_success():
     )
     repo.get_full_meal = AsyncMock(return_value=expected_dto)
 
-    meal_totals = {"cal": 400.0, "prot": 40.0, "fat": 20.0, "carb": 0.0}
-    items_data = [
-        {
-            "product_id": 99,
-            "name": "Куриця",
-            "weight": 200.0,
-            "cal": 400.0,
-            "prot": 40.0,
-            "fat": 20.0,
-            "carb": 0.0,
-        }
-    ]
-
-    result = await repo.create_meal_with_items(
-        user_id=1, meal_totals=meal_totals, items_data=items_data
+    # ВИПРАВЛЕНО: Використовуємо строгий DTO замість словників
+    meal_dto = MealCreateDTO(
+        user_id=1,
+        total_calories=400.0,
+        total_protein=40.0,
+        total_fat=20.0,
+        total_carbs=0.0,
+        items=[
+            MealItemDTO(
+                product_id=99,
+                name="Куриця",
+                grams=200.0,
+                calories=400.0,
+                protein=40.0,
+                fat=20.0,
+                carbs=0.0,
+                source="ai",
+            )
+        ],
     )
 
-    # 1. Перевірка кількості викликів до БД
-    assert session_mock.add.call_count == 2  # 1 Meal + 1 MealItem
+    result = await repo.create_meal_with_items(meal_dto)
+
+    assert session_mock.add.call_count == 2
     assert session_mock.flush.call_count == 2
 
-    # 2. Перевірка правильності створених ORM об'єктів
     added_objects = [call.args[0] for call in session_mock.add.call_args_list]
 
     meal_obj = added_objects[0]
@@ -71,7 +79,6 @@ async def test_create_meal_with_items_success():
     assert meal_item_obj.product_id == 99
     assert meal_item_obj.food_name == "Куриця"
 
-    # 3. Перевірка контракту повернення
     assert result == expected_dto
 
 
@@ -85,31 +92,38 @@ async def test_create_meal_multiple_items():
     repo = MealRepository(session_mock)
     repo.get_full_meal = AsyncMock()
 
-    meal_totals = {"cal": 500.0, "prot": 10.0, "fat": 20.0, "carb": 30.0}
-    items_data = [
-        {
-            "product_id": 1,
-            "name": "Продукт 1",
-            "weight": 100,
-            "cal": 100,
-            "prot": 1,
-            "fat": 1,
-            "carb": 1,
-        },
-        {
-            "product_id": 2,
-            "name": "Продукт 2",
-            "weight": 200,
-            "cal": 400,
-            "prot": 9,
-            "fat": 19,
-            "carb": 29,
-        },
-    ]
-
-    await repo.create_meal_with_items(
-        user_id=1, meal_totals=meal_totals, items_data=items_data
+    # ВИПРАВЛЕНО: Використовуємо строгий DTO замість словників
+    meal_dto = MealCreateDTO(
+        user_id=1,
+        total_calories=500.0,
+        total_protein=10.0,
+        total_fat=20.0,
+        total_carbs=30.0,
+        items=[
+            MealItemDTO(
+                product_id=1,
+                name="Продукт 1",
+                grams=100.0,
+                calories=100.0,
+                protein=1.0,
+                fat=1.0,
+                carbs=1.0,
+                source="ai",
+            ),
+            MealItemDTO(
+                product_id=2,
+                name="Продукт 2",
+                grams=200.0,
+                calories=400.0,
+                protein=9.0,
+                fat=19.0,
+                carbs=29.0,
+                source="ai",
+            ),
+        ],
     )
+
+    await repo.create_meal_with_items(meal_dto)
 
     # 1 Meal + 2 MealItems
     assert session_mock.add.call_count == 3

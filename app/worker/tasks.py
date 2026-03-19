@@ -13,6 +13,7 @@ from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
 from app.infrastructure.cache.redis_client import redis_client
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
+from app.schemas.food import FoodItemDTO
 from app.worker.broker import broker
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ class FoodTaskCoordinator:
 
     @staticmethod
     async def save_and_notify(
-        uow, notifier: TaskNotifier, user_id: int, items: list
+        uow, notifier: TaskNotifier, user_id: int, items: list[FoodItemDTO]
     ) -> None:
         if not items:
             logger.warning(f"No items to save for user {user_id}")
@@ -107,9 +108,7 @@ async def process_food_text_task(
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
             res = await FoodOrchestrator.process_text_log(uow, text, user_language)
-            await FoodTaskCoordinator.save_and_notify(
-                uow, notifier, user_id, res.get("items", [])
-            )
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     except Exception as e:
@@ -143,9 +142,7 @@ async def process_food_voice_task(
                 uow, transcribed_text, user_language
             )
 
-            await FoodTaskCoordinator.save_and_notify(
-                uow, notifier, user_id, res.get("items", [])
-            )
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
 
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -168,14 +165,15 @@ async def process_food_image_task(
                 uow, img_bytes, user_language
             )
 
-            if res.get("barcode_found"):
-                logger.info(f"Barcode processing success for user {user_id}")
-                await notifier.emit("barcode_found", product=res.get("product"))
+            if res.barcode_found:
+                logger.info(
+                    f"Barcode processing success for user {user_id}, "
+                    f"barcode={res.barcode}"
+                )
+                await notifier.emit("barcode_found", product=res.product)
                 return
 
-            await FoodTaskCoordinator.save_and_notify(
-                uow, notifier, user_id, res.get("items", [])
-            )
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     except Exception as e:

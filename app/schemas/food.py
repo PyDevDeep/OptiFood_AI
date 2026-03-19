@@ -54,3 +54,23 @@ class MealResponseDTO(BaseModel):
     total_fat: float
     total_carbs: float
     items: list[MealItemResponseDTO]
+
+
+class OrchestratorResult(BaseModel):
+    """
+    Уніфікований контракт повернення FoodOrchestrator.
+    Обидва методи (process_text_log, process_image_log) повертають цей тип.
+
+    Інваріант:
+      - Якщо barcode_found=True  → product заповнений, items порожній
+      - Якщо barcode_found=False → items заповнений, product=None
+    """
+
+    barcode_found: bool = False
+    barcode: Optional[str] = None
+    product: Optional[FoodItemDTO] = None
+    items: list[FoodItemDTO] = Field(default_factory=list)
+
+    model_config = {
+        "frozen": True
+    }  # immutable — результат не має мутуватись після створення

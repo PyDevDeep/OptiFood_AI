@@ -67,6 +67,7 @@ services:
     volumes:
       - .:/app
       - media_data:/tmp/optifood_media
+      - ./logs:/app/logs
     depends_on:
       db:
         condition: service_healthy

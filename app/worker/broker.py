@@ -1,8 +1,27 @@
+import logging
+import os
+
 import sentry_sdk
 from taskiq import TaskiqMessage, TaskiqMiddleware, TaskiqResult
 from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
 
 from app.config import settings
+
+# --- ДОДАНО: КОНФІГУРАЦІЯ ЛОГУВАННЯ ВОРКЕРА ---
+log_dir = "/app/logs"
+if not os.path.exists(log_dir):
+    os.makedirs(log_dir, exist_ok=True)
+
+logging.basicConfig(
+    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    handlers=[
+        logging.FileHandler(f"{log_dir}/worker.log"),
+        logging.StreamHandler(),
+    ],
+)
+logger = logging.getLogger(__name__)
+# -----------------------------------------------
 
 
 def before_send(event, hint):

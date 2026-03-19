@@ -76,7 +76,7 @@ class ProductRepository:
                     confidence_score=1.0,
                 )
                 self.session.add(new_prod)
-                existing_products[f"nm_{item['name']}"] = new_prod
+                existing_products[key] = new_prod
 
         await self.session.flush()
         return existing_products

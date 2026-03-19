@@ -110,7 +110,17 @@ listener_task: asyncio.Task | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global listener_task
+
+    # 1. Запускаємо брокер
     await broker.startup()
+
+    # 2. Ініціалізуємо інфраструктуру ТІЛЬКИ ПІСЛЯ готовності брокера
+    from app.infrastructure.task_queue.taskiq_queue import TaskIQAdapter
+
+    task_queue_adapter = TaskIQAdapter()
+    dp.workflow_data.update({"task_queue": task_queue_adapter})
+
+    # 3. Запускаємо фоновий процес Pub/Sub
     listener_task = asyncio.create_task(listen_task_results(bot, storage))
 
     def task_done_callback(t: asyncio.Task):

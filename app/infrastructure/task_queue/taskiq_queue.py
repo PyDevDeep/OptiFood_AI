@@ -1,0 +1,47 @@
+import logging
+
+from app.core.ports.task_queue import ITaskQueue
+from app.worker.tasks import (
+    process_food_image_task,
+    process_food_text_task,
+    process_food_voice_task,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class TaskIQAdapter(ITaskQueue):
+    """Інфраструктурний адаптер для TaskIQ."""
+
+    async def submit_text_task(
+        self, text: str, user_id: int, language: str, chat_id: int, message_id: int
+    ) -> None:
+        await process_food_text_task.kiq(
+            text=text,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id,
+        )
+
+    async def submit_image_task(
+        self, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+    ) -> None:
+        await process_food_image_task.kiq(
+            file_path=file_path,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id,
+        )
+
+    async def submit_voice_task(
+        self, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+    ) -> None:
+        await process_food_voice_task.kiq(
+            file_path=file_path,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id,
+        )

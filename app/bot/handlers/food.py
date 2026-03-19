@@ -15,9 +15,9 @@ from app.bot.keyboards.inline import (
 from app.bot.states.food import EditWeightState, FoodLogState
 from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
 from app.core.exceptions import DomainError
+from app.core.ports.task_queue import ITaskQueue
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
-from app.core.services.task_service import TaskService
 from app.infrastructure.database.models import UserModel
 from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import UIBuilder
@@ -31,7 +31,12 @@ router = Router()
 
 @router.message(F.photo)
 async def handle_food_photo(
-    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext, user: UserModel
+    message: Message,
+    bot: Bot,
+    state: FSMContext,
+    i18n: I18nContext,
+    user: UserModel,
+    task_queue: ITaskQueue,
 ):
     """Приймає фото, завантажує його в пам'ять і передає Celery-воркеру."""
     if not message.photo or not isinstance(message.from_user, User):
@@ -46,7 +51,7 @@ async def handle_food_photo(
     # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "jpg")
 
-    await TaskService.submit_image_task(
+    await task_queue.submit_image_task(
         file_path=file_path,
         user_id=user.id,
         language=user_language,
@@ -57,7 +62,12 @@ async def handle_food_photo(
 
 @router.message(F.text & ~F.text.startswith("/"), StateFilter(default_state))
 async def handle_food_text(
-    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext, user: UserModel
+    message: Message,
+    bot: Bot,
+    state: FSMContext,
+    i18n: I18nContext,
+    user: UserModel,
+    task_queue: ITaskQueue,
 ):
     """Приймає текст і передає його Celery-воркеру для парсингу."""
     if not message.text or not isinstance(message.from_user, User):
@@ -66,7 +76,7 @@ async def handle_food_text(
     user_language = i18n.locale
     status_msg = await message.reply(i18n.get("status-analyzing-text"))
 
-    await TaskService.submit_text_task(
+    await task_queue.submit_text_task(
         text=message.text,
         user_id=user.id,  # <-- ТЕПЕР ЦЕ ВНУТРІШНІЙ ID З БД
         language=user_language,
@@ -77,7 +87,12 @@ async def handle_food_text(
 
 @router.message(F.voice)
 async def handle_food_voice(
-    message: Message, bot: Bot, state: FSMContext, i18n: I18nContext, user: UserModel
+    message: Message,
+    bot: Bot,
+    state: FSMContext,
+    i18n: I18nContext,
+    user: UserModel,
+    task_queue: ITaskQueue,
 ):
     """Приймає голос, завантажує і передає на транскрибацію Celery-воркеру."""
     if not message.voice or not isinstance(message.from_user, User):
@@ -92,7 +107,7 @@ async def handle_food_voice(
     # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "ogg")
 
-    await TaskService.submit_voice_task(
+    await task_queue.submit_voice_task(
         file_path=file_path,
         user_id=user.id,  # <-- ТЕПЕР ЦЕ ВНУТРІШНІЙ ID З БД
         language=user_language,

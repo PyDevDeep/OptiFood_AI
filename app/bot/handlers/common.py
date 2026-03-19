@@ -11,7 +11,7 @@ from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
-from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.models import UserModel
 from app.infrastructure.database.uow import UnitOfWork
 from app.utils.formatter import TelegramFormatter
 
@@ -20,26 +20,14 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, state: FSMContext, i18n: I18nContext):
-    """Обробка команди /start. Без ін'єкцій сесії."""
+async def cmd_start(
+    message: Message, state: FSMContext, i18n: I18nContext, user: UserModel
+):
+    """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
     await state.clear()
-    if not message.from_user:
-        return
 
-    user_data = {
-        "id": message.from_user.id,
-        "username": message.from_user.username,
-        "first_name": message.from_user.first_name,
-        "language_code": message.from_user.language_code,
-    }
-    # I18nContext автоматично визначив мову користувача і підставив переклад!
-    async with UnitOfWork(AsyncSessionLocal) as uow:
-        user_dto, is_new = await UserService.get_or_create_user(uow, user_data)
-
-    if is_new:
-        await message.answer(i18n.get("start-welcome-new"))
-    else:
-        await message.answer(i18n.get("start-welcome-back"))
+    # Просто вітаємо користувача
+    await message.answer(i18n.get("start-welcome"))
 
 
 @router.message(Command("cancel"))
@@ -61,7 +49,13 @@ async def cmd_settings(message: Message, state: FSMContext, i18n: I18nContext):
 
 
 @router.message(SettingsState.waiting_for_calorie_goal)
-async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nContext):
+async def process_calorie_goal(
+    message: Message,
+    state: FSMContext,
+    i18n: I18nContext,
+    uow: UnitOfWork,
+    user: UserModel,
+):
     if not message.text or not message.from_user:
         return
     if message.text.startswith("/"):
@@ -79,8 +73,8 @@ async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nCo
         return await message.answer(i18n.get("settings-invalid-goal"))
 
     try:
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            await UserService.update_calorie_goal(uow, message.from_user.id, goal)
+        # ВИПРАВЛЕНО: Жодного async with. Використовуємо інжектований uow.
+        await UserService.update_calorie_goal(uow, user.telegram_id, goal)
         await message.answer(i18n.get("settings-success", goal=goal))
         await state.clear()
     except DomainError as e:
@@ -97,16 +91,13 @@ async def process_calorie_goal(message: Message, state: FSMContext, i18n: I18nCo
 
 
 @router.message(Command("log"))
-async def cmd_log(message: Message, i18n: I18nContext):
+async def cmd_log(
+    message: Message, i18n: I18nContext, uow: UnitOfWork, user: UserModel
+):
     """Виводить статистику за день, використовуючи AnalyticsService."""
-    if not message.from_user:
-        return
-
     try:
-        async with UnitOfWork(AsyncSessionLocal) as uow:
-            stats = await AnalyticsService.get_daily_statistics(
-                uow, message.from_user.id
-            )
+        # ВИПРАВЛЕНО: Використовуємо інжектований uow та user
+        stats = await AnalyticsService.get_daily_statistics(uow, user.telegram_id)
     except DomainError:
         return await message.answer(i18n.get("log-user-not-found"))
 

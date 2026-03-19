@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
 
@@ -39,3 +41,38 @@ class UserService:
             raise DomainError("invalid_goal")
 
         user.daily_calorie_goal = new_goal
+
+    @classmethod
+    async def give_premium(
+        cls,
+        uow,
+        days: int,
+        target_id: int | None = None,
+        target_username: str | None = None,
+    ) -> datetime:
+        from datetime import datetime
+
+        # 1. Шукаємо юзера за доступним ідентифікатором
+        if target_id:
+            user = await uow.users.get_by_telegram_id(target_id)
+        elif target_username:
+            user = await uow.users.get_by_username(target_username)
+        else:
+            raise DomainError("invalid_target")
+
+        if not user:
+            raise DomainError("user_not_found")
+
+        # 2. Логіка нарахування днів (Domain Logic)
+        now = datetime.now(timezone.utc)
+        base_date = (
+            user.premium_until
+            if (user.premium_until and user.premium_until > now)
+            else now
+        )
+        new_premium_date = base_date + timedelta(days=days)
+
+        # 3. Змінюємо стан моделі (Коміт зробить Middleware)
+        user.premium_until = new_premium_date
+
+        return new_premium_date

@@ -1,10 +1,9 @@
-from datetime import datetime, timedelta, timezone
-
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
 from app.config import settings  # Переконайся, що ADMIN_IDS є в налаштуваннях
+from app.core.exceptions import DomainError
 from app.infrastructure.database.uow import UnitOfWork
 
 admin_router = Router()
@@ -70,31 +69,16 @@ async def give_premium_cmd(message: Message, command: CommandObject, uow: UnitOf
         return await message.answer("❌ Кількість днів має бути цілим числом.")
 
     # 3. Витягуємо юзера (Один блок замість дублювання)
-    if target_id:
-        user = await uow.users.get_by_telegram_id(target_id)
-    elif target_username:
-        user = await uow.users.get_by_username(
-            target_username
-        )  # Метод має бути в репозиторії
-    else:
-        user = None
+    try:
+        from app.core.services.user_service import UserService
 
-    if not user:
+        new_premium_date = await UserService.give_premium(
+            uow, days=days, target_id=target_id, target_username=target_username
+        )
+
+        ident_str = f"@{target_username}" if target_username else str(target_id)
+        await message.answer(
+            f"✅ Користувачу {ident_str} видано преміум до {new_premium_date.strftime('%Y-%m-%d')}"
+        )
+    except DomainError:
         return await message.answer("❌ Користувача не знайдено в базі.")
-
-    # 4. Логіка нарахування
-    now = datetime.now(timezone.utc)
-    base_date = (
-        user.premium_until if (user.premium_until and user.premium_until > now) else now
-    )
-    # СТВОРЮЄМО ЛОКАЛЬНУ ЗМІННУ ДЛЯ ТИПІЗАТОРА
-    new_premium_date = base_date + timedelta(days=days)
-    user.premium_until = new_premium_date
-
-    await uow.commit()
-
-    ident_str = f"@{user.username}" if user.username else str(user.telegram_id)
-    # ВИКОРИСТОВУЄМО ЛОКАЛЬНУ ЗМІННУ ЗАМІСТЬ ПОЛЯ МОДЕЛІ
-    await message.answer(
-        f"✅ Користувачу {ident_str} видано преміум до {new_premium_date.strftime('%Y-%m-%d')}"
-    )

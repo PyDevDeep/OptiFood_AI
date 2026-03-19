@@ -90,7 +90,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
         elif event == "barcode_found":
             product_info = payload["product"]
-            state_key = StorageKey(bot_id=bot.id, chat_id=chat_id, user_id=user_id)
+            state_key = StorageKey(bot_id=bot.id, chat_id=chat_id, user_id=chat_id)
             await storage.set_state(
                 key=state_key, state=FoodLogState.waiting_for_weight
             )

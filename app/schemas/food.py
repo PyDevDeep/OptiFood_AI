@@ -2,7 +2,6 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-# 1. Створюємо публічний тип джерела
 FoodSourceType = Literal[
     "vector_db",
     "openfoodfacts",
@@ -56,21 +55,30 @@ class MealResponseDTO(BaseModel):
     items: list[MealItemResponseDTO]
 
 
+class MealItemDTO(BaseModel):
+    product_id: int | None = None
+    name: str
+    grams: float
+    calories: float
+    protein: float
+    fat: float
+    carbs: float
+    source: str = "ai"
+
+
+class MealCreateDTO(BaseModel):
+    user_id: int
+    total_calories: float
+    total_protein: float
+    total_fat: float
+    total_carbs: float
+    items: list[MealItemDTO]
+
+
 class OrchestratorResult(BaseModel):
-    """
-    Уніфікований контракт повернення FoodOrchestrator.
-    Обидва методи (process_text_log, process_image_log) повертають цей тип.
-
-    Інваріант:
-      - Якщо barcode_found=True  → product заповнений, items порожній
-      - Якщо barcode_found=False → items заповнений, product=None
-    """
-
     barcode_found: bool = False
     barcode: Optional[str] = None
     product: Optional[FoodItemDTO] = None
     items: list[FoodItemDTO] = Field(default_factory=list)
 
-    model_config = {
-        "frozen": True
-    }  # immutable — результат не має мутуватись після створення
+    model_config = {"frozen": True}

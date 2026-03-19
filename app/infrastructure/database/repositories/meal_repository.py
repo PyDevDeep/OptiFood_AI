@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.infrastructure.database.models import Meal, MealItem, Product
+from app.schemas.food import MealCreateDTO
 
 
 class MealRepository:
@@ -91,36 +92,32 @@ class MealRepository:
             "carb": round(row.carb, 1),
         }
 
-    async def create_meal_with_items(
-        self, user_id: int, meal_totals: dict, items_data: list[dict]
-    ) -> Meal:
-        """Тільки CRUD. Ніяких підрахунків чи створення Product тут."""
+    async def create_meal_with_items(self, meal_dto: MealCreateDTO) -> Meal:
+        """Тільки CRUD. Приймає типізований DTO."""
         new_meal = Meal(
-            user_id=user_id,  # Виправлено F821: використовуємо аргумент user_id
-            total_calories=meal_totals["cal"],
-            total_protein=meal_totals["prot"],
-            total_fat=meal_totals["fat"],
-            total_carbs=meal_totals["carb"],
+            user_id=meal_dto.user_id,
+            total_calories=meal_dto.total_calories,
+            total_protein=meal_dto.total_protein,
+            total_fat=meal_dto.total_fat,
+            total_carbs=meal_dto.total_carbs,
         )
         self.session.add(new_meal)
         await self.session.flush()
 
-        for item in items_data:
+        for item in meal_dto.items:
             meal_item = MealItem(
                 meal_id=new_meal.id,
-                product_id=item["product_id"],
-                food_name=item["name"],
-                grams=item["weight"],
-                calculated_calories=item["cal"],
-                calculated_protein=item["prot"],
-                calculated_fat=item["fat"],
-                calculated_carbs=item["carb"],
+                product_id=item.product_id,
+                food_name=item.name,
+                grams=item.grams,
+                calculated_calories=item.calories,
+                calculated_protein=item.protein,
+                calculated_fat=item.fat,
+                calculated_carbs=item.carbs,
             )
             self.session.add(meal_item)
 
         await self.session.flush()
-
-        # Виправлено reportReturnType: повертаємо словник, а не об'єкт Meal
         return await self.get_full_meal(new_meal.id)
 
     async def get_full_meal(self, meal_id: int) -> Meal:

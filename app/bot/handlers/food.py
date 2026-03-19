@@ -13,13 +13,12 @@ from app.bot.keyboards.inline import (
     get_edit_meal_keyboard,
 )
 from app.bot.states.food import EditWeightState, FoodLogState
-from app.core.constants import TASK_TIMEOUT_PHOTO, TASK_TIMEOUT_TEXT, TASK_TIMEOUT_VOICE
 from app.core.exceptions import DomainError
 from app.core.ports.task_queue import ITaskQueue
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
 from app.infrastructure.database.models import UserModel
-from app.infrastructure.database.uow import UnitOfWork
+from app.schemas.food import FoodItemDTO
 from app.utils.formatter import UIBuilder
 
 router = Router()
@@ -152,8 +151,11 @@ async def process_weight_selection(
         return
 
     try:
-        # ВИПРАВЛЕНО: Видалено ручну ініціалізацію, одразу викликаємо метод
-        result = await meal_service.save_custom_weight(user.id, product_info, weight)
+        # ТРАНСФОРМАЦІЯ DICT -> DTO
+        product_dto = FoodItemDTO.model_validate(product_info)
+
+        # Виклик сервісу з правильним контрактом
+        result = await meal_service.save_custom_weight(user.id, product_dto, weight)
 
         # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
@@ -198,9 +200,11 @@ async def process_custom_weight_text(
         await state.clear()
         return
     try:
-        # Передаємо uow та внутрішній user.id
-        result = await meal_service.save_custom_weight(user.id, product_info, weight)
+        # ТРАНСФОРМАЦІЯ DICT -> DTO
+        product_dto = FoodItemDTO.model_validate(product_info)
 
+        # Передаємо DTO
+        result = await meal_service.save_custom_weight(user.id, product_dto, weight)
         # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale

@@ -4,7 +4,7 @@ from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.infrastructure.database.models import Meal, MealItem, Product, UserModel
+from app.infrastructure.database.models import Meal, MealItem, Product
 
 
 class MealRepository:
@@ -15,10 +15,6 @@ class MealRepository:
 
     def __init__(self, session: AsyncSession):
         self.session = session
-
-    async def get_user_by_tg_id(self, telegram_id: int) -> UserModel | None:
-        user_stmt = select(UserModel).where(UserModel.telegram_id == telegram_id)
-        return (await self.session.execute(user_stmt)).scalar_one_or_none()
 
     async def get_item_and_product_data(self, item_id: int) -> dict | None:
         stmt = (

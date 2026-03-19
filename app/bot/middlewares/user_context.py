@@ -38,6 +38,7 @@ class UserContextMiddleware(BaseMiddleware):
 
             # Прокидаємо юзера та готовий сервіс у словник data
             data["user"] = user
+            data["uow"] = uow
             data["meal_service"] = MealService(uow)
 
             return await handler(event, data)

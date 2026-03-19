@@ -112,7 +112,7 @@ async def process_weight_selection(
     state: FSMContext,
     i18n: I18nContext,
     user: UserModel,  # Отримуємо з middleware
-    uow: UnitOfWork,  #  з middleware
+    meal_service: MealService,  #  з middleware
 ):
     """Обробляє вибір ваги (кнопки 100г, 200г або 'інша'). Жодної сесії в аргументах."""
     if not callback.data or not isinstance(callback.message, Message):
@@ -137,8 +137,7 @@ async def process_weight_selection(
         return
 
     try:
-        # Викликаємо сервіс через клас, передаємо uow та внутрішній user.id
-        meal_service = MealService(uow)
+        # ВИПРАВЛЕНО: Видалено ручну ініціалізацію, одразу викликаємо метод
         result = await meal_service.save_custom_weight(user.id, product_info, weight)
 
         # UIBuilder працює вже з готовим словником поза транзакцією
@@ -165,7 +164,7 @@ async def process_custom_weight_text(
     state: FSMContext,
     i18n: I18nContext,
     user: UserModel,
-    uow: UnitOfWork,
+    meal_service: MealService,
 ):
     """Обробляє ручне введення ваги текстом."""
     if not message.text or not message.from_user:
@@ -185,7 +184,6 @@ async def process_custom_weight_text(
         return
     try:
         # Передаємо uow та внутрішній user.id
-        meal_service = MealService(uow)
         result = await meal_service.save_custom_weight(user.id, product_info, weight)
 
         # UIBuilder працює вже з готовим словником поза транзакцією
@@ -244,7 +242,7 @@ async def process_edit_weight_selection(
     state: FSMContext,
     i18n: I18nContext,
     user: UserModel,
-    uow: UnitOfWork,
+    meal_service: MealService,
 ):
     """Обробляє швидкі кнопки ваги."""
     if not callback.data or not isinstance(callback.message, Message):
@@ -273,7 +271,6 @@ async def process_edit_weight_selection(
 
     try:
         # Викликаємо ізольований сервіс (транзакцією керує middleware)
-        meal_service = MealService(uow)
         updated_meal = await meal_service.update_item_weight(
             user.id, item_id, new_weight
         )
@@ -349,7 +346,7 @@ async def process_edit_meal_weight_text(
     i18n: I18nContext,
     bot: Bot,
     user: UserModel,
-    uow: UnitOfWork,
+    meal_service: MealService,
 ):
     """Обробляє ручне введення ваги, видаляє сміття і оновлює оригінальну картку."""
     if not message.text:
@@ -374,7 +371,6 @@ async def process_edit_meal_weight_text(
 
     try:
         # Викликаємо ізольований сервіс (транзакцією керує middleware)
-        meal_service = MealService(uow)
         updated_meal = await meal_service.update_item_weight(
             user.id, item_id, new_weight
         )

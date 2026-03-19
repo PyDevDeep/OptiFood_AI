@@ -199,7 +199,9 @@ class TestImageRecognitionPipeline:
         """Перевіряє виклик Vision AI, якщо на фото немає штрихкоду."""
         mock_to_thread.return_value = None  # Штрихкоду немає
 
-        vision_item = FoodItemDTO(name="Салат", source="openai_vision", amount=200.0)
+        vision_item = FoodItemDTO(
+            name="Салат", brand=None, source="openai_vision", amount=200.0
+        )
         mock_analyze_image.return_value = [vision_item]
 
         result = await ImageRecognitionPipeline.execute(mock_uow, b"fake_bytes", "uk")

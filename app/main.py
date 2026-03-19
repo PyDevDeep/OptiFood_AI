@@ -76,13 +76,10 @@ storage = RedisStorage(
 dp = Dispatcher(storage=storage)
 
 # 3. РЕЄСТРАЦІЯ МІДЛВАРІВ
-# Найперший рубіж оборони - відбиваємо спам (outer_middleware спрацьовує до FSM)
+
+# --- Для текстових повідомлень (Message) ---
 dp.message.outer_middleware(AntiSpamMiddleware(redis=redis_client))
-
-# 2. Дістаємо юзера з БД (записує data["user"])
 dp.message.outer_middleware(UserContextMiddleware())
-
-# Скидання станів FSM
 dp.message.outer_middleware(command_state_clear_middleware)
 
 # Локалізація
@@ -92,8 +89,13 @@ i18n_middleware = I18nMiddleware(
 )
 i18n_middleware.setup(dispatcher=dp)
 
-# Бізнес-логіка квот (middleware спрацьовує після FSM та i18n)
 dp.message.middleware(QuotaMiddleware(redis=redis_client))
+
+# --- Для кнопок (CallbackQuery) ---
+# КРИТИЧНО: без цього у хендлерах кнопок не буде user та uow
+dp.callback_query.outer_middleware(AntiSpamMiddleware(redis=redis_client))
+dp.callback_query.outer_middleware(UserContextMiddleware())
+dp.callback_query.middleware(QuotaMiddleware(redis=redis_client))
 
 # 4. РЕЄСТРАЦІЯ РОУТЕРІВ
 dp.include_router(errors_router)

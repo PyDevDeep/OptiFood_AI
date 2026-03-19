@@ -118,7 +118,7 @@ class FoodOrchestrator:
         )
         from app.schemas.food import FoodItemDTO
 
-        raw_barcode = detect_barcode(image_bytes)
+        raw_barcode = await asyncio.to_thread(detect_barcode, image_bytes)
         barcode = raw_barcode.strip() if raw_barcode else None
 
         if barcode:

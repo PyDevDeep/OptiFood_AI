@@ -31,7 +31,7 @@ COPY . .
 # 6. ВАЖЛИВО: Якщо ти розробляєш на Linux, UID твого хост-користувача має збігатися з appuser.
 # Для розробки часто краще залишатися під root або забити на chown у Dockerfile, 
 # бо bind mount (. : /app) все одно виставить права твого ПК.
-RUN chown -R appuser:appuser /app
+RUN chown -R appuser:appuser /app /tmp/optifood_media /app/logs
 
 USER appuser
 

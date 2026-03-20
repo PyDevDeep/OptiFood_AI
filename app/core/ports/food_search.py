@@ -1,0 +1,32 @@
+from abc import ABC, abstractmethod
+from app.schemas.food import FoodItemDTO
+
+
+class IFoodCache(ABC):
+    @abstractmethod
+    async def get_cached_food(self, text: str) -> list[FoodItemDTO] | None: ...
+
+    @abstractmethod
+    async def set_cached_food(
+        self, text: str, items: list[FoodItemDTO], is_negative: bool = False
+    ) -> None: ...
+
+
+class IFuzzyIndex(ABC):
+    @abstractmethod
+    def search(self, query: str) -> int | None: ...
+
+
+class IVectorStore(ABC):
+    @abstractmethod
+    async def search_food(self, query_embedding: list[float]) -> dict | None: ...
+
+    @abstractmethod
+    async def save_food_from_dto(
+        self, search_query: str, embedding: list[float], item: FoodItemDTO
+    ) -> bool: ...
+
+
+class IExternalFoodClient(ABC):
+    @abstractmethod
+    async def fetch_raw_product(self, barcode: str) -> dict | None: ...

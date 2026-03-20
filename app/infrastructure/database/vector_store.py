@@ -1,40 +1,27 @@
 import hashlib
 import logging
-from typing import Any, Optional
 
 import httpx
 
-from app.config import settings
+from app.core.ports.food_search import IVectorStore
 from app.schemas.food import FoodItemDTO
 
 logger = logging.getLogger(__name__)
 
 
-class VectorStore:
-    """
-    Семантичний пошук продуктів (Level 2 Pipeline).
-    Чистий асинхронний клієнт Pinecone без блокувань.
-    """
+class PineconeVectorStore(IVectorStore):
+    def __init__(self, http_client: httpx.AsyncClient, api_key: str, index_host: str):
+        self.client = http_client
+        self.api_key = api_key
+        # ЖОРСТКА ОЧИСТКА ХОСТА ВІД СМІТТЯ
+        self.index_host = index_host.strip(" \"'/\r\n")
 
-    _http_client: httpx.AsyncClient | None = None
-
-    @classmethod
-    def _get_http_client(cls) -> httpx.AsyncClient:
-        if cls._http_client is None:
-            # Створюємо один клієнт на весь життєвий цикл апки для Connection Pooling
-            cls._http_client = httpx.AsyncClient(timeout=10.0)
-        return cls._http_client
-
-    @classmethod
     async def save_food_from_dto(
-        cls, search_query: str, embedding: list[float], item: FoodItemDTO
+        self, search_query: str, embedding: list[float], item: FoodItemDTO
     ) -> bool:
-        """Створює вектор з DTO та ізолює логіку генерації ID."""
         clean_query = search_query.strip().lower()
         vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
 
-        # Прямий доступ до полів об'єкта DTO.
-        # Pydantic вже гарантує, що ці поля існують і мають правильний тип.
         metadata = {
             "name": item.name or clean_query,
             "brand": item.brand or "AI_Generated",
@@ -45,59 +32,43 @@ class VectorStore:
             "default_weight": float(item.grams_per_unit),
             "source": item.source,
         }
-        return await cls.upsert_food(vector_id, embedding, metadata)
+        return await self._upsert_food(vector_id, embedding, metadata)
 
-    @classmethod
     async def search_food(
-        cls, query_embedding: list[float], top_k: int = 1
+        self, query_embedding: list[float], top_k: int = 1
     ) -> dict | None:
-        if not settings.PINECONE_API_KEY:
-            logger.error("PINECONE_API_KEY is not configured.")
+        if not self.api_key:
             return None
 
-        # ЖОРСТКА ОЧИСТКА ХОСТА ВІД СМІТТЯ
-        clean_host = settings.PINECONE_INDEX_HOST.strip(" \"'/\r\n")
-        url = f"https://{clean_host}/query"
-        headers = {"Api-Key": settings.PINECONE_API_KEY.get_secret_value()}
+        url = f"https://{self.index_host}/query"
+        headers = {"Api-Key": self.api_key}
         payload = {"vector": query_embedding, "topK": top_k, "includeMetadata": True}
 
         try:
-            client = cls._get_http_client()
-            response = await client.post(url, headers=headers, json=payload)
+            response = await self.client.post(url, headers=headers, json=payload)
             response.raise_for_status()
-
-            data = response.json()
-            matches = data.get("matches", [])
-
-            if (
-                matches
-                and matches[0]["score"] >= settings.PINECONE_SIMILARITY_THRESHOLD
-            ):
+            matches = response.json().get("matches", [])
+            # Threshold логіку краще винести в конфіг конструктора, але поки лишимо так
+            if matches and matches[0]["score"] >= 0.75:
                 return matches[0]["metadata"]
-            return None
         except Exception as e:
             logger.error(f"Pinecone HTTP Search Error: {e}")
-            return None
+        return None
 
-    @classmethod
-    async def upsert_food(
-        cls, vector_id: str, embedding: list[float], metadata: dict
+    async def _upsert_food(
+        self, vector_id: str, embedding: list[float], metadata: dict
     ) -> bool:
-        if not settings.PINECONE_API_KEY:
-            logger.error("PINECONE_API_KEY is not configured.")
+        if not self.api_key:
             return False
-        # ЖОРСТКА ОЧИСТКА ХОСТА ВІД СМІТТЯ
-        clean_host = settings.PINECONE_INDEX_HOST.strip(" \"'/\r\n")
-        url = f"https://{clean_host}/vectors/upsert"
-        headers = {"Api-Key": settings.PINECONE_API_KEY.get_secret_value()}
 
-        # Pinecone вимагає щоб всі значення метаданих були рядками, числами або списками рядків
+        url = f"https://{self.index_host}/vectors/upsert"
+        headers = {"Api-Key": self.api_key}
+
         clean_metadata = {
             k: float(v) if isinstance(v, (int, float)) else str(v)
             for k, v in metadata.items()
             if v is not None
         }
-
         payload = {
             "vectors": [
                 {"id": vector_id, "values": embedding, "metadata": clean_metadata}
@@ -105,8 +76,7 @@ class VectorStore:
         }
 
         try:
-            client = cls._get_http_client()
-            response = await client.post(url, headers=headers, json=payload)
+            response = await self.client.post(url, headers=headers, json=payload)
             response.raise_for_status()
             return True
         except Exception as e:

@@ -296,37 +296,11 @@ async def process_edit_weight_selection(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Обробляє швидкі кнопки ваги."""
+    """Обробляє швидкі кнопки ваги під час редагування існуючої страви."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
-    data = await state.get_data()
-    product_info = data.get("product")
-
-    if not product_info:
-        await callback.answer(i18n.get("data-lost"), show_alert=True)
-        await callback.message.delete()
-        await state.clear()
-        return
-
-    action = callback.data.split("_")[1]
-    if action == "custom":
-        from app.bot.keyboards.inline import get_cancel_keyboard
-
-        await callback.answer()
-        await callback.message.edit_text(
-            i18n.get("weight-prompt"),
-            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
-        )
-        # Зберігаємо ID промпту, щоб хендлер тексту міг його прибрати
-        await state.update_data(prompt_msg_id=callback.message.message_id)
-        return
-
-    try:
-        weight = float(action)
-    except ValueError:
-        return
-
+    # 1. Отримуємо ID страви. Ніякого "product_info" тут немає і не може бути!
     data = await state.get_data()
     item_id = data.get("edit_item_id")
 
@@ -335,8 +309,30 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
+    # 2. Правильний парсинг екшену (беремо останній елемент, а не 1-й)
+    action = callback.data.split("_")[-1]
+
+    # 3. Ручне введення
+    if action == "custom":
+        from app.bot.keyboards.inline import get_cancel_keyboard
+
+        # ЗАЛИШАЄМОСЯ В СТАНІ EditWeightState. Жодних переходів у FoodLogState!
+        await callback.answer()
+        await callback.message.edit_text(
+            i18n.get("weight-prompt"),
+            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
+        )
+        # ВИДАЛЕНО: збереження prompt_msg_id, оскільки промпт тепер редагується in-place
+        return
+
+    # 4. Натиснуто конкретну вагу
     try:
-        # Використовуємо weight, а не new_weight!
+        weight = float(action)
+    except ValueError:
+        return
+
+    try:
+        # 5. Викликаємо сервіс оновлення (передаємо weight)
         updated_meal = await meal_service.update_item_weight(user.id, item_id, weight)
         lines = [i18n.get("meal-updated"), ""]
         for item in updated_meal.items:
@@ -369,7 +365,6 @@ async def process_edit_weight_selection(
             locale=i18n.locale,
         )
 
-        # Оновлюємо оригінальну картку (вона і є callback.message)
         await callback.message.edit_text("\n".join(lines), reply_markup=keyboard)
 
     except DomainError as e:
@@ -377,7 +372,6 @@ async def process_edit_weight_selection(
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
-
         await callback.message.edit_text(error_msg)
     finally:
         await state.clear()
@@ -426,7 +420,6 @@ async def process_edit_meal_weight_text(
     data = await state.get_data()
     item_id = data.get("edit_item_id")
     target_msg_id = data.get("target_msg_id")
-    prompt_msg_id = data.get("prompt_msg_id")
 
     if not isinstance(item_id, int):
         await state.clear()
@@ -469,19 +462,13 @@ async def process_edit_meal_weight_text(
             locale=i18n.locale,
         )
 
-        # 1. Видаляємо повідомлення юзера з цифрою
-        await message.delete()
+        # 1. Видаляємо повідомлення юзера з цифрою, щоб не засмічувати історію
+        try:
+            await message.delete()
+        except Exception:
+            pass
 
-        # 2. Видаляємо промпт бота "Введи вагу:"
-        if prompt_msg_id:
-            try:
-                await bot.delete_message(
-                    chat_id=message.chat.id, message_id=prompt_msg_id
-                )
-            except Exception:
-                pass  # Якщо не вийшло видалити — ігноруємо
-
-        # 3. Оновлюємо оригінальну картку In-Place
+        # 2. Оновлюємо оригінальну картку In-Place (зараз вона виглядає як промпт)
         if target_msg_id:
             await bot.edit_message_text(
                 text="\n".join(lines),

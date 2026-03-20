@@ -3,6 +3,13 @@ from typing import Callable
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+
+def get_cancel_keyboard(_get: Callable, locale: str = "uk") -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=_get("kb-cancel", locale=locale), callback_data="cancel_action")
+    return builder.as_markup()
+
+
 Translator = Callable[..., str]
 
 

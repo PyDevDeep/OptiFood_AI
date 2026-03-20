@@ -22,6 +22,11 @@ async def global_error_handler(event: types.ErrorEvent):
         sentry_sdk.capture_exception(event.exception)
 
     if event.update.message:
-        await event.update.message.answer(
-            "⚙️ Сталася технічна помилка. Ми вже працюємо над її виправленням."
-        )
+        # Рекомендується прокинути I18n через DI, але як швидке вирішення:
+        # i18n_core доступний глобально, або отримуємо з data.
+        # За умови що I18nContext є в data або ContextVar
+        from aiogram_i18n import I18nContext
+
+        i18n = I18nContext.get_current()
+        error_msg = i18n.get("error-internal_error") if i18n else "⚙️ Error."
+        await event.update.message.answer(error_msg)

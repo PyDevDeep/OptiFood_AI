@@ -19,6 +19,7 @@ from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
 from app.infrastructure.database.models import UserModel
 from app.schemas.food import FoodItemDTO
+from app.schemas.user import UserDTO
 from app.utils.formatter import UIBuilder
 
 router = Router()
@@ -34,7 +35,7 @@ async def handle_food_photo(
     bot: Bot,
     state: FSMContext,
     i18n: I18nContext,
-    user: UserModel,
+    user: UserDTO,
     task_queue: ITaskQueue,
 ):
     """Приймає фото, завантажує його в пам'ять і передає Celery-воркеру."""
@@ -65,7 +66,7 @@ async def handle_food_text(
     bot: Bot,
     state: FSMContext,
     i18n: I18nContext,
-    user: UserModel,
+    user: UserDTO,
     task_queue: ITaskQueue,
 ):
     """Приймає текст і передає його Celery-воркеру для парсингу."""
@@ -90,12 +91,20 @@ async def handle_food_voice(
     bot: Bot,
     state: FSMContext,
     i18n: I18nContext,
-    user: UserModel,
+    user: UserDTO,
     task_queue: ITaskQueue,
 ):
     """Приймає голос, завантажує і передає на транскрибацію Celery-воркеру."""
     if not message.voice or not isinstance(message.from_user, User):
         return
+
+    if message.voice.duration > 120 or (
+        message.voice.file_size and message.voice.file_size > 5 * 1024 * 1024
+    ):
+        await message.reply(i18n.get("error-voice-too-long"))
+        return
+
+    await state.clear()
 
     await state.clear()
     user_language = i18n.locale
@@ -125,7 +134,7 @@ async def process_weight_selection(
     callback: CallbackQuery,
     state: FSMContext,
     i18n: I18nContext,
-    user: UserModel,  # Отримуємо з middleware
+    user: UserDTO,  # Отримуємо з middleware
     meal_service: MealService,  #  з middleware
 ):
     """Обробляє вибір ваги (кнопки 100г, 200г або 'інша'). Жодної сесії в аргументах."""
@@ -184,7 +193,7 @@ async def process_custom_weight_text(
     message: Message,
     state: FSMContext,
     i18n: I18nContext,
-    user: UserModel,
+    user: UserDTO,
     meal_service: MealService,
 ):
     """Обробляє ручне введення ваги текстом."""
@@ -264,7 +273,7 @@ async def process_edit_weight_selection(
     callback: CallbackQuery,
     state: FSMContext,
     i18n: I18nContext,
-    user: UserModel,
+    user: UserDTO,
     meal_service: MealService,
 ):
     """Обробляє швидкі кнопки ваги."""
@@ -369,7 +378,7 @@ async def process_edit_meal_weight_text(
     state: FSMContext,
     i18n: I18nContext,
     bot: Bot,
-    user: UserModel,
+    user: UserDTO,
     meal_service: MealService,
 ):
     """Обробляє ручне введення ваги, видаляє сміття і оновлює оригінальну картку."""

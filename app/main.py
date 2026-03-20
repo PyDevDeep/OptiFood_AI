@@ -135,11 +135,26 @@ async def lifespan(app: FastAPI):
 
     webhook_url = f"{settings.WEBHOOK_URL}{settings.WEBHOOK_PATH}"
     logger.info(f"Setting webhook to {webhook_url}")
-    await bot.set_webhook(
-        url=webhook_url,
-        allowed_updates=dp.resolve_used_update_types(),
-        drop_pending_updates=True,
-    )
+
+    for attempt in range(1, 6):
+        try:
+            await bot.set_webhook(
+                url=webhook_url,
+                allowed_updates=dp.resolve_used_update_types(),
+                drop_pending_updates=True,
+            )
+            logger.info(f"Webhook registered successfully (attempt {attempt}/5)")
+            break
+        except Exception as e:
+            if attempt < 5:
+                wait = attempt * 2
+                logger.warning(
+                    f"Webhook attempt {attempt}/5 failed: {e}. Retrying in {wait}s..."
+                )
+                await asyncio.sleep(wait)
+            else:
+                logger.error("All 5 webhook attempts failed. Aborting startup.")
+            raise
     await dp.emit_startup(dispatcher=dp, bot=bot)
 
     yield

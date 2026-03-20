@@ -408,7 +408,8 @@ async def process_edit_weight_cancel(
     await callback.answer(i18n.get("cancel-success"))
 
 
-@router.message(EditWeightState.waiting_for_new_weight, F.text)
+# ЗМІНЕНО: Видалено F.text, тепер ловимо StateFilter(EditWeightState.waiting_for_new_weight)
+@router.message(StateFilter(EditWeightState.waiting_for_new_weight))
 async def process_edit_meal_weight_text(
     message: Message,
     state: FSMContext,
@@ -417,33 +418,67 @@ async def process_edit_meal_weight_text(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Обробляє ручне введення ваги, видаляє сміття і оновлює оригінальну картку."""
-    if not message.text:
-        return
-
-    try:
-        new_weight = float(message.text.replace(",", ".").strip())
-        if new_weight <= 0:
-            raise ValueError
-    except (ValueError, AttributeError):
-        # ЗАЛИШАЄМОСЯ В СТАНІ РЕДАГУВАННЯ! Не робимо state.clear()
-        await message.reply(i18n.get("weight-invalid"))
-        return
-
+    """Обробляє ручне введення ваги, ловить ВСІ типи повідомлень (в т.ч. фото), видаляє їх і оновлює картку."""
     data = await state.get_data()
-    item_id = data.get("edit_item_id")
     target_msg_id = data.get("target_msg_id")
+
+    # 1. ГАРАНТОВАНО видаляємо повідомлення юзера (фото, стікер, текст тощо)
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    # 2. ВАЛІДАЦІЯ
+    new_weight = None
+    if message.text:
+        try:
+            val = float(message.text.replace(",", ".").strip())
+            if val > 0:
+                new_weight = val
+        except ValueError:
+            pass
+
+    # Якщо це було фото, стікер або неправильний текст (new_weight залишився None)
+    if new_weight is None:
+        from app.bot.keyboards.inline import get_edit_weight_back_keyboard
+
+        error_text = (
+            f"❌ {i18n.get('weight-invalid')}\n\n{i18n.get('edit-weight-prompt')}"
+        )
+
+        if target_msg_id:
+            try:
+                await bot.edit_message_text(
+                    text=error_text,
+                    chat_id=message.chat.id,
+                    message_id=target_msg_id,
+                    reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
+                )
+            except Exception:
+                pass
+        else:
+            await message.answer(
+                error_text,
+                reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
+            )
+
+        # Виходимо, залишаючись у стані редагування
+        return
+
+    # 3. БІЗНЕС-ЛОГІКА ТА ФОРМУВАННЯ КАРТКИ
+    item_id = data.get("edit_item_id")
 
     if not isinstance(item_id, int):
         await state.clear()
-        await message.reply(i18n.get("edit-not-found"))
+        # Замінено reply на answer, бо повідомлення юзера вже видалене
+        await message.answer(i18n.get("edit-not-found"))
         return
 
     try:
-        # Викликаємо ізольований сервіс (транзакцією керує middleware)
         updated_meal = await meal_service.update_item_weight(
             user.id, item_id, new_weight
         )
+
         lines = [i18n.get("meal-updated"), ""]
         for item in updated_meal.items:
             lines.append(
@@ -469,19 +504,15 @@ async def process_edit_meal_weight_text(
             )
         )
 
+        from app.bot.keyboards.inline import get_edit_meal_keyboard
+
         keyboard = get_edit_meal_keyboard(
             [item.model_dump() for item in updated_meal.items],
             _get=i18n.get,
             locale=i18n.locale,
         )
 
-        # 1. Видаляємо повідомлення юзера з цифрою, щоб не засмічувати історію
-        try:
-            await message.delete()
-        except Exception:
-            pass
-
-        # 2. Оновлюємо оригінальну картку In-Place (зараз вона виглядає як промпт)
+        # Оновлюємо картку
         if target_msg_id:
             await bot.edit_message_text(
                 text="\n".join(lines),
@@ -493,13 +524,11 @@ async def process_edit_meal_weight_text(
             await message.answer("\n".join(lines), reply_markup=keyboard)
 
     except DomainError as e:
-        # Використовуємо перевірений спосіб через перехоплення KeyNotFoundError
         try:
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
 
-        # Якщо ми в процесі редагування оригінальної картки
         if target_msg_id:
             await bot.edit_message_text(
                 text=error_msg, chat_id=message.chat.id, message_id=target_msg_id

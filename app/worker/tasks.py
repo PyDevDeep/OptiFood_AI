@@ -3,20 +3,44 @@ import logging
 import traceback
 from typing import Any
 
+import aiohttp
+import httpx
 from taskiq import TaskiqEvents
 
+# Імпорти наших нових stateful-адаптерів та конфігу
+from app.config import settings
 from app.core.exceptions import DomainError
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
+from app.core.services.recognition_service import (
+    ImageRecognitionPipeline,
+    TextRecognitionPipeline,
+)
 from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
-from app.infrastructure.cache.redis_client import redis_client
+from app.infrastructure.cache.redis_client import FoodCache, redis_client
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
+from app.infrastructure.database.vector_store import PineconeVectorStore
+from app.infrastructure.external_api.openfoodfacts_client import OpenFoodFactsClient
 from app.schemas.food import FoodItemDTO
 from app.worker.broker import broker
 
 logger = logging.getLogger(__name__)
+# --- GLOBAL WORKER STATE ---
+_http_client: httpx.AsyncClient | None = None
+_aiohttp_session: aiohttp.ClientSession | None = None
+_orchestrator: FoodOrchestrator | None = None
+
+
+@broker.on_event(TaskiqEvents.WORKER_SHUTDOWN)
+async def worker_shutdown_event(state) -> None:
+    """Гарантоване закриття сокетів при зупинці воркера."""
+    logger.info("Closing HTTP connection pools...")
+    if _http_client:
+        await _http_client.aclose()
+    if _aiohttp_session:
+        await _aiohttp_session.close()
 
 
 def pydantic_encoder(obj: Any) -> Any:
@@ -84,15 +108,45 @@ class FoodTaskCoordinator:
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state) -> None:
-    """Ініціалізація важких ресурсів при старті кожного воркера."""
+    global _http_client, _aiohttp_session, _orchestrator
+
+    logger.info("Initializing HTTP connection pools...")
+    _http_client = httpx.AsyncClient(timeout=10.0)
+    _aiohttp_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=11))
+
+    if _http_client is None or _aiohttp_session is None:
+        raise RuntimeError("Failed to initialize HTTP connection pools.")
+
+    logger.info("Instantiating Infrastructure Adapters...")
+    food_cache = FoodCache(redis_client=redis_client)
+    vector_store = PineconeVectorStore(
+        http_client=_http_client,  # глобальна, вже non-None
+        api_key=settings.PINECONE_API_KEY.get_secret_value(),
+        index_host=settings.PINECONE_INDEX_HOST,
+    )
+    external_client = OpenFoodFactsClient(session=_aiohttp_session)  # аналогічно
+    fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
+
+    logger.info("Warming up FuzzyProductIndex (Rapidfuzz) from DB...")
+    async with UnitOfWork(AsyncSessionLocal) as uow:
+        await fuzzy_index.load_from_db(uow)
+
+    logger.info("Assembling Domain Pipelines and Orchestrator...")
+    text_pipeline = TextRecognitionPipeline(
+        cache=food_cache, fuzzy_index=fuzzy_index, vector_store=vector_store
+    )
+    image_pipeline = ImageRecognitionPipeline(external_client=external_client)
+
+    _orchestrator = FoodOrchestrator(
+        text_pipeline=text_pipeline, image_pipeline=image_pipeline
+    )
+
     logger.info("Warming up NLP models (pymorphy3)...")
     from app.core.skills.text_normalizer import normalizer
 
     normalizer.normalize("тест", "uk")
 
-    logger.info("Warming up FuzzyProductIndex (Rapidfuzz)...")
-    await FuzzyProductIndex.initialize()
-    logger.info("Worker is fully warmed up and ready.")
+    logger.info("Worker is fully warmed up and Composition Root is ready.")
 
 
 # ==========================================
@@ -107,7 +161,10 @@ async def process_food_text_task(
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            res = await FoodOrchestrator.process_text_log(uow, text, user_language)
+            if not _orchestrator:
+                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+            res = await _orchestrator.process_text_log(uow, text, user_language)
+
             await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -138,10 +195,11 @@ async def process_food_voice_task(
         # 3. ТІЛЬКИ ТЕПЕР ПЕРЕДАЄМО ТЕКСТ В ОРКЕСТРАТОР
         async with UnitOfWork(AsyncSessionLocal) as uow:
             # Використовуємо існуючий метод process_text_log замість process_voice_log
-            res = await FoodOrchestrator.process_text_log(
+            if not _orchestrator:
+                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+            res = await _orchestrator.process_text_log(
                 uow, transcribed_text, user_language
             )
-
             await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
 
     except DomainError as e:
@@ -161,9 +219,9 @@ async def process_food_image_task(
     try:
         img_bytes = await MediaService.get_file_bytes(file_path)
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            res = await FoodOrchestrator.process_image_log(
-                uow, img_bytes, user_language
-            )
+            if not _orchestrator:
+                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+            res = await _orchestrator.process_image_log(uow, img_bytes, user_language)
 
             if res.barcode_found:
                 logger.info(

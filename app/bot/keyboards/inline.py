@@ -81,3 +81,12 @@ def get_edit_item_weight_keyboard(
 
     builder.adjust(2, 2, 1, 1)
     return builder.as_markup()
+
+
+def get_edit_weight_back_keyboard(
+    _get: Callable, locale: str = "uk"
+) -> InlineKeyboardMarkup:
+    """Клавіатура для повернення до попереднього стану при редагуванні ваги."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text=_get("kb-back", locale=locale), callback_data="ew_cancel")
+    return builder.as_markup()

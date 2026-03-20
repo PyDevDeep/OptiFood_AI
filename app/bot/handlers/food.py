@@ -314,15 +314,16 @@ async def process_edit_weight_selection(
 
     # 3. Ручне введення
     if action == "custom":
-        from app.bot.keyboards.inline import get_cancel_keyboard
+        from app.bot.keyboards.inline import get_edit_weight_back_keyboard
 
-        # ЗАЛИШАЄМОСЯ В СТАНІ EditWeightState. Жодних переходів у FoodLogState!
+        # Зберігаємо оригінальний HTML-текст картки, щоб мати куди повернутись
+        await state.update_data(old_text=callback.message.html_text)
+
         await callback.answer()
         await callback.message.edit_text(
             i18n.get("weight-prompt"),
-            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
+            reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
         )
-        # ВИДАЛЕНО: збереження prompt_msg_id, оскільки промпт тепер редагується in-place
         return
 
     # 4. Натиснуто конкретну вагу
@@ -383,16 +384,26 @@ async def process_edit_weight_selection(
 async def process_edit_weight_cancel(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Повертає стару клавіатуру, якщо користувач передумав."""
+    """Повертає стару клавіатуру та текст, діючи як кнопка 'Назад'."""
     data = await state.get_data()
     old_markup_json = data.get("old_markup")
+    old_text = data.get("old_text")
+
     await state.clear()
 
-    if old_markup_json and isinstance(callback.message, Message):
-        markup = InlineKeyboardMarkup.model_validate_json(old_markup_json)
-        await callback.message.edit_reply_markup(reply_markup=markup)
-    elif isinstance(callback.message, Message):
-        await callback.message.edit_reply_markup(reply_markup=None)
+    markup = (
+        InlineKeyboardMarkup.model_validate_json(old_markup_json)
+        if old_markup_json
+        else None
+    )
+
+    if isinstance(callback.message, Message):
+        if old_text:
+            # Якщо ми були в ручному вводі, відновлюємо і текст, і клавіатуру
+            await callback.message.edit_text(text=old_text, reply_markup=markup)
+        else:
+            # Якщо ми просто натиснули Редагувати і одразу Скасувати
+            await callback.message.edit_reply_markup(reply_markup=markup)
 
     await callback.answer(i18n.get("cancel-success"))
 
@@ -412,8 +423,10 @@ async def process_edit_meal_weight_text(
 
     try:
         new_weight = float(message.text.replace(",", ".").strip())
+        if new_weight <= 0:
+            raise ValueError
     except (ValueError, AttributeError):
-        await state.clear()
+        # ЗАЛИШАЄМОСЯ В СТАНІ РЕДАГУВАННЯ! Не робимо state.clear()
         await message.reply(i18n.get("weight-invalid"))
         return
 

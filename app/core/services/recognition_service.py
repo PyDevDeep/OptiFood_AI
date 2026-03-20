@@ -1,6 +1,12 @@
 import asyncio
 
 from app.core.exceptions import DomainError, RecognitionFailedError
+from app.core.ports.food_search import (
+    IExternalFoodClient,
+    IFoodCache,
+    IFuzzyIndex,
+    IVectorStore,
+)
 from app.core.services.ai_service import AIService
 from app.core.skills.barcode import detect_barcode
 from app.core.skills.dto_builder import FoodItemMapper
@@ -8,18 +14,18 @@ from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.ocr import analyze_food_image
 from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
-from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
-from app.infrastructure.cache.redis_client import FoodCache
-from app.infrastructure.database.vector_store import VectorStore
-from app.infrastructure.external_api.openfoodfacts_client import OpenFoodFactsClient
 from app.schemas.food import FoodItemDTO
 
 
 class TextRecognitionPipeline:
-    """Ланцюг обробки текстових запитів: Parser -> Cache -> DB Fuzzy -> Vector DB -> LLM"""
+    def __init__(
+        self, cache: IFoodCache, fuzzy_index: IFuzzyIndex, vector_store: IVectorStore
+    ):
+        self.cache = cache
+        self.fuzzy_index = fuzzy_index
+        self.vector_store = vector_store
 
-    @classmethod
-    async def execute(cls, uow, text: str, user_language: str) -> list[FoodItemDTO]:
+    async def execute(self, uow, text: str, user_language: str) -> list[FoodItemDTO]:
         try:
             parsed_data = FoodParserPipeline.parse_simple_query(
                 text, locale=user_language
@@ -35,21 +41,19 @@ class TextRecognitionPipeline:
             else normalizer.normalize(text, locale=user_language)
         )
         is_complex = FoodParserPipeline.is_complex_query(text)
-
-        items = None
-        embedding = None
+        items, embedding = None, None
 
         if not is_complex:
-            # 1. Швидкий кеш (L1)
-            cached_result = await FoodCache.get_cached_food(search_query)
+            # 1. Швидкий кеш (L1) через інтерфейс
+            cached_result = await self.cache.get_cached_food(search_query)
             if cached_result is not None:
                 if len(cached_result) == 0:
                     raise RecognitionFailedError("recognition_failed")
                 FoodItemMapper.apply_parsed_amounts(cached_result, parsed_data)
                 return cached_result
 
-            # 2. Локальна БД (Fuzzy Search)
-            fuzzy_match_id = FuzzyProductIndex.search(search_query)
+            # 2. Локальна БД (Fuzzy Search) через інтерфейс
+            fuzzy_match_id = self.fuzzy_index.search(search_query)
             if fuzzy_match_id:
                 db_product = await uow.products.get_product_by_id(fuzzy_match_id)
                 if db_product:
@@ -61,13 +65,13 @@ class TextRecognitionPipeline:
                     base_item = FoodItemMapper.convert_db_product_to_item(
                         db_product, None
                     )
-                    await FoodCache.set_cached_food(search_query, [base_item])
+                    await self.cache.set_cached_food(search_query, [base_item])
                     return items
 
-            # 3. Векторний пошук (Pinecone)
+            # 3. Векторний пошук через інтерфейс
             embedding = await AIService.generate_embedding(search_query)
             if embedding:
-                vector_result = await VectorStore.search_food(embedding)
+                vector_result = await self.vector_store.search_food(embedding)
                 if vector_result:
                     items = [
                         FoodItemMapper.convert_vector_to_item(
@@ -77,76 +81,73 @@ class TextRecognitionPipeline:
                     base_item = FoodItemMapper.convert_vector_to_item(
                         vector_result, None
                     )
-                    await FoodCache.set_cached_food(search_query, [base_item])
+                    await self.cache.set_cached_food(search_query, [base_item])
                     return items
 
-        # 4. LLM Fallback (Остання надія)
+        # 4. LLM Fallback
         items = await analyze_food_text(text, user_language=user_language)
         if not items:
             if not is_complex:
-                await FoodCache.set_cached_food(search_query, [], is_negative=True)
+                await self.cache.set_cached_food(search_query, [], is_negative=True)
             raise RecognitionFailedError("recognition_failed")
 
-        # 5. Фонове індексування нового продукту
-        await cls._index_new_items(items, embedding)
-
+        await self._index_new_items(items, embedding)
         return items
 
-    @classmethod
     async def _index_new_items(
-        cls, items: list[FoodItemDTO], fallback_embedding: list[float] | None
+        self, items: list[FoodItemDTO], fallback_embedding: list[float] | None
     ):
-        """Індексує нові знахідки для майбутніх пошуків."""
-
         async def process_single_item(item_data: FoodItemDTO):
             clean_name = item_data.name.lower()
             if not clean_name:
                 return
-            await FoodCache.set_cached_food(clean_name, [item_data])
+            await self.cache.set_cached_food(clean_name, [item_data])
             item_emb = (
                 fallback_embedding
                 if fallback_embedding and len(items) == 1
                 else await AIService.generate_embedding(clean_name)
             )
             if item_emb:
-                await VectorStore.save_food_from_dto(clean_name, item_emb, item_data)
+                await self.vector_store.save_food_from_dto(
+                    clean_name, item_emb, item_data
+                )
 
         await asyncio.gather(*(process_single_item(item) for item in items))
 
 
 class ImageRecognitionPipeline:
-    """Ланцюг обробки зображень: Barcode -> Local DB -> OpenFoodFacts -> Vision AI"""
+    def __init__(self, external_client: IExternalFoodClient):
+        self.external_client = external_client
 
-    @classmethod
-    async def execute(cls, uow, image_bytes: bytes, user_language: str) -> dict:
-        # 1. Розпізнавання штрих-коду (ВИПРАВЛЕНО: asyncio.to_thread усуває блокування Event Loop)
+    # Повертаємо типізований OrchestratorResult замість сирого dict
+    async def execute(self, uow, image_bytes: bytes, user_language: str):
+        from app.schemas.food import OrchestratorResult  # Локально або глобально
+
         raw_barcode = await asyncio.to_thread(detect_barcode, image_bytes)
         barcode = raw_barcode.strip() if raw_barcode else None
 
         if barcode:
-            # 2. Пошук у локальній БД
             local_product = await uow.products.get_real_product_by_barcode(barcode)
             if local_product:
                 item_dto = FoodItemMapper.convert_db_product_to_item(
                     local_product, None
                 )
-                return {"barcode_found": True, "barcode": barcode, "product": item_dto}
+                return OrchestratorResult(
+                    barcode_found=True, barcode=barcode, product=item_dto
+                )
 
-            # 3. Пошук в Open Food Facts
-            product_info = await OpenFoodFactsClient.fetch_raw_product(barcode)
+            # Через інтерфейс
+            product_info = await self.external_client.fetch_raw_product(barcode)
             if product_info:
                 clean_product_dto = FoodItemMapper.map_openfoodfacts_data(
                     barcode, product_info
                 )
-                return {
-                    "barcode_found": True,
-                    "barcode": barcode,
-                    "product": clean_product_dto,
-                }
+                return OrchestratorResult(
+                    barcode_found=True, barcode=barcode, product=clean_product_dto
+                )
 
-        # 4. Vision AI Fallback (Аналіз самої страви)
         items = await analyze_food_image(image_bytes, user_language)
         if not items:
             raise RecognitionFailedError("vision_recognition_failed")
 
-        return {"barcode_found": False, "items": items}
+        return OrchestratorResult(barcode_found=False, items=items)

@@ -95,7 +95,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             state_key = StorageKey(
                 bot_id=bot.id,
                 chat_id=chat_id,
-                user_id=user_id,  # 3.x при обробці Message у приватному чаті створює StorageKey де chat_id = message.chat.id і user_id = message.from_user.id зафіксувати як борг.
+                user_id=chat_id,  # КРИТИЧНО: Використовуємо Telegram ID (chat_id), а не внутрішній ID з БД!
                 destiny="default",
             )
 

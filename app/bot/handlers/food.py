@@ -17,7 +17,6 @@ from app.core.exceptions import DomainError
 from app.core.ports.task_queue import ITaskQueue
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
-from app.infrastructure.database.models import UserModel
 from app.schemas.food import FoodItemDTO
 from app.schemas.user import UserDTO
 from app.utils.formatter import UIBuilder

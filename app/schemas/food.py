@@ -82,3 +82,16 @@ class OrchestratorResult(BaseModel):
     items: list[FoodItemDTO] = Field(default_factory=list)
 
     model_config = {"frozen": True}
+
+
+class ItemUpdateContextDTO(BaseModel):
+    meal_id: int
+    food_name: str
+    old_cal: float
+    old_prot: float
+    old_fat: float
+    old_carb: float
+    product_cal: float
+    product_prot: float
+    product_fat: float
+    product_carb: float

@@ -86,39 +86,40 @@ class MealService:
     async def update_item_weight(
         self, user_id: int, item_id: int, new_weight: float
     ) -> MealResponseDTO:
-        item_data = await self.uow.meals.get_item_and_product_data(item_id)
-        if not item_data:
+        item_ctx = await self.uow.meals.get_item_and_product_data(item_id)
+        if not item_ctx:
             from app.core.exceptions import DomainError
 
             raise DomainError("data_integrity_error")
 
-        dummy_dto = FoodItemDTO(
-            name=item_data["food_name"],
+        # Реконструюємо базовий DTO продукту з контексту (без "dummy" словників)
+        base_product_dto = FoodItemDTO(
+            name=item_ctx.food_name,
             brand=None,
-            calories_per_100g=item_data["product_cal"],
-            protein_per_100g=item_data["product_prot"],
-            fat_per_100g=item_data["product_fat"],
-            carbs_per_100g=item_data["product_carb"],
+            calories_per_100g=item_ctx.product_cal,
+            protein_per_100g=item_ctx.product_prot,
+            fat_per_100g=item_ctx.product_fat,
+            carbs_per_100g=item_ctx.product_carb,
             source="ai",
         )
 
-        calc = NutritionCalculator.calculate_custom_weight(dummy_dto, new_weight)
+        calc = NutritionCalculator.calculate_custom_weight(base_product_dto, new_weight)
 
         deltas = {
-            "cal": calc["cal"] - item_data["old_cal"],
-            "prot": calc["prot"] - item_data["old_prot"],
-            "fat": calc["fat"] - item_data["old_fat"],
-            "carb": calc["carb"] - item_data["old_carb"],
+            "cal": calc["cal"] - item_ctx.old_cal,
+            "prot": calc["prot"] - item_ctx.old_prot,
+            "fat": calc["fat"] - item_ctx.old_fat,
+            "carb": calc["carb"] - item_ctx.old_carb,
         }
 
         await self.uow.meals.apply_weight_update(
             item_id=item_id,
-            meal_id=item_data["meal_id"],
+            meal_id=item_ctx.meal_id,
             new_item_macros=calc,
             deltas=deltas,
         )
 
-        meal_orm = await self.uow.meals.get_full_meal(item_data["meal_id"])
+        meal_orm = await self.uow.meals.get_full_meal(item_ctx.meal_id)
         return self._map_meal_to_dto(meal_orm)
 
     async def save_custom_weight(

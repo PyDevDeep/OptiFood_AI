@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.infrastructure.database.models import Meal, MealItem, Product
-from app.schemas.food import MealCreateDTO
+from app.schemas.food import ItemUpdateContextDTO, MealCreateDTO
 
 
 class MealRepository:
@@ -17,7 +17,9 @@ class MealRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def get_item_and_product_data(self, item_id: int) -> dict | None:
+    async def get_item_and_product_data(
+        self, item_id: int
+    ) -> ItemUpdateContextDTO | None:
         stmt = (
             select(MealItem, Product)
             .join(Product, MealItem.product_id == Product.id)
@@ -28,18 +30,18 @@ class MealRepository:
             return None
 
         meal_item, product = row
-        return {
-            "meal_id": meal_item.meal_id,
-            "food_name": meal_item.food_name,
-            "old_cal": meal_item.calculated_calories,
-            "old_prot": meal_item.calculated_protein,
-            "old_fat": meal_item.calculated_fat,
-            "old_carb": meal_item.calculated_carbs,
-            "product_cal": product.calories_per_100g,
-            "product_prot": product.protein_per_100g,
-            "product_fat": product.fat_per_100g,
-            "product_carb": product.carbs_per_100g,
-        }
+        return ItemUpdateContextDTO(
+            meal_id=meal_item.meal_id,
+            food_name=meal_item.food_name,
+            old_cal=meal_item.calculated_calories,
+            old_prot=meal_item.calculated_protein,
+            old_fat=meal_item.calculated_fat,
+            old_carb=meal_item.calculated_carbs,
+            product_cal=product.calories_per_100g,
+            product_prot=product.protein_per_100g,
+            product_fat=product.fat_per_100g,
+            product_carb=product.carbs_per_100g,
+        )
 
     async def apply_weight_update(
         self, item_id: int, meal_id: int, new_item_macros: dict, deltas: dict

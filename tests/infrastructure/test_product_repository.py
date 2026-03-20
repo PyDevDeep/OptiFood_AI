@@ -6,6 +6,7 @@ from app.infrastructure.database.models import Product
 from app.infrastructure.database.repositories.product_repository import (
     ProductRepository,
 )
+from app.schemas.food import FoodItemDTO
 
 
 class TestProductRepository:
@@ -54,8 +55,8 @@ class TestProductRepository:
         ]
 
         # 3. Виконуємо метод
-        result = await repo.get_or_create_bulk(items_data)
-
+        dto_list = [FoodItemDTO(**item) for item in items_data]
+        result = await repo.get_or_create_bulk(dto_list)
         # 4. Жорсткі перевірки контракту
         assert mock_session.add.call_count == 2, (
             "Обидва нових продукти мали бути додані в сесію"

@@ -28,7 +28,7 @@ router = Router()
 # ==========================================
 
 
-@router.message(F.photo)
+@router.message(F.photo, StateFilter(default_state))
 async def handle_food_photo(
     message: Message,
     bot: Bot,
@@ -84,7 +84,7 @@ async def handle_food_text(
     )
 
 
-@router.message(F.voice)
+@router.message(F.voice, StateFilter(default_state))
 async def handle_food_voice(
     message: Message,
     bot: Bot,
@@ -102,8 +102,6 @@ async def handle_food_voice(
     ):
         await message.reply(i18n.get("error-voice-too-long"))
         return
-
-    await state.clear()
 
     await state.clear()
     user_language = i18n.locale
@@ -140,26 +138,31 @@ async def process_weight_selection(
     if not callback.data or not isinstance(callback.message, Message):
         return
 
-    action = callback.data.split("_")[1]
-    if action == "custom":
-        # 1. Примусово ставимо правильний стан
-        await state.set_state(FoodLogState.waiting_for_weight)
-        # 2. Відповідаємо Telegram, щоб кнопка не "висіла"
-        await callback.answer()
-        await callback.message.edit_text(i18n.get("weight-prompt"))
-        return
-
-    try:
-        weight = float(action)
-    except ValueError:
-        return
-
+    # Спочатку дістаємо дані. Якщо їх немає — вбиваємо процес одразу.
     data = await state.get_data()
     product_info = data.get("product")
 
     if not product_info:
         await callback.answer(i18n.get("data-lost"), show_alert=True)
+        await callback.message.delete()
         await state.clear()
+        return
+
+    action = callback.data.split("_")[1]
+    if action == "custom":
+        from app.bot.keyboards.inline import get_cancel_keyboard
+
+        await state.set_state(FoodLogState.waiting_for_weight)
+        await callback.answer()
+        await callback.message.edit_text(
+            i18n.get("weight-prompt"),
+            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
+        )
+        return
+
+    try:
+        weight = float(action)
+    except ValueError:
         return
 
     try:
@@ -187,26 +190,34 @@ async def process_weight_selection(
     await state.clear()
 
 
-@router.message(FoodLogState.waiting_for_weight, F.text)
-async def process_custom_weight_text(
+@router.message(StateFilter(FoodLogState.waiting_for_weight))
+async def process_custom_weight_input(
     message: Message,
     state: FSMContext,
     i18n: I18nContext,
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Обробляє ручне введення ваги текстом."""
-    if not message.text or not message.from_user:
-        return
+    """Жорстко фільтрує все, крім валідних цифр."""
+    from app.bot.keyboards.inline import get_cancel_keyboard
 
-    try:
-        weight = float(message.text.replace(",", ".").strip())
-    except (ValueError, AttributeError):
-        await message.reply(i18n.get("weight-invalid"))
+    weight = None
+    if message.text:
+        try:
+            weight = float(message.text.replace(",", ".").strip())
+        except ValueError:
+            pass
+
+    if weight is None or weight <= 0:
+        await message.reply(
+            f"{i18n.get('weight-invalid')}\n\n{i18n.get('weight-prompt')}",
+            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
+        )
         return
 
     data = await state.get_data()
     product_info = data.get("product")
+
     if not isinstance(product_info, dict):
         await message.answer(i18n.get("data-lost"))
         await state.clear()
@@ -232,6 +243,16 @@ async def process_custom_weight_text(
 
     finally:
         await state.clear()
+
+
+@router.callback_query(F.data == "cancel_action")
+async def process_cancel_action(
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+):
+    await state.clear()
+    if isinstance(callback.message, Message):
+        await callback.message.edit_text(i18n.get("cancel-success"))
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("edit_weight_"))
@@ -279,17 +300,30 @@ async def process_edit_weight_selection(
     if not callback.data or not isinstance(callback.message, Message):
         return
 
-    action = callback.data.split("_")[-1]
+    data = await state.get_data()
+    product_info = data.get("product")
 
+    if not product_info:
+        await callback.answer(i18n.get("data-lost"), show_alert=True)
+        await callback.message.delete()
+        await state.clear()
+        return
+
+    action = callback.data.split("_")[1]
     if action == "custom":
-        # Переводимо у правильний стан флоу створення
-        await state.set_state(FoodLogState.waiting_for_weight)
+        from app.bot.keyboards.inline import get_cancel_keyboard
+
         await callback.answer()
-        await callback.message.edit_text(i18n.get("weight-prompt"))
+        await callback.message.edit_text(
+            i18n.get("weight-prompt"),
+            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
+        )
+        # Зберігаємо ID промпту, щоб хендлер тексту міг його прибрати
+        await state.update_data(prompt_msg_id=callback.message.message_id)
         return
 
     try:
-        new_weight = float(action)
+        weight = float(action)
     except ValueError:
         return
 
@@ -302,10 +336,8 @@ async def process_edit_weight_selection(
         return
 
     try:
-        # Викликаємо ізольований сервіс (транзакцією керує middleware)
-        updated_meal = await meal_service.update_item_weight(
-            user.id, item_id, new_weight
-        )
+        # Використовуємо weight, а не new_weight!
+        updated_meal = await meal_service.update_item_weight(user.id, item_id, weight)
         lines = [i18n.get("meal-updated"), ""]
         for item in updated_meal.items:
             lines.append(

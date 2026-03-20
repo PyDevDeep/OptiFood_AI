@@ -122,6 +122,31 @@ class MealService:
         meal_orm = await self.uow.meals.get_full_meal(item_ctx.meal_id)
         return self._map_meal_to_dto(meal_orm)
 
+    async def delete_item(self, user_id: int, item_id: int) -> MealResponseDTO | None:
+        """Видаляє продукт. Повертає оновлений DTO або None, якщо прийом їжі став порожнім."""
+        item_data = await self.uow.meals.get_item_and_product_data(item_id)
+        if not item_data:
+            from app.core.exceptions import DomainError
+
+            raise DomainError("data_integrity_error")
+
+        deltas = {
+            "cal": item_data.old_cal,
+            "prot": item_data.old_prot,
+            "fat": item_data.old_fat,
+            "carb": item_data.old_carb,
+        }
+        meal_id = item_data.meal_id
+
+        await self.uow.meals.remove_item(item_id, meal_id, deltas)
+
+        meal_orm = await self.uow.meals.get_full_meal(meal_id)
+        if not meal_orm.items:
+            await self.uow.meals.delete_meal(meal_id)
+            return None
+
+        return self._map_meal_to_dto(meal_orm)
+
     async def save_custom_weight(
         self, user_id: int, product_dto: FoodItemDTO, weight: float
     ) -> MealResponseDTO:

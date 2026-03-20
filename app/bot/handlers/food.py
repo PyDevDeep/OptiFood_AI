@@ -296,11 +296,10 @@ async def process_edit_weight_selection(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Обробляє швидкі кнопки ваги під час редагування існуючої страви."""
+    """Обробляє швидкі кнопки ваги або видалення продукту."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
-    # 1. Отримуємо ID страви. Ніякого "product_info" тут немає і не може бути!
     data = await state.get_data()
     item_id = data.get("edit_item_id")
 
@@ -309,64 +308,41 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
-    # 2. Правильний парсинг екшену (беремо останній елемент, а не 1-й)
     action = callback.data.split("_")[-1]
 
-    # 3. Ручне введення
     if action == "custom":
         from app.bot.keyboards.inline import get_edit_weight_back_keyboard
 
-        # Зберігаємо оригінальний HTML-текст картки, щоб мати куди повернутись
         await state.update_data(old_text=callback.message.html_text)
-
         await callback.answer()
         await callback.message.edit_text(
-            i18n.get("weight-prompt"),
+            i18n.get("edit-weight-prompt"),
             reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
         )
         return
 
-    # 4. Натиснуто конкретну вагу
     try:
-        weight = float(action)
-    except ValueError:
-        return
-
-    try:
-        # 5. Викликаємо сервіс оновлення (передаємо weight)
-        updated_meal = await meal_service.update_item_weight(user.id, item_id, weight)
-        lines = [i18n.get("meal-updated"), ""]
-        for item in updated_meal.items:
-            lines.append(
-                i18n.get(
-                    "meal-item-row",
-                    name=item.name,
-                    weight=item.weight,
-                    cal=item.cal,
-                    prot=item.prot,
-                    fat=item.fat,
-                    carb=item.carb,
-                )
+        if action == "delete":
+            updated_meal = await meal_service.delete_item(user.id, item_id)
+            if not updated_meal:
+                # Всі продукти з прийому видалено
+                await callback.message.edit_text(i18n.get("meal-deleted-completely"))
+                await callback.answer(i18n.get("item-deleted"))
+                await state.clear()
+                return
+            await callback.answer(i18n.get("item-deleted"))
+        else:
+            weight = float(action)
+            updated_meal = await meal_service.update_item_weight(
+                user.id, item_id, weight
             )
+            await callback.answer()
 
-        lines.append("")
-        lines.append(
-            i18n.get(
-                "total-per-meal",
-                cals=updated_meal.total_calories,
-                prot=updated_meal.total_protein,
-                fat=updated_meal.total_fat,
-                carb=updated_meal.total_carbs,
-            )
+        # DRY: Використовуємо готовий UIBuilder для рендеру картки
+        text, keyboard = UIBuilder.build_updated_meal_response(
+            updated_meal, i18n.get, i18n.locale
         )
-
-        keyboard = get_edit_meal_keyboard(
-            [item.model_dump() for item in updated_meal.items],
-            _get=i18n.get,
-            locale=i18n.locale,
-        )
-
-        await callback.message.edit_text("\n".join(lines), reply_markup=keyboard)
+        await callback.message.edit_text(text, reply_markup=keyboard)
 
     except DomainError as e:
         try:
@@ -375,7 +351,9 @@ async def process_edit_weight_selection(
             error_msg = i18n.get("save-error")
         await callback.message.edit_text(error_msg)
     finally:
-        await state.clear()
+        # Для успішної зміни/видалення (коли залишились інші продукти) стан очищується
+        if action != "custom":
+            await state.clear()
 
 
 @router.callback_query(

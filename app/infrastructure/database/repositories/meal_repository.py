@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import desc, func, or_, select, update
+from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -126,3 +126,23 @@ class MealRepository:
         """Повертає ORM-сутність Meal з підвантаженими items."""
         stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
         return (await self.session.execute(stmt)).scalar_one()
+
+    async def remove_item(self, item_id: int, meal_id: int, deltas: dict) -> None:
+        """Видаляє продукт і віднімає його макроси від загального прийому їжі."""
+        await self.session.execute(delete(MealItem).where(MealItem.id == item_id))
+
+        # Використовуємо func.greatest для захисту від від'ємних значень
+        await self.session.execute(
+            update(Meal)
+            .where(Meal.id == meal_id)
+            .values(
+                total_calories=func.greatest(0.0, Meal.total_calories - deltas["cal"]),
+                total_protein=func.greatest(0.0, Meal.total_protein - deltas["prot"]),
+                total_fat=func.greatest(0.0, Meal.total_fat - deltas["fat"]),
+                total_carbs=func.greatest(0.0, Meal.total_carbs - deltas["carb"]),
+            )
+        )
+
+    async def delete_meal(self, meal_id: int) -> None:
+        """Повністю знищує прийом їжі."""
+        await self.session.execute(delete(Meal).where(Meal.id == meal_id))

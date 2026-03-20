@@ -77,9 +77,12 @@ def get_edit_item_weight_keyboard(
     builder.button(
         text=_get("kb-weight-custom", locale=locale), callback_data="ew_val_custom"
     )
+    builder.button(
+        text="🗑 " + _get("kb-delete-item", locale=locale), callback_data="ew_val_delete"
+    )
     builder.button(text=_get("kb-cancel", locale=locale), callback_data="ew_cancel")
 
-    builder.adjust(2, 2, 1, 1)
+    builder.adjust(2, 2, 1, 1, 1)
     return builder.as_markup()
 
 

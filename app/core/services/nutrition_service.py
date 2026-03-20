@@ -40,8 +40,8 @@ class MealService:
     async def process_and_save_meal(
         self, user_id: int, raw_items: list[FoodItemDTO]
     ) -> MealResponseDTO:
-        items_dicts = [item.model_dump() for item in raw_items]
-        products_map = await self.uow.products.get_or_create_bulk(items_dicts)
+        # Пряма передача DTO в репозиторій
+        products_map = await self.uow.products.get_or_create_bulk(raw_items)
 
         meal_dto = MealCreateDTO(
             user_id=user_id,
@@ -127,9 +127,7 @@ class MealService:
 
         calc = NutritionCalculator.calculate_custom_weight(product_dto, weight)
 
-        products_map = await self.uow.products.get_or_create_bulk(
-            [product_dto.model_dump()]
-        )
+        products_map = await self.uow.products.get_or_create_bulk([product_dto])
         key = (
             f"bc_{product_dto.barcode}"
             if product_dto.barcode

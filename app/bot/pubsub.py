@@ -45,7 +45,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
     chat_id = payload["chat_id"]
     message_id = payload.get("message_id")
     user_id = payload["user_id"]
-    locale = payload.get("locale") or "uk"
+    locale = payload.get("user_language") or "uk"
 
     # 1. Створюємо ізольований контекст для поточної асинхронної таски
     i18n_ctx = I18nContext(
@@ -90,12 +90,26 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
         elif event == "barcode_found":
             product_info = payload["product"]
-            state_key = StorageKey(bot_id=bot.id, chat_id=chat_id, user_id=chat_id)
-            await storage.set_state(
-                key=state_key, state=FoodLogState.waiting_for_weight
-            )
-            await storage.set_data(key=state_key, data={"product": product_info})
+            product_dict = product_info
 
+            state_key = StorageKey(
+                bot_id=bot.id,
+                chat_id=chat_id,
+                user_id=user_id,  # 3.x при обробці Message у приватному чаті створює StorageKey де chat_id = message.chat.id і user_id = message.from_user.id зафіксувати як борг.
+                destiny="default",
+            )
+
+            await storage.set_state(
+                key=state_key,
+                state=FoodLogState.waiting_for_weight,  # ← FoodLog, не EditWeight
+            )
+            await storage.set_data(
+                key=state_key,
+                data={
+                    "product": product_dict,
+                    "target_msg_id": message_id,
+                },
+            )
             display_name = product_info.get("name") or _get("fallback-unknown-product")
             display_brand = product_info.get("brand") or _get("fallback-brand-ai")
 
@@ -103,10 +117,10 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
                 "barcode-found",
                 name=display_name,
                 brand=display_brand,
-                cal=product_info["calories_per_100g"],
-                prot=product_info["protein_per_100g"],
-                fat=product_info["fat_per_100g"],
-                carb=product_info["carbs_per_100g"],
+                cal=product_info.get("calories_per_100g", 0.0),
+                prot=product_info.get("protein_per_100g", 0.0),
+                fat=product_info.get("fat_per_100g", 0.0),
+                carb=product_info.get("carbs_per_100g", 0.0),
             )
             default_w = product_info.get("default_weight", 100.0)
 
@@ -120,7 +134,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             from app.schemas.food import MealResponseDTO
 
             # Відновлюємо жорсткий контракт із JSON-словника
-            meal_dto = MealResponseDTO(**payload["result"])
+            meal_dto = MealResponseDTO.model_validate(payload["result"])
 
             text, keyboard = UIBuilder.build_success_meal_response(
                 meal_dto, _get, locale

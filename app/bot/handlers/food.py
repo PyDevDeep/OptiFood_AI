@@ -134,7 +134,12 @@ async def process_weight_selection(
 
     action = callback.data.split("_")[1]
     if action == "custom":
+        # 1. Примусово ставимо правильний стан
+        await state.set_state(EditWeightState.waiting_for_new_weight)
+        # 2. Відповідаємо Telegram, щоб кнопка не "висіла"
+        await callback.answer()
         await callback.message.edit_text(i18n.get("weight-prompt"))
+        return
         return
 
     try:
@@ -270,9 +275,10 @@ async def process_edit_weight_selection(
     action = callback.data.split("_")[-1]
 
     if action == "custom":
-        prompt_msg = await callback.message.answer(i18n.get("weight-prompt"))
-        await state.update_data(prompt_msg_id=prompt_msg.message_id)
+        # Переводимо у правильний стан флоу створення
+        await state.set_state(FoodLogState.waiting_for_weight)
         await callback.answer()
+        await callback.message.edit_text(i18n.get("weight-prompt"))
         return
 
     try:

@@ -1,6 +1,6 @@
 start-welcome = 👋 <b>Hi! I'm your OptiFood AI assistant.</b>
     🍏 Send me a photo of a food label or just write what you ate.
-    📊 Press /log to view your stats for today.
+    📊 Press /history to view your stats for today.
 
 meal-saved = ✅ <b>{ $prefix } saved to diary:</b>
 total-per-meal = 📊 <b>Meal total:</b> { $cals } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
@@ -84,7 +84,7 @@ meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }g)
 kb-cancel = ❌ Cancel
 fallback-brand-ai = 🤖 AI
 fallback-unknown-product = ❓ Unknown Product
-start-welcome-new = Hello! I am OptiFood AI. Let's set up your goals. Use the /settings command.
+start-welcome-new = Hello! I am OptiFood AI. Let's set up your goals. Use the /profile command.
 start-welcome-back = Welcome back! I'm ready to log your meals. Send me a text, photo, or voice message.
 error-user_not_found = ⚠️ **Profile not found.**
     It seems you are not registered yet or your data has been updated.

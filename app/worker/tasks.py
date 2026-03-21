@@ -7,7 +7,6 @@ import aiohttp
 import httpx
 from taskiq import TaskiqEvents
 
-# Імпорти наших нових stateful-адаптерів та конфігу
 from app.config import settings
 from app.core.exceptions import DomainError
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
@@ -27,6 +26,7 @@ from app.schemas.food import FoodItemDTO
 from app.worker.broker import broker
 
 logger = logging.getLogger(__name__)
+
 # --- GLOBAL WORKER STATE ---
 _http_client: httpx.AsyncClient | None = None
 _aiohttp_session: aiohttp.ClientSession | None = None
@@ -62,17 +62,14 @@ class TaskNotifier:
         self.user_language = user_language
 
     async def emit(self, event: str, **kwargs) -> None:
-        # Відновлюємо жорсткий контракт: метадані роутингу + бізнес-дані
         payload = {
             "event": event,
-            "user_id": self.user_id,  # ДОДАНО (відновлено повний контракт)
+            "user_id": self.user_id,
             "chat_id": self.chat_id,
             "message_id": self.message_id,
             "user_language": self.user_language,
             **kwargs,
         }
-
-        # Логуємо вихідну подію для відлагодження Pub/Sub
         logger.debug(f"Emitting event '{event}' to Pub/Sub for user {self.user_id}")
         await self.publisher.publish(
             "task_results", json.dumps(payload, default=pydantic_encoder)
@@ -104,7 +101,7 @@ class FoodTaskCoordinator:
 
 
 # ==========================================
-# STARTUP EVENT (ВОРКАП МОДЕЛЕЙ)
+# STARTUP EVENT
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state) -> None:
@@ -120,11 +117,11 @@ async def worker_startup_event(state) -> None:
     logger.info("Instantiating Infrastructure Adapters...")
     food_cache = FoodCache(redis_client=redis_client)
     vector_store = PineconeVectorStore(
-        http_client=_http_client,  # глобальна, вже non-None
+        http_client=_http_client,
         api_key=settings.PINECONE_API_KEY.get_secret_value(),
         index_host=settings.PINECONE_INDEX_HOST,
     )
-    external_client = OpenFoodFactsClient(session=_aiohttp_session)  # аналогічно
+    external_client = OpenFoodFactsClient(session=_aiohttp_session)
     fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
 
     logger.info("Warming up FuzzyProductIndex (Rapidfuzz) from DB...")
@@ -164,7 +161,6 @@ async def process_food_text_task(
             if not _orchestrator:
                 raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
             res = await _orchestrator.process_text_log(uow, text, user_language)
-
             await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -181,7 +177,6 @@ async def process_food_voice_task(
     try:
         voice_bytes = await MediaService.get_file_bytes(file_path)
 
-        # 1. ТРАНСКРИБОВУЄМО ОДРАЗУ
         from app.core.skills.voice import transcribe_voice
 
         transcribed_text = await transcribe_voice(voice_bytes, user_language)
@@ -189,12 +184,9 @@ async def process_food_voice_task(
         if not transcribed_text:
             raise DomainError("recognition_failed")
 
-        # 2. МИТТЄВО ВІДПРАВЛЯЄМО РЕЗУЛЬТАТ В TELEGRAM
         await notifier.emit("voice_transcribed", text=transcribed_text)
 
-        # 3. ТІЛЬКИ ТЕПЕР ПЕРЕДАЄМО ТЕКСТ В ОРКЕСТРАТОР
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            # Використовуємо існуючий метод process_text_log замість process_voice_log
             if not _orchestrator:
                 raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
             res = await _orchestrator.process_text_log(
@@ -239,3 +231,78 @@ async def process_food_image_task(
         await notifier.emit("error", error_code="internal_error")
     finally:
         FoodTaskCoordinator.cleanup(file_path)
+
+
+@broker.task(task_name="process_replace_item_task")
+async def process_replace_item_task(
+    item_id: int,
+    new_product_text: str,
+    user_id: int,
+    user_language: str,
+    chat_id: int,
+    message_id: int,
+) -> None:
+    """
+    Замінює продукт у існуючому MealItem.
+
+    Маршрут успіху:
+      1. _orchestrator.process_text_log — повний pipeline (Cache→Fuzzy→Pinecone→LLM).
+      2. MealService.replace_item_product — зберігає стару вагу, замінює продукт.
+      3. Pub/Sub: 'item_replaced' з оновленим MealResponseDTO.
+
+    Маршрут помилки:
+      - Перед будь-якими змінами дістаємо оригінальний стан прийому.
+      - При помилці надсилаємо 'item_replace_failed' — pubsub відновить картку in-place.
+    """
+    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
+
+    # Дістаємо оригінальний стан ДО будь-яких змін для відновлення при помилці
+    original_meal_dto = None
+    try:
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            item_ctx = await uow.meals.get_item_and_product_data(item_id)
+            if item_ctx:
+                # item_ctx — NamedTuple, доступ через атрибути
+                meal_orm = await uow.meals.get_full_meal(item_ctx.meal_id)
+                meal_service = MealService(uow)
+                original_meal_dto = meal_service._map_meal_to_dto(meal_orm)
+    except Exception as e:
+        logger.warning(f"Could not prefetch original meal for item {item_id}: {e}")
+
+    # Основна логіка заміни
+    try:
+        async with UnitOfWork(AsyncSessionLocal) as uow:
+            if not _orchestrator:
+                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+
+            # Використовуємо instance _orchestrator, а не classmethod FoodOrchestrator
+            res = await _orchestrator.process_text_log(
+                uow, new_product_text, user_language
+            )
+            if not res.items:
+                raise DomainError("recognition_failed")
+
+            new_product_dto = res.items[0]
+
+            meal_service = MealService(uow)
+            result = await meal_service.replace_item_product(
+                user_id=user_id,
+                item_id=item_id,
+                new_product_dto=new_product_dto,
+            )
+
+        await notifier.emit("item_replaced", result=result)
+
+    except DomainError as e:
+        await notifier.emit(
+            "item_replace_failed",
+            error_code=str(e),
+            original_meal=original_meal_dto,
+        )
+    except Exception as e:
+        logger.exception(f"Unhandled error in replace_item task: {e}")
+        await notifier.emit(
+            "item_replace_failed",
+            error_code="internal_error",
+            original_meal=original_meal_dto,
+        )

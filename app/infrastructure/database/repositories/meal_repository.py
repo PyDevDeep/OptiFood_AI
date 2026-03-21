@@ -146,3 +146,51 @@ class MealRepository:
     async def delete_meal(self, meal_id: int) -> None:
         """Повністю знищує прийом їжі."""
         await self.session.execute(delete(Meal).where(Meal.id == meal_id))
+
+    async def get_item_grams(self, item_id: int) -> float:
+        """Повертає поточну вагу в грамах для MealItem."""
+        stmt = select(MealItem.grams).where(MealItem.id == item_id)
+        result = (await self.session.execute(stmt)).scalar_one_or_none()
+        return result or 100.0
+
+    async def replace_item_product(
+        self,
+        item_id: int,
+        new_product_id: int | None,
+        new_food_name: str,
+        new_macros: dict,
+        deltas: dict,
+        meal_id: int,
+    ) -> None:
+        """
+        Атомарно замінює продукт у MealItem та оновлює агрегати Meal.
+        Зберігає стару вагу (grams) — змінюється лише product_id, food_name
+        та перераховані макроси.
+
+        func.greatest(..., 0) захищає агрегати Meal від від'ємних значень
+        при float precision errors (аналогічно до методу delete_item).
+        """
+        await self.session.execute(
+            update(MealItem)
+            .where(MealItem.id == item_id)
+            .values(
+                product_id=new_product_id,
+                food_name=new_food_name,
+                grams=new_macros["weight"],
+                calculated_calories=new_macros["cal"],
+                calculated_protein=new_macros["prot"],
+                calculated_fat=new_macros["fat"],
+                calculated_carbs=new_macros["carb"],
+            )
+        )
+
+        await self.session.execute(
+            update(Meal)
+            .where(Meal.id == meal_id)
+            .values(
+                total_calories=func.greatest(Meal.total_calories + deltas["cal"], 0),
+                total_protein=func.greatest(Meal.total_protein + deltas["prot"], 0),
+                total_fat=func.greatest(Meal.total_fat + deltas["fat"], 0),
+                total_carbs=func.greatest(Meal.total_carbs + deltas["carb"], 0),
+            )
+        )

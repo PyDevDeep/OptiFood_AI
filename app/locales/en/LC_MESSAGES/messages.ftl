@@ -97,3 +97,12 @@ error-vision_recognition_failed = 🤷‍♂️ На жаль, штучний і
 # Системні помилки (проблема в коді/сервері)
 error-internal_error = ❌ Ой! Щось пішло не так на наших серверах. Ми вже це лагодимо, спробуй за хвилину.
 error-data_integrity_error = ❌ Помилка цілісності даних. Зверніться в підтримку.
+kb-correct-product = ✏️ Wrong name: { $name }
+
+correct-product-prompt =
+    ✏️ <b>Enter the correct product name</b>
+
+    I'll find it in the database or ask AI.
+    The portion weight will remain the same.
+
+correct-product-text-only = ✏️ Please enter the product name as text.

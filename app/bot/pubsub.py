@@ -55,9 +55,10 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
     token = I18nContext.set_current(i18n_ctx)
 
     try:
-        # i18n_ctx.get вже знає про поточну мову, нам не треба передавати locale=locale
         _get = i18n_ctx.get
 
+        # Видаляємо статус-повідомлення лише для подій, які надсилають НОВЕ повідомлення.
+        # item_replaced та item_replace_failed редагують картку in-place — їх тут немає.
         if event in ("barcode_found", "meal_saved", "error") and message_id:
             try:
                 await bot.delete_message(chat_id, message_id)
@@ -72,17 +73,13 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
         elif event == "error":
             error_code = payload.get("error_code", "internal_error")
 
-            # 1. Логуємо як серйозний інцидент
             logger.error(
                 f"❌ WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
             )
 
-            # 2. Визначаємо повідомлення для юзера
             try:
-                # Намагаємося отримати специфічну помилку (напр. error-recognition_failed)
                 error_msg = _get(f"error-{error_code}", locale=locale)
             except (KeyNotFoundError, Exception):
-                # Якщо ключа немає або сталася помилка — видаємо універсальний системний збій
                 logger.warning(f"⚠️ Missing translation key for error-{error_code}")
                 error_msg = _get("error-internal_error", locale=locale)
 
@@ -95,13 +92,13 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             state_key = StorageKey(
                 bot_id=bot.id,
                 chat_id=chat_id,
-                user_id=chat_id,  # КРИТИЧНО: Використовуємо Telegram ID (chat_id), а не внутрішній ID з БД!
+                user_id=chat_id,  # КРИТИЧНО: Telegram ID, не внутрішній ID з БД
                 destiny="default",
             )
 
             await storage.set_state(
                 key=state_key,
-                state=FoodLogState.waiting_for_weight,  # ← FoodLog, не EditWeight
+                state=FoodLogState.waiting_for_weight,
             )
             await storage.set_data(
                 key=state_key,
@@ -124,7 +121,6 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             )
             default_w = product_info.get("default_weight", 100.0)
 
-            # Передаємо _get у клавіатуру
             keyboard = get_weight_keyboard(
                 default_weight=default_w, _get=_get, locale=locale
             )
@@ -133,16 +129,64 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
         elif event == "meal_saved":
             from app.schemas.food import MealResponseDTO
 
-            # Відновлюємо жорсткий контракт із JSON-словника
             meal_dto = MealResponseDTO.model_validate(payload["result"])
-
             text, keyboard = UIBuilder.build_success_meal_response(
                 meal_dto, _get, locale
             )
             await bot.send_message(chat_id, text, reply_markup=keyboard)
 
+        elif event == "item_replaced":
+            from app.schemas.food import MealResponseDTO
+
+            meal_dto = MealResponseDTO.model_validate(payload["result"])
+            text, keyboard = UIBuilder.build_updated_meal_response(
+                meal_dto, _get, locale
+            )
+            if message_id:
+                await bot.edit_message_text(
+                    text=text,
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    reply_markup=keyboard,
+                )
+            else:
+                await bot.send_message(chat_id, text, reply_markup=keyboard)
+
+        elif event == "item_replace_failed":
+            from app.schemas.food import MealResponseDTO
+
+            error_code = payload.get("error_code", "internal_error")
+            try:
+                error_msg = _get(f"error-{error_code}", locale=locale)
+            except (KeyNotFoundError, Exception):
+                error_msg = _get("error-internal_error", locale=locale)
+
+            original_meal = payload.get("original_meal")
+
+            if message_id and original_meal:
+                # Відновлюємо оригінальну картку + показуємо помилку над нею
+                meal_dto = MealResponseDTO.model_validate(original_meal)
+                original_text, original_keyboard = (
+                    UIBuilder.build_updated_meal_response(meal_dto, _get, locale)
+                )
+                await bot.edit_message_text(
+                    text=f"❌ {error_msg}\n\n{original_text}",
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    reply_markup=original_keyboard,
+                )
+            elif message_id:
+                # original_meal недоступний — просто показуємо помилку
+                await bot.edit_message_text(
+                    text=f"❌ {error_msg}",
+                    chat_id=chat_id,
+                    message_id=message_id,
+                )
+            else:
+                await bot.send_message(chat_id, f"❌ {error_msg}")
+
     except Exception as e:
         logger.error(f"Failed to route pubsub message: {e}", exc_info=True)
     finally:
-        # 3. КРИТИЧНО: Очищаємо контекст, щоб уникнути витоків пам'яті
+        # КРИТИЧНО: Очищаємо контекст, щоб уникнути витоків пам'яті
         I18nContext.reset_current(token)

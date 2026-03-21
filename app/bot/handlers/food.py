@@ -12,7 +12,7 @@ from app.bot.keyboards.inline import (
     get_edit_item_weight_keyboard,
     get_edit_meal_keyboard,
 )
-from app.bot.states.food import EditWeightState, FoodLogState
+from app.bot.states.food import CorrectProductState, EditWeightState, FoodLogState
 from app.core.exceptions import DomainError
 from app.core.ports.task_queue import ITaskQueue
 from app.core.services.media_service import MediaService
@@ -37,7 +37,6 @@ async def handle_food_photo(
     user: UserDTO,
     task_queue: ITaskQueue,
 ):
-    """Приймає фото, завантажує його в пам'ять і передає Celery-воркеру."""
     if not message.photo or not isinstance(message.from_user, User):
         return
 
@@ -47,7 +46,6 @@ async def handle_food_photo(
 
     file_in_memory = io.BytesIO()
     await bot.download(message.photo[-1], destination=file_in_memory)
-    # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "jpg")
 
     await task_queue.submit_image_task(
@@ -68,7 +66,6 @@ async def handle_food_text(
     user: UserDTO,
     task_queue: ITaskQueue,
 ):
-    """Приймає текст і передає його Celery-воркеру для парсингу."""
     if not message.text or not isinstance(message.from_user, User):
         return
 
@@ -77,7 +74,7 @@ async def handle_food_text(
 
     await task_queue.submit_text_task(
         text=message.text,
-        user_id=user.id,  # <-- ТЕПЕР ЦЕ ВНУТРІШНІЙ ID З БД
+        user_id=user.id,
         language=user_language,
         chat_id=message.chat.id,
         message_id=status_msg.message_id,
@@ -93,7 +90,6 @@ async def handle_food_voice(
     user: UserDTO,
     task_queue: ITaskQueue,
 ):
-    """Приймає голос, завантажує і передає на транскрибацію Celery-воркеру."""
     if not message.voice or not isinstance(message.from_user, User):
         return
 
@@ -109,12 +105,11 @@ async def handle_food_voice(
 
     file_in_memory = io.BytesIO()
     await bot.download(message.voice, destination=file_in_memory)
-    # Віддаємо збереження сервісу
     file_path = await MediaService.save_file(file_in_memory.getvalue(), "ogg")
 
     await task_queue.submit_voice_task(
         file_path=file_path,
-        user_id=user.id,  # <-- ТЕПЕР ЦЕ ВНУТРІШНІЙ ID З БД
+        user_id=user.id,
         language=user_language,
         chat_id=message.chat.id,
         message_id=status_msg.message_id,
@@ -122,7 +117,7 @@ async def handle_food_voice(
 
 
 # ==========================================
-# ОБРОБКА КНОПОК ТА СТАНІВ (FSM)
+# ОБРОБКА КНОПОК ТА СТАНІВ (FSM) — ВАГА
 # ==========================================
 
 
@@ -131,14 +126,12 @@ async def process_weight_selection(
     callback: CallbackQuery,
     state: FSMContext,
     i18n: I18nContext,
-    user: UserDTO,  # Отримуємо з middleware
-    meal_service: MealService,  #  з middleware
+    user: UserDTO,
+    meal_service: MealService,
 ):
-    """Обробляє вибір ваги (кнопки 100г, 200г або 'інша'). Жодної сесії в аргументах."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
-    # Спочатку дістаємо дані. Якщо їх немає — вбиваємо процес одразу.
     data = await state.get_data()
     product_info = data.get("product")
 
@@ -166,13 +159,8 @@ async def process_weight_selection(
         return
 
     try:
-        # ТРАНСФОРМАЦІЯ DICT -> DTO
         product_dto = FoodItemDTO.model_validate(product_info)
-
-        # Виклик сервісу з правильним контрактом
         result = await meal_service.save_custom_weight(user.id, product_dto, weight)
-
-        # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale
         )
@@ -182,11 +170,8 @@ async def process_weight_selection(
         try:
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
-            # Дефолтний текст помилки, якщо специфічної немає в .ftl
             error_msg = i18n.get("save-error")
-        await callback.message.edit_text(
-            error_msg
-        )  # або message.answer для текстових хендлерів
+        await callback.message.edit_text(error_msg)
     await state.clear()
 
 
@@ -198,7 +183,6 @@ async def process_custom_weight_input(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Жорстко фільтрує все, крім валідних цифр."""
     from app.bot.keyboards.inline import get_cancel_keyboard
 
     weight = None
@@ -223,12 +207,8 @@ async def process_custom_weight_input(
         await state.clear()
         return
     try:
-        # ТРАНСФОРМАЦІЯ DICT -> DTO
         product_dto = FoodItemDTO.model_validate(product_info)
-
-        # Передаємо DTO
         result = await meal_service.save_custom_weight(user.id, product_dto, weight)
-        # UIBuilder працює вже з готовим словником поза транзакцією
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale
         )
@@ -237,35 +217,21 @@ async def process_custom_weight_input(
         try:
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
-            # Дефолтний текст помилки, якщо специфічної немає в .ftl
             error_msg = i18n.get("save-error")
-        await message.answer(error_msg)  # або message.answer для текстових хендлерів
-
+        await message.answer(error_msg)
     finally:
         await state.clear()
-
-
-@router.callback_query(F.data == "cancel_action")
-async def process_cancel_action(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
-):
-    await state.clear()
-    if isinstance(callback.message, Message):
-        await callback.message.edit_text(i18n.get("cancel-success"))
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("edit_weight_"))
 async def process_edit_meal_button(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Змінює клавіатуру поточного повідомлення на вибір ваги."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
     item_id = int(callback.data.split("_")[-1])
 
-    # Зберігаємо ID оригінального повідомлення та стару клавіатуру для скасування
     old_markup = (
         callback.message.reply_markup.model_dump_json()
         if callback.message.reply_markup
@@ -279,7 +245,6 @@ async def process_edit_meal_button(
     )
     await state.set_state(EditWeightState.waiting_for_new_weight)
 
-    # Оновлюємо ТІЛЬКИ клавіатуру, текст картки залишається на місці
     await callback.message.edit_reply_markup(
         reply_markup=get_edit_item_weight_keyboard(_get=i18n.get, locale=i18n.locale)
     )
@@ -296,7 +261,6 @@ async def process_edit_weight_selection(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Обробляє швидкі кнопки ваги або видалення продукту."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
@@ -325,7 +289,6 @@ async def process_edit_weight_selection(
         if action == "delete":
             updated_meal = await meal_service.delete_item(user.id, item_id)
             if not updated_meal:
-                # Всі продукти з прийому видалено
                 await callback.message.edit_text(i18n.get("meal-deleted-completely"))
                 await callback.answer(i18n.get("item-deleted"))
                 await state.clear()
@@ -338,7 +301,6 @@ async def process_edit_weight_selection(
             )
             await callback.answer()
 
-        # DRY: Використовуємо готовий UIBuilder для рендеру картки
         text, keyboard = UIBuilder.build_updated_meal_response(
             updated_meal, i18n.get, i18n.locale
         )
@@ -351,7 +313,6 @@ async def process_edit_weight_selection(
             error_msg = i18n.get("save-error")
         await callback.message.edit_text(error_msg)
     finally:
-        # Для успішної зміни/видалення (коли залишились інші продукти) стан очищується
         if action != "custom":
             await state.clear()
 
@@ -362,7 +323,6 @@ async def process_edit_weight_selection(
 async def process_edit_weight_cancel(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Повертає стару клавіатуру та текст, діючи як кнопка 'Назад'."""
     data = await state.get_data()
     old_markup_json = data.get("old_markup")
     old_text = data.get("old_text")
@@ -377,16 +337,13 @@ async def process_edit_weight_cancel(
 
     if isinstance(callback.message, Message):
         if old_text:
-            # Якщо ми були в ручному вводі, відновлюємо і текст, і клавіатуру
             await callback.message.edit_text(text=old_text, reply_markup=markup)
         else:
-            # Якщо ми просто натиснули Редагувати і одразу Скасувати
             await callback.message.edit_reply_markup(reply_markup=markup)
 
     await callback.answer(i18n.get("cancel-success"))
 
 
-# ЗМІНЕНО: Видалено F.text, тепер ловимо StateFilter(EditWeightState.waiting_for_new_weight)
 @router.message(StateFilter(EditWeightState.waiting_for_new_weight))
 async def process_edit_meal_weight_text(
     message: Message,
@@ -396,17 +353,14 @@ async def process_edit_meal_weight_text(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Обробляє ручне введення ваги, ловить ВСІ типи повідомлень (в т.ч. фото), видаляє їх і оновлює картку."""
     data = await state.get_data()
     target_msg_id = data.get("target_msg_id")
 
-    # 1. ГАРАНТОВАНО видаляємо повідомлення юзера (фото, стікер, текст тощо)
     try:
         await message.delete()
     except Exception:
         pass
 
-    # 2. ВАЛІДАЦІЯ
     new_weight = None
     if message.text:
         try:
@@ -416,7 +370,6 @@ async def process_edit_meal_weight_text(
         except ValueError:
             pass
 
-    # Якщо це було фото, стікер або неправильний текст (new_weight залишився None)
     if new_weight is None:
         from app.bot.keyboards.inline import get_edit_weight_back_keyboard
 
@@ -439,16 +392,12 @@ async def process_edit_meal_weight_text(
                 error_text,
                 reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
             )
-
-        # Виходимо, залишаючись у стані редагування
         return
 
-    # 3. БІЗНЕС-ЛОГІКА ТА ФОРМУВАННЯ КАРТКИ
     item_id = data.get("edit_item_id")
 
     if not isinstance(item_id, int):
         await state.clear()
-        # Замінено reply на answer, бо повідомлення юзера вже видалене
         await message.answer(i18n.get("edit-not-found"))
         return
 
@@ -490,7 +439,6 @@ async def process_edit_meal_weight_text(
             locale=i18n.locale,
         )
 
-        # Оновлюємо картку
         if target_msg_id:
             await bot.edit_message_text(
                 text="\n".join(lines),
@@ -515,3 +463,135 @@ async def process_edit_meal_weight_text(
             await message.answer(error_msg)
     finally:
         await state.clear()
+
+
+# ==========================================
+# ВИПРАВЛЕННЯ НАЗВИ ПРОДУКТУ (CorrectProductState)
+# ==========================================
+
+
+@router.callback_query(F.data.startswith("correct_product_"))
+async def process_correct_product_button(
+    callback: CallbackQuery,
+    state: FSMContext,
+    i18n: I18nContext,
+):
+    if not callback.data or not isinstance(callback.message, Message):
+        return
+
+    item_id = int(callback.data.split("_")[-1])
+
+    await state.update_data(
+        correct_item_id=item_id,
+        target_msg_id=callback.message.message_id,
+    )
+    await state.set_state(CorrectProductState.waiting_for_product_name)
+
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=i18n.get("kb-cancel", locale=i18n.locale),
+        callback_data="cancel_correct_product",
+    )
+
+    prompt_msg = await callback.message.answer(
+        i18n.get("correct-product-prompt"),
+        reply_markup=builder.as_markup(),
+    )
+    await state.update_data(prompt_msg_id=prompt_msg.message_id)
+    await callback.answer()
+
+
+@router.callback_query(
+    F.data == "cancel_correct_product",
+    StateFilter(CorrectProductState.waiting_for_product_name),
+)
+async def process_correct_product_cancel(
+    callback: CallbackQuery,
+    state: FSMContext,
+    i18n: I18nContext,
+):
+    if not isinstance(callback.message, Message):
+        await state.clear()
+        await callback.answer()
+        return
+
+    await state.clear()
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
+
+    await callback.answer(i18n.get("cancel-success"))
+
+
+@router.message(StateFilter(CorrectProductState.waiting_for_product_name))
+async def process_correct_product_name(
+    message: Message,
+    bot: Bot,
+    state: FSMContext,
+    i18n: I18nContext,
+    user: UserDTO,
+    task_queue: ITaskQueue,
+):
+    data = await state.get_data()
+    item_id = data.get("correct_item_id")
+    target_msg_id = data.get("target_msg_id")
+    prompt_msg_id = data.get("prompt_msg_id")
+
+    if not isinstance(item_id, int):
+        await message.reply(i18n.get("edit-not-found"))
+        await state.clear()
+        return
+
+    # Не текст — залишаємось у стані, просимо ще раз
+    if not message.text or not message.text.strip():
+        await message.reply(i18n.get("correct-product-text-only"))
+        return
+
+    await state.clear()
+
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    if prompt_msg_id:
+        try:
+            await bot.delete_message(chat_id=message.chat.id, message_id=prompt_msg_id)
+        except Exception:
+            pass
+
+    # Визначаємо message_id для воркера.
+    # Спробуємо замінити картку на статус in-place.
+    # Якщо не вдається — надсилаємо нове повідомлення.
+    # У будь-якому разі effective_message_id гарантовано int.
+    if target_msg_id is not None:
+        try:
+            await bot.edit_message_text(
+                text=i18n.get("status-analyzing-text"),
+                chat_id=message.chat.id,
+                message_id=target_msg_id,
+                reply_markup=None,
+            )
+            effective_message_id: int = target_msg_id
+        except Exception:
+            status_msg = await bot.send_message(
+                message.chat.id, i18n.get("status-analyzing-text")
+            )
+            effective_message_id = status_msg.message_id
+    else:
+        status_msg = await bot.send_message(
+            message.chat.id, i18n.get("status-analyzing-text")
+        )
+        effective_message_id = status_msg.message_id
+
+    await task_queue.submit_replace_item_task(
+        item_id=item_id,
+        new_product_text=message.text.strip(),
+        user_id=user.id,
+        language=i18n.locale,
+        chat_id=message.chat.id,
+        message_id=effective_message_id,
+    )

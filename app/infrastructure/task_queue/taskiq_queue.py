@@ -45,3 +45,23 @@ class TaskIQAdapter(ITaskQueue):
             chat_id=chat_id,
             message_id=message_id,
         )
+
+    async def submit_replace_item_task(
+        self,
+        item_id: int,
+        new_product_text: str,
+        user_id: int,
+        language: str,
+        chat_id: int,
+        message_id: int,
+    ) -> None:
+        from app.worker.tasks import process_replace_item_task
+
+        await process_replace_item_task.kiq(
+            item_id=item_id,
+            new_product_text=new_product_text,
+            user_id=user_id,
+            user_language=language,
+            chat_id=chat_id,
+            message_id=message_id,
+        )

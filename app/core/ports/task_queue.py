@@ -24,3 +24,19 @@ class ITaskQueue(ABC):
         self, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
     ) -> None:
         pass
+
+    @abstractmethod
+    async def submit_replace_item_task(
+        self,
+        item_id: int,
+        new_product_text: str,
+        user_id: int,
+        language: str,
+        chat_id: int,
+        message_id: int,
+    ) -> None:
+        """
+        Запускає фонову таску для заміни продукту в існуючому MealItem.
+        new_product_text пройде повний pipeline: Cache → Fuzzy → Pinecone → LLM.
+        """
+        pass

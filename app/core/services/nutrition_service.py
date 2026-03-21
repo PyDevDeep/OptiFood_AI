@@ -1,4 +1,4 @@
-from app.core.exceptions import RecognitionFailedError
+from app.core.exceptions import DomainError, RecognitionFailedError
 from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import (
     FoodItemDTO,
@@ -40,7 +40,6 @@ class MealService:
     async def process_and_save_meal(
         self, user_id: int, raw_items: list[FoodItemDTO]
     ) -> MealResponseDTO:
-        # Пряма передача DTO в репозиторій
         products_map = await self.uow.products.get_or_create_bulk(raw_items)
 
         meal_dto = MealCreateDTO(
@@ -88,11 +87,8 @@ class MealService:
     ) -> MealResponseDTO:
         item_ctx = await self.uow.meals.get_item_and_product_data(item_id)
         if not item_ctx:
-            from app.core.exceptions import DomainError
-
             raise DomainError("data_integrity_error")
 
-        # Реконструюємо базовий DTO продукту з контексту (без "dummy" словників)
         base_product_dto = FoodItemDTO(
             name=item_ctx.food_name,
             brand=None,
@@ -126,8 +122,6 @@ class MealService:
         """Видаляє продукт. Повертає оновлений DTO або None, якщо прийом їжі став порожнім."""
         item_data = await self.uow.meals.get_item_and_product_data(item_id)
         if not item_data:
-            from app.core.exceptions import DomainError
-
             raise DomainError("data_integrity_error")
 
         deltas = {
@@ -183,4 +177,58 @@ class MealService:
         )
 
         meal_orm = await self.uow.meals.create_meal_with_items(meal_dto)
+        return self._map_meal_to_dto(meal_orm)
+
+    async def replace_item_product(
+        self,
+        user_id: int,
+        item_id: int,
+        new_product_dto: FoodItemDTO,
+    ) -> MealResponseDTO:
+        """
+        Замінює продукт у існуючому MealItem та перераховує нутрієнти.
+        Стара вага порції зберігається — змінюється лише продукт.
+        """
+        # 1. Дістаємо поточний стан item через NamedTuple/dataclass (атрибути, не dict-ключі)
+        item_ctx = await self.uow.meals.get_item_and_product_data(item_id)
+        if not item_ctx:
+            raise DomainError("data_integrity_error")
+
+        # 2. Дістаємо актуальну вагу порції в грамах
+        old_grams = await self.uow.meals.get_item_grams(item_id)
+
+        # 3. Знаходимо або створюємо Product для нового продукту
+        products_map = await self.uow.products.get_or_create_bulk([new_product_dto])
+        key = (
+            f"bc_{new_product_dto.barcode}"
+            if new_product_dto.barcode
+            else f"nm_{new_product_dto.name}"
+        )
+        db_product = products_map.get(key)
+        new_product_id = db_product.id if db_product else None
+
+        # 4. Перераховуємо макроси зі старою вагою, але новим продуктом
+        new_product_dto.amount = old_grams
+        new_product_dto.unit = "г"
+        calc = NutritionCalculator.calculate_macros(new_product_dto)
+
+        # 5. Рахуємо дельти відносно старих значень item (через атрибути NamedTuple)
+        deltas = {
+            "cal": calc["cal"] - item_ctx.old_cal,
+            "prot": calc["prot"] - item_ctx.old_prot,
+            "fat": calc["fat"] - item_ctx.old_fat,
+            "carb": calc["carb"] - item_ctx.old_carb,
+        }
+
+        # 6. Зберігаємо: оновлюємо product_id, food_name та перераховані макроси
+        await self.uow.meals.replace_item_product(
+            item_id=item_id,
+            new_product_id=new_product_id,
+            new_food_name=new_product_dto.name,
+            new_macros=calc,
+            deltas=deltas,
+            meal_id=item_ctx.meal_id,
+        )
+
+        meal_orm = await self.uow.meals.get_full_meal(item_ctx.meal_id)
         return self._map_meal_to_dto(meal_orm)

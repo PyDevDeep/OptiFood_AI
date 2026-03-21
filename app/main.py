@@ -3,6 +3,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from logging.handlers import RotatingFileHandler
 
 import sentry_sdk
 from aiogram import Bot, Dispatcher
@@ -33,15 +34,36 @@ log_dir = "/app/logs"
 if not os.path.exists(log_dir):
     os.makedirs(log_dir, exist_ok=True)
 
-# 1. КОНФІГУРАЦІЯ
-logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.FileHandler(f"{log_dir}/api.log"),
-        logging.StreamHandler(),
-    ],
-)
+
+# ДОДАЄМО НАЛАШТУВАННЯ ЛОГЕРА
+def setup_logging():
+    log_formatter = logging.Formatter(
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
+
+    # Пишемо у файл з ротацією (макс 5 МБ, 3 бекапи)
+    file_handler = RotatingFileHandler(
+        f"{log_dir}/optifood_API.log",
+        maxBytes=5 * 1024 * 1024,
+        backupCount=3,
+        encoding="utf-8",
+    )
+    file_handler.setFormatter(log_formatter)
+    file_handler.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
+
+    # Виводимо в консоль
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(log_formatter)
+    console_handler.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
+
+    # Налаштовуємо кореневий логер
+    root_logger = logging.getLogger()
+    root_logger.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
+    root_logger.addHandler(file_handler)
+    root_logger.addHandler(console_handler)
+
+
+setup_logging()
 logger = logging.getLogger(__name__)
 
 

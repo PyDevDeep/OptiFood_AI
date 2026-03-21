@@ -6,7 +6,7 @@ import logging
 import struct
 from typing import Literal, Optional
 
-from openai import AsyncOpenAI
+from openai import APIError, AsyncOpenAI, RateLimitError
 from openai.types.chat import ChatCompletionMessageParam
 
 from app.config import settings
@@ -47,34 +47,65 @@ class AIService:
             )
             result_text = response.choices[0].message.content
             return json.loads(result_text) if result_text else None
+        except RateLimitError as e:
+            logger.error(
+                f"🚨 OPENAI RATE LIMIT (429) TEXT: Перевищено квоти або баланс API! {e}"
+            )
+            return None
+        except APIError as e:
+            logger.error(f"OpenAI API Error TEXT ({e}): {e}")
+            return None
         except Exception as e:
             logger.error(f"Помилка LLM Text API: {e}")
             return None
 
     @classmethod
-    async def generate_embedding(cls, text: str) -> list[float]:
+    async def generate_embedding(cls, text: str) -> Optional[list[float]]:
         text_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
         cache_key = f"emb:{text_hash}"
 
-        cached_emb = await redis_client.get(cache_key)
-        if cached_emb:
-            # Декодуємо безпечний рядок base64 назад у байти
-            raw_bytes = base64.b64decode(cached_emb)
-            num_floats = len(raw_bytes) // 4
-            return list(struct.unpack(f"{num_floats}f", raw_bytes))
+        # 1. Спроба дістати з кешу
+        try:
+            cached_emb = await redis_client.get(cache_key)
+            if cached_emb:
+                # Декодуємо безпечний рядок base64 назад у байти
+                raw_bytes = base64.b64decode(cached_emb)
+                num_floats = len(raw_bytes) // 4
+                return list(struct.unpack(f"{num_floats}f", raw_bytes))
+        except Exception as e:
+            logger.warning(f"Помилка читання кешу Redis для embedding: {e}")
 
+        # 2. Якщо в кеші немає — робимо запит до OpenAI
         client = cls._get_client()
-        response = await client.embeddings.create(
-            input=text, model=settings.OPENAI_EMBEDDING_MODEL
-        )
-        embedding = response.data[0].embedding
+        try:
+            response = await client.embeddings.create(
+                input=text, model=settings.OPENAI_EMBEDDING_MODEL
+            )
+            embedding = response.data[0].embedding
 
-        # Пакуємо в бінарник і кодуємо в base64 рядок для сумісності з Redis decode_responses=True
-        packed_emb = struct.pack(f"{len(embedding)}f", *embedding)
-        b64_emb = base64.b64encode(packed_emb).decode("ascii")
-        await redis_client.setex(cache_key, 2592000, b64_emb)
+            # 3. Зберігаємо результат у кеш
+            try:
+                # Пакуємо в бінарник і кодуємо в base64 рядок для сумісності з Redis decode_responses=True
+                packed_emb = struct.pack(f"{len(embedding)}f", *embedding)
+                b64_emb = base64.b64encode(packed_emb).decode("ascii")
+                await redis_client.setex(cache_key, 2592000, b64_emb)
+            except Exception as e:
+                logger.warning(f"Помилка запису кешу Redis для embedding: {e}")
 
-        return embedding
+            return embedding
+
+        # 4. Перехоплення API помилок OpenAI
+        except RateLimitError as e:
+            logger.error(
+                f"🚨 OPENAI RATE LIMIT (429) EMBEDDING: Перевищено квоти або баланс API! {e}"
+            )
+            return None
+        except APIError as e:
+            logger.error(f"OpenAI API Error EMBEDDING: {e}")
+            return None
+        except Exception as e:
+            logger.error(f"Помилка Embedding API: {e}")
+            return None
 
     @classmethod
     async def analyze_image(
@@ -118,9 +149,16 @@ class AIService:
                 return None
 
             return json.loads(result_text)
-
         except json.JSONDecodeError as e:
             logger.error(f"LLM повернув некоректний JSON: {e}")
+            return None
+        except RateLimitError as e:
+            logger.error(
+                f"🚨 OPENAI RATE LIMIT (429) VISION: Перевищено квоти або баланс API! {e}"
+            )
+            return None
+        except APIError as e:
+            logger.error(f"OpenAI API Error VISION ({e}): {e}")
             return None
         except Exception as e:
             logger.error(f"Помилка LLM Vision API: {e}")
@@ -138,6 +176,14 @@ class AIService:
                 language=language,
             )
             return transcription.text
+        except RateLimitError as e:
+            logger.error(
+                f"🚨 OPENAI RATE LIMIT (429) VOICE: Перевищено квоти або баланс API! {e}"
+            )
+            return None
+        except APIError as e:
+            logger.error(f"OpenAI API Error VOICE ({e}): {e}")
+            return None
         except Exception as e:
-            logger.error(f"Помилка LLM Voice API (Whisper): {e}")
+            logger.error(f"Помилка Whisper API: {e}")
             return None

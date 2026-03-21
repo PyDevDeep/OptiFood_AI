@@ -48,9 +48,17 @@ class PineconeVectorStore(IVectorStore):
             response = await self.client.post(url, headers=headers, json=payload)
             response.raise_for_status()
             matches = response.json().get("matches", [])
-            # Threshold логіку краще винести в конфіг конструктора, але поки лишимо так
             if matches and matches[0]["score"] >= 0.75:
                 return matches[0]["metadata"]
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 429:
+                logger.error(
+                    "🚨 PINECONE RATE LIMIT (429): Перевищено квоту пошуку! Зменш навантаження."
+                )
+            else:
+                logger.error(
+                    f"Pinecone HTTP Status Error: {e.response.status_code} - {e}"
+                )
         except Exception as e:
             logger.error(f"Pinecone HTTP Search Error: {e}")
         return None
@@ -78,7 +86,18 @@ class PineconeVectorStore(IVectorStore):
         try:
             response = await self.client.post(url, headers=headers, json=payload)
             response.raise_for_status()
-            return True
+            matches = response.json().get("matches", [])
+            if matches and matches[0]["score"] >= 0.75:
+                return matches[0]["metadata"]
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 429:
+                logger.error(
+                    "🚨 PINECONE RATE LIMIT (429): Перевищено квоту пошуку! Зменш навантаження."
+                )
+            else:
+                logger.error(
+                    f"Pinecone HTTP Status Error: {e.response.status_code} - {e}"
+                )
         except Exception as e:
-            logger.error(f"Pinecone HTTP Upsert Error: {e}")
-            return False
+            logger.error(f"Pinecone HTTP Search Error: {e}")
+        return False

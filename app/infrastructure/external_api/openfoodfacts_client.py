@@ -18,7 +18,12 @@ class OpenFoodFactsClient(IExternalFoodClient):
         url = f"{self.BASE_URL}/{barcode}.json"
         try:
             async with self.session.get(url) as response:
-                if response.status != 200:
+                # ДОДАНО: Специфічний лог для Rate Limit
+                if response.status == 429:
+                    logger.error(
+                        f"🚨 OFF RATE LIMIT (429): Забагато запитів для {barcode}. Блокування IP!"
+                    )
+                else:
                     logger.error(f"OFF ERROR: HTTP {response.status} для {barcode}")
                     return None
                 data = await response.json()

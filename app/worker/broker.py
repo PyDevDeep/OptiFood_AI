@@ -1,5 +1,6 @@
 import logging
 import os
+from logging.handlers import RotatingFileHandler
 
 import sentry_sdk
 from taskiq import TaskiqMessage, TaskiqMiddleware, TaskiqResult
@@ -7,19 +8,31 @@ from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
 
 from app.config import settings
 
-# --- ДОДАНО: КОНФІГУРАЦІЯ ЛОГУВАННЯ ВОРКЕРА ---
+# --- КОНФІГУРАЦІЯ ЛОГУВАННЯ ВОРКЕРА ---
 log_dir = "/app/logs"
 if not os.path.exists(log_dir):
     os.makedirs(log_dir, exist_ok=True)
 
-logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.FileHandler(f"{log_dir}/worker.log"),
-        logging.StreamHandler(),
-    ],
+log_formatter = logging.Formatter(
+    "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
+
+file_handler = RotatingFileHandler(
+    f"{log_dir}/worker.log", maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
+)
+file_handler.setFormatter(log_formatter)
+
+console_handler = logging.StreamHandler()
+console_handler.setFormatter(log_formatter)
+
+# Налаштовуємо root-логер напряму, ігноруючи попередні налаштування інших модулів
+root_logger = logging.getLogger()
+root_logger.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
+# Очищаємо існуючі хендлери, щоб уникнути дублювання
+root_logger.handlers.clear()
+root_logger.addHandler(file_handler)
+root_logger.addHandler(console_handler)
+
 logger = logging.getLogger(__name__)
 # -----------------------------------------------
 

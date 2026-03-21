@@ -148,6 +148,9 @@ class ImageRecognitionPipeline:
 
         items = await analyze_food_image(image_bytes, user_language)
         if not items:
+            # Якщо штрих-код був на фото, але OFF його не знає, а Vision AI не бачить їжу
+            if barcode:
+                raise RecognitionFailedError("barcode_not_found")
             raise RecognitionFailedError("vision_recognition_failed")
 
-        return OrchestratorResult(barcode_found=False, items=items)
+        return OrchestratorResult(barcode_found=False, barcode=barcode, items=items)

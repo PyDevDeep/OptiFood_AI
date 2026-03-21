@@ -143,13 +143,22 @@ async def process_weight_selection(
 
     action = callback.data.split("_")[1]
     if action == "custom":
-        from app.bot.keyboards.inline import get_cancel_keyboard
+        from app.bot.keyboards.inline import get_weight_back_keyboard
+
+        # Зберігаємо стару картку і клавіатуру, щоб мати куди повернутись
+        await state.update_data(
+            old_text=callback.message.html_text,
+            old_markup=callback.message.reply_markup.model_dump_json()
+            if callback.message.reply_markup
+            else None,
+            target_msg_id=callback.message.message_id,
+        )
 
         await state.set_state(FoodLogState.waiting_for_weight)
         await callback.answer()
         await callback.message.edit_text(
             i18n.get("weight-prompt"),
-            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
+            reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale),
         )
         return
 
@@ -175,50 +184,116 @@ async def process_weight_selection(
     await state.clear()
 
 
+@router.callback_query(
+    F.data == "weight_back", StateFilter(FoodLogState.waiting_for_weight)
+)
+async def process_weight_back(
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+):
+    """Повертає стару клавіатуру вибору ваги для розпізнаного штрих-коду."""
+    # ДОДАНО: Рання перевірка типу (Guard clause)
+    if not isinstance(callback.message, Message):
+        return
+    data = await state.get_data()
+    old_text = data.get("old_text")
+    old_markup_json = data.get("old_markup")
+
+    if old_text and old_markup_json and isinstance(callback.message, Message):
+        from aiogram.types import InlineKeyboardMarkup
+
+        markup = InlineKeyboardMarkup.model_validate_json(old_markup_json)
+        await callback.message.edit_text(text=old_text, reply_markup=markup)
+    else:
+        await callback.message.edit_text(i18n.get("data-lost"))
+        await state.clear()
+
+    await callback.answer()
+
+
 @router.message(StateFilter(FoodLogState.waiting_for_weight))
 async def process_custom_weight_input(
     message: Message,
     state: FSMContext,
     i18n: I18nContext,
+    bot: Bot,
     user: UserDTO,
     meal_service: MealService,
 ):
-    from app.bot.keyboards.inline import get_cancel_keyboard
+    """Обробляє ручне введення ваги для щойно розпізнаного продукту (in-place оновлення)."""
+    data = await state.get_data()
+    target_msg_id = data.get("target_msg_id")
+
+    # Гарантовано видаляємо повідомлення юзера (в т.ч. фото чи сміття)
+    try:
+        await message.delete()
+    except Exception:
+        pass
 
     weight = None
     if message.text:
         try:
-            weight = float(message.text.replace(",", ".").strip())
+            val = float(message.text.replace(",", ".").strip())
+            if val > 0:
+                weight = val
         except ValueError:
             pass
 
-    if weight is None or weight <= 0:
-        await message.reply(
-            f"{i18n.get('weight-invalid')}\n\n{i18n.get('weight-prompt')}",
-            reply_markup=get_cancel_keyboard(i18n.get, i18n.locale),
-        )
+    if weight is None:
+        from app.bot.keyboards.inline import get_weight_back_keyboard
+
+        error_text = f"❌ {i18n.get('weight-invalid')}\n\n{i18n.get('weight-prompt')}"
+
+        if target_msg_id:
+            try:
+                await bot.edit_message_text(
+                    text=error_text,
+                    chat_id=message.chat.id,
+                    message_id=target_msg_id,
+                    reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale),
+                )
+            except Exception:
+                pass
+        else:
+            await message.answer(
+                error_text, reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale)
+            )
         return
 
-    data = await state.get_data()
     product_info = data.get("product")
-
     if not isinstance(product_info, dict):
         await message.answer(i18n.get("data-lost"))
         await state.clear()
         return
+
     try:
         product_dto = FoodItemDTO.model_validate(product_info)
         result = await meal_service.save_custom_weight(user.id, product_dto, weight)
+
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale
         )
-        await message.answer(text, reply_markup=keyboard)
+
+        if target_msg_id:
+            await bot.edit_message_text(
+                text=text,
+                chat_id=message.chat.id,
+                message_id=target_msg_id,
+                reply_markup=keyboard,
+            )
+        else:
+            await message.answer(text, reply_markup=keyboard)
     except DomainError as e:
         try:
             error_msg = i18n.get(f"error-{str(e)}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
-        await message.answer(error_msg)
+
+        if target_msg_id:
+            await bot.edit_message_text(
+                text=error_msg, chat_id=message.chat.id, message_id=target_msg_id
+            )
+        else:
+            await message.answer(error_msg)
     finally:
         await state.clear()
 

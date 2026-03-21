@@ -56,11 +56,20 @@ def get_edit_meal_keyboard(
             callback_data=f"edit_weight_{item['id']}",
         )
         builder.button(
-            text=_get("kb-correct-product", locale=locale),
+            text=_get("kb-correct-products", locale=locale),
             callback_data=f"correct_product_{item['id']}",
         )
 
     builder.adjust(2)  # по 2 кнопки в рядку — пара для кожного продукту
+    return builder.as_markup()
+
+
+def get_weight_back_keyboard(
+    _get: Translator, locale: str = "uk"
+) -> InlineKeyboardMarkup:
+    """Кнопка 'Назад' для повернення до меню вибору ваги штрих-коду."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text=_get("kb-back", locale=locale), callback_data="weight_back")
     return builder.as_markup()
 
 

@@ -58,7 +58,7 @@ save-success-short = ✅ Записано: <b>{ $name }</b> ({ $weight }г)
 # --- Клавіатури ---
 kb-weight-pack = ⚖️ { $weight }г (Упаковка)
 kb-weight-custom = ✍️ Ввести іншу вагу
-kb-edit-weight = ✏️ Змінити вагу: { $name }
+kb-edit-weight = ✏️ Вага: { $name }
 kb-weight-50 = ⚖️ 50г
 kb-weight-100 = ⚖️ 100г
 kb-weight-200 = ⚖️ 200г

@@ -59,7 +59,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
         # Видаляємо статус-повідомлення лише для подій, які надсилають НОВЕ повідомлення.
         # item_replaced та item_replace_failed редагують картку in-place — їх тут немає.
-        if event in ("barcode_found", "meal_saved", "error") and message_id:
+        if event in ("barcode_found", "meal_saved") and message_id:
             try:
                 await bot.delete_message(chat_id, message_id)
             except Exception:
@@ -83,7 +83,16 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
                 logger.warning(f"⚠️ Missing translation key for error-{error_code}")
                 error_msg = _get("error-internal_error", locale=locale)
 
-            await bot.send_message(chat_id, error_msg)
+            # 2. ЗМІНЕНО: Оновлюємо статус-повідомлення in-place, якщо воно є
+            if message_id:
+                try:
+                    await bot.edit_message_text(
+                        text=f"❌ {error_msg}", chat_id=chat_id, message_id=message_id
+                    )
+                except Exception:
+                    await bot.send_message(chat_id, f"❌ {error_msg}")
+            else:
+                await bot.send_message(chat_id, f"❌ {error_msg}")
 
         elif event == "barcode_found":
             product_info = payload["product"]

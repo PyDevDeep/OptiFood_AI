@@ -51,17 +51,16 @@ def get_edit_meal_keyboard(
     builder = InlineKeyboardBuilder()
 
     for item in items:
-        edit_weight_text = _get("kb-edit-weight", locale=locale, name=item["name"])
-        builder.button(text=edit_weight_text, callback_data=f"edit_weight_{item['id']}")
-
-        correct_product_text = _get(
-            "kb-correct-products", locale=locale, name=item["name"]
+        builder.button(
+            text=_get("kb-edit-weight", locale=locale, name=item["name"]),
+            callback_data=f"edit_weight_{item['id']}",
         )
         builder.button(
-            text=correct_product_text, callback_data=f"correct_product_{item['id']}"
+            text=_get("kb-correct-product", locale=locale),
+            callback_data=f"correct_product_{item['id']}",
         )
 
-    builder.adjust(1)
+    builder.adjust(2)  # по 2 кнопки в рядку — пара для кожного продукту
     return builder.as_markup()
 
 

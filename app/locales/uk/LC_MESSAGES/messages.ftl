@@ -119,4 +119,4 @@ correct-product-prompt =
 # Якщо користувач надіслав не текст у стані CorrectProductState
 # (стан НЕ скидається — юзер може спробувати ще раз або натиснути Скасувати)
 correct-product-text-only = ✏️ Будь ласка, введи назву продукту текстом.
-kb-correct-products = 🔄 Виправити: { $name }
+kb-correct-products = 🔄 Виправити

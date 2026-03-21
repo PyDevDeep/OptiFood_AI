@@ -69,7 +69,9 @@ def get_weight_back_keyboard(
 ) -> InlineKeyboardMarkup:
     """Кнопка 'Назад' для повернення до меню вибору ваги штрих-коду."""
     builder = InlineKeyboardBuilder()
-    builder.button(text=_get("kb-back", locale=locale), callback_data="weight_back")
+    builder.button(
+        text=_get("kb-back", locale=locale), callback_data="cancel_barcode_weight"
+    )
     return builder.as_markup()
 
 

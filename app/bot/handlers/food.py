@@ -185,7 +185,7 @@ async def process_weight_selection(
 
 
 @router.callback_query(
-    F.data == "weight_back", StateFilter(FoodLogState.waiting_for_weight)
+    F.data == "cancel_barcode_weight", StateFilter(FoodLogState.waiting_for_weight)
 )
 async def process_weight_back(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext

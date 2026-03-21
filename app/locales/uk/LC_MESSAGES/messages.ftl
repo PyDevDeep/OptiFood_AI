@@ -121,3 +121,5 @@ correct-product-prompt =
 # (стан НЕ скидається — юзер може спробувати ще раз або натиснути Скасувати)
 correct-product-text-only = ✏️ Будь ласка, введи назву продукту текстом.
 kb-correct-products = 🔄 Змінити
+error-replace-failed = ❌ Помилка заміни продукту. Спробуй ще раз.
+error-unknown = ❌ Сталася невідома помилка.

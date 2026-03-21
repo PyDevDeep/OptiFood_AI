@@ -73,17 +73,27 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
         elif event == "error":
             error_code = payload.get("error_code", "internal_error")
 
+            # 🟢 ВІДНОВЛЕНО: Твій логер для воркера
             logger.error(
                 f"❌ WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
             )
 
             try:
                 error_msg = _get(f"error-{error_code}", locale=locale)
-            except (KeyNotFoundError, Exception):
-                logger.warning(f"⚠️ Missing translation key for error-{error_code}")
-                error_msg = _get("error-internal_error", locale=locale)
 
-            # 2. ЗМІНЕНО: Оновлюємо статус-повідомлення in-place, якщо воно є
+                # Захист від повернення сирого ключа замість перекладу
+                if error_msg == f"error-{error_code}":
+                    # 🟢 ВІДНОВЛЕНО: Твій логер для відсутніх ключів
+                    logger.warning(f"⚠️ Missing translation key for error-{error_code}")
+                    error_msg = _get("error-internal_error", locale=locale)
+
+            except Exception as e:
+                logger.warning(
+                    f"⚠️ Exception fetching translation for error-{error_code}: {e}"
+                )
+                error_msg = _get("error-unknown", locale=locale)
+
+            # Оновлюємо статус-повідомлення in-place
             if message_id:
                 try:
                     await bot.edit_message_text(
@@ -165,15 +175,28 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             from app.schemas.food import MealResponseDTO
 
             error_code = payload.get("error_code", "internal_error")
+
+            # 🟢 ДОДАНО ЛОГЕР: Щоб ти бачив помилки саме під час заміни продукту
+            logger.error(
+                f"❌ ITEM REPLACE ERROR: code='{error_code}' | user={user_id} | payload={payload}"
+            )
+
             try:
                 error_msg = _get(f"error-{error_code}", locale=locale)
-            except (KeyNotFoundError, Exception):
-                error_msg = _get("error-internal_error", locale=locale)
+
+                if error_msg == f"error-{error_code}":
+                    logger.warning(f"⚠️ Missing translation key for error-{error_code}")
+                    error_msg = _get("error-replace-failed", locale=locale)
+
+            except Exception as e:
+                logger.warning(
+                    f"⚠️ Exception fetching translation for error-{error_code}: {e}"
+                )
+                error_msg = _get("error-replace-failed", locale=locale)
 
             original_meal = payload.get("original_meal")
 
             if message_id and original_meal:
-                # Відновлюємо оригінальну картку + показуємо помилку над нею
                 meal_dto = MealResponseDTO.model_validate(original_meal)
                 original_text, original_keyboard = (
                     UIBuilder.build_updated_meal_response(meal_dto, _get, locale)
@@ -185,7 +208,6 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
                     reply_markup=original_keyboard,
                 )
             elif message_id:
-                # original_meal недоступний — просто показуємо помилку
                 await bot.edit_message_text(
                     text=f"❌ {error_msg}",
                     chat_id=chat_id,

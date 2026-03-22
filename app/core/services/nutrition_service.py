@@ -38,6 +38,14 @@ class MealService:
             ],
         )
 
+    async def get_meal(self, meal_id: int) -> MealResponseDTO:
+        """
+        Публічний метод для отримання DTO прийому їжі за ID.
+        Інкапсулює роботу з ORM-сутностями та мапінгом.
+        """
+        meal_orm = await self.uow.meals.get_full_meal(meal_id)
+        return self._map_meal_to_dto(meal_orm)
+
     async def process_and_save_meal(
         self, user_id: int, raw_items: list[FoodItemDTO]
     ) -> MealResponseDTO:

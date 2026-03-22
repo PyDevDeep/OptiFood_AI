@@ -285,13 +285,15 @@ async def process_replace_item_task(
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
 
     # ── ФАЗА 1: prefetch оригінального стану (коротка read-only транзакція) ──
+    # Дістаємо оригінальний стан ДО будь-яких змін для відновлення при помилці
     original_meal_dto = None
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
             item_ctx = await uow.meals.get_item_and_product_data(item_id)
             if item_ctx:
-                meal_orm = await uow.meals.get_full_meal(item_ctx.meal_id)
-                original_meal_dto = MealService(uow)._map_meal_to_dto(meal_orm)
+                # Воркер більше не торкається ORM-моделей. Усе приховано за Application Service.
+                meal_service = MealService(uow)
+                original_meal_dto = await meal_service.get_meal(item_ctx.meal_id)
     except Exception as e:
         logger.warning(f"Could not prefetch original meal for item {item_id}: {e}")
 

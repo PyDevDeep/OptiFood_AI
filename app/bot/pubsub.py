@@ -45,7 +45,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
     chat_id = payload["chat_id"]
     message_id = payload.get("message_id")
     user_id = payload["user_id"]
-    locale = payload.get("user_language") or "uk"
+    locale = payload.get("user_language") or settings.DEFAULT_LOCALE
 
     # 1. Створюємо ізольований контекст для поточної асинхронної таски
     i18n_ctx = I18nContext(
@@ -75,7 +75,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
             # 🟢 ВІДНОВЛЕНО: Твій логер для воркера
             logger.error(
-                f"❌ WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
+                f"WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
             )
 
             try:
@@ -97,12 +97,12 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             if message_id:
                 try:
                     await bot.edit_message_text(
-                        text=f"❌ {error_msg}", chat_id=chat_id, message_id=message_id
+                        text=error_msg, chat_id=chat_id, message_id=message_id
                     )
                 except Exception:
-                    await bot.send_message(chat_id, f"❌ {error_msg}")
+                    await bot.send_message(chat_id, error_msg)
             else:
-                await bot.send_message(chat_id, f"❌ {error_msg}")
+                await bot.send_message(chat_id, error_msg)
 
         elif event == "barcode_found":
             product_info = payload["product"]
@@ -201,20 +201,22 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
                 original_text, original_keyboard = (
                     UIBuilder.build_updated_meal_response(meal_dto, _get, locale)
                 )
+                # Якщо хочеш зробити ідеально, додаємо новий ключ 'error-with-context' у ftl,
+                # але поки що принаймні забираємо хардкодний хрестик.
                 await bot.edit_message_text(
-                    text=f"❌ {error_msg}\n\n{original_text}",
+                    text=f"{error_msg}\n\n{original_text}",
                     chat_id=chat_id,
                     message_id=message_id,
                     reply_markup=original_keyboard,
                 )
             elif message_id:
                 await bot.edit_message_text(
-                    text=f"❌ {error_msg}",
+                    text=error_msg,
                     chat_id=chat_id,
                     message_id=message_id,
                 )
             else:
-                await bot.send_message(chat_id, f"❌ {error_msg}")
+                await bot.send_message(chat_id, error_msg)
 
     except Exception as e:
         logger.error(f"Failed to route pubsub message: {e}", exc_info=True)

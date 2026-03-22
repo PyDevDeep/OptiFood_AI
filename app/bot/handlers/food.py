@@ -8,10 +8,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, User
 from aiogram_i18n import I18nContext
 from aiogram_i18n.exceptions import KeyNotFoundError
 
-from app.bot.keyboards.inline import (
-    get_edit_item_weight_keyboard,
-    get_edit_meal_keyboard,
-)
+from app.bot.keyboards.inline import get_edit_item_weight_keyboard
 from app.bot.states.food import CorrectProductState, EditWeightState, FoodLogState
 from app.core.exceptions import DomainError
 from app.core.ports.task_queue import ITaskQueue
@@ -241,7 +238,7 @@ async def process_custom_weight_input(
     if weight is None:
         from app.bot.keyboards.inline import get_weight_back_keyboard
 
-        error_text = f"❌ {i18n.get('weight-invalid')}\n\n{i18n.get('weight-prompt')}"
+        error_text = f"{i18n.get('weight-invalid')}\n\n{i18n.get('weight-prompt')}"
 
         if target_msg_id:
             try:
@@ -448,9 +445,7 @@ async def process_edit_meal_weight_text(
     if new_weight is None:
         from app.bot.keyboards.inline import get_edit_weight_back_keyboard
 
-        error_text = (
-            f"❌ {i18n.get('weight-invalid')}\n\n{i18n.get('edit-weight-prompt')}"
-        )
+        error_text = f"{i18n.get('weight-invalid')}\n\n{i18n.get('edit-weight-prompt')}"
 
         if target_msg_id:
             try:

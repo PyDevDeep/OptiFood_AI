@@ -11,8 +11,10 @@ from aiogram.types import (
     Message,
     TelegramObject,
 )
+from aiogram_i18n import I18nContext
 from redis.asyncio import Redis
 
+from app.config import settings
 from app.core.constants import ANTI_SPAM_RATE_LIMIT, FREE_TIER_QUOTAS
 
 logger = logging.getLogger(__name__)
@@ -108,17 +110,20 @@ class QuotaMiddleware(BaseMiddleware):
         if current_usage > limit:
             logger.info(f"User {user_id} exceeded FREE tier limit for {content_type}")
 
-            caption_text = (
-                f"❌ Ліміт вичерпано. Ти використав {limit} з {limit} спроб для цього типу повідомлень.\n\n"
-                "💳 Онови підписку до Premium, щоб зняти обмеження."
-            )
+            # Дістаємо i18n з контексту, який поклав I18nMiddleware
+            i18n: I18nContext | None = data.get("i18n")
+            if not i18n:
+                logger.error(
+                    "КРИТИЧНА ПОМИЛКА: I18nContext відсутній у QuotaMiddleware"
+                )
+                return
 
-            # Використовуємо url замість callback_data
-            premium_url = "https://send.monobank.ua/jar/rFkZ2jUJu"
+            caption_text = i18n.get("quota-exceeded", limit=limit)
+            btn_text = i18n.get("kb-buy-premium")
+
+            premium_url = settings.PREMIUM_URL
             premium_kb = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [InlineKeyboardButton(text="💎 Придбати Premium", url=premium_url)]
-                ]
+                inline_keyboard=[[InlineKeyboardButton(text=btn_text, url=premium_url)]]
             )
 
             if PHOTO_EXISTS:

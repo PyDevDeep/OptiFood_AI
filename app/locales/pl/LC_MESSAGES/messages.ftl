@@ -1,0 +1,122 @@
+## --- Sekcja: Powitanie i Onboarding ---
+
+start-welcome = 👋 <b>Cześć! Jestem Twoim asystentem OptiFood AI.</b>
+    
+    🍏 Wyślij mi zdjęcie etykiety lub po prostu napisz, co zjadłeś.
+    📊 Naciśnij /history, aby zobaczyć swoje dzisiejsze statystyki.
+
+start-welcome-new = 👋 <b>Cześć! Jestem OptiFood AI.</b> Skonfigurujmy Twoje cele. Użyj komendy /profile.
+
+start-welcome-back = <b>Witaj ponownie!</b> Jestem gotowy do zapisywania Twoich posiłków. Wyślij mi tekst, zdjęcie lub wiadomość głosową.
+
+## --- Sekcja: Ustawienia profilu ---
+
+settings-profile = 🎯 <b>Ustawienia celów</b>
+    
+    Wprowadź swoją dzienną normę kalorii (np. 2000):
+
+settings-invalid-goal = ❌ Wprowadź poprawną liczbę kalorii (od 500 do 20000).
+
+settings-success = ✅ Twoja dzienna norma została pomyślnie ustawiona: <b>{ $goal } kcal</b>!
+
+settings-error = ❌ Wystąpił błąd. Spróbuj najpierw nacisnąć /start.
+
+## --- Sekcja: Logowanie posiłków (Analiza i Zapis) ---
+
+status-analyzing-photo = 🔍 <b>Analizuję zdjęcie...</b> (może to potrwać do 15 sekund)
+status-analyzing-text = 🧠 <b>Analizuję Twój wpis...</b>
+status-listening-voice = 🎧 <b>Słucham wiadomości...</b>
+
+voice-transcribed = 🗣 <b>Powiedziałeś:</b> <i>"{ $text }"</i>
+
+barcode-found = 🍏 <b>{ $name }</b> ({ $brand })
+    
+    📊 <b>Na 100g:</b>
+    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+    
+    👇 <b>Wybierz wagę, którą zjadłeś:</b>
+
+meal-saved = ✅ <b>{ $prefix } zapisano w dzienniku:</b>
+total-per-meal = 📊 <b>Łącznie w posiłku:</b> { $cals } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+
+save-success-detailed = ✅ <b>Zapisano!</b>
+    
+    🍏 <b>{ $name }</b> ({ $weight }g)
+    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+
+save-success-short = ✅ Zapisano: <b>{ $name }</b> ({ $weight }g)
+
+meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }g)
+    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+
+meal-updated = 🔄 <b>Zaktualizowano posiłek:</b>
+
+## --- Sekcja: Statystyki i Historia ---
+
+history-user-not-found = ❌ Nie znalazłem Cię w bazie danych. Proszę naciśnij /start.
+
+history-no-meals = 🍽 <b>Dzisiaj jeszcze nic nie zapisałeś.</b>
+    Wyślij mi opis jedzenia lub zdjęcie!
+
+history-stats = 📊 <b>Twoje statystyki na dziś ({ $date }):</b>
+    
+    🎯 <b>Postęp:</b> [{ $progress }] { $percent }%
+    🔥 <b>Kalorie:</b> { $total_cal } / { $goal } kcal
+    🍽 <b>Pozostało:</b> { $left_cal } kcal
+    
+    🥩 <b>Białka:</b> { $total_prot } g
+    🧈 <b>Tłuszcze:</b> { $total_fat } g
+    🍞 <b>Węglowodany:</b> { $total_carb } g
+
+## --- Sekcja: Edycja i Akcje ---
+
+weight-prompt = ✍️ <b>Wpisz wagę w gramach (np. 150):</b>
+weight-invalid = ❌ Wprowadź poprawną liczbę.
+
+edit-weight-prompt = ✍️ <b>Wprowadź nową wagę (gramy):</b>
+edit-not-found = ❌ Nie udało się znaleźć wpisu do edycji.
+edit-success = ✅ Zaktualizowano: <b>{ $name }</b> to teraz { $weight }g
+edit-error = ❌ Nie udało się zaktualizować.
+
+correct-product-prompt = ✏️ <b>Wprowadź poprawną nazwę produktu</b>
+    Znajdę go w bazie danych lub zapytam AI. Waga porcji pozostanie bez zmian.
+
+correct-product-text-only = ✏️ Proszę wprowadzić nazwę produktu tekstem.
+
+cancel-no-active = 🤷‍♂️ Brak aktywnych procesów do anulowania.
+cancel-success = 🚫 <b>Działanie anulowane.</b>
+
+item-deleted = 🗑 Produkt usunięty.
+meal-deleted-completely = 🚫 Wszystkie produkty usunięte. Posiłek anulowany.
+
+## --- Sekcja: Błędy ---
+
+error-recognition-failed = ❌ Nie udało się rozpoznać jedzenia. Spróbuj opisać je inaczej.
+error-vision-failed = 🤷‍♂️ AI nie rozpoznało jedzenia na tym zdjęciu. Spróbuj zrobić wyraźniejsze zdjęcie lub wpisz tekst.
+error-barcode-not-found = 🔍 Nie znaleziono kodu kreskowego <code>{ $barcode }</code>.
+error-no-items = ❌ W Twoim zapytaniu nie znaleziono żadnych produktów.
+error-timeout = ⏳ System jest przeciążony. Spróbuj ponownie za minutę.
+error-voice-too-long = ⚠️ Wiadomość głosowa jest zbyt długa.
+error-data-integrity = ❌ Błąd spójności danych. Skontaktuj się ze wsparciem.
+error-internal = ⚙️ Wystąpił błąd techniczny. Pracujemy nad rozwiązaniem.
+error-unknown = ❌ Wystąpił nieznany błąd.
+
+## --- Sekcja: Klawiatury ---
+
+kb-weight-pack = ⚖️ { $weight }g (Opakowanie)
+kb-weight-custom = ✍️ Inna waga
+kb-edit-weight = ✏️ Waga: { $name }
+kb-weight-50 = ⚖️ 50g
+kb-weight-100 = ⚖️ 100g
+kb-weight-200 = ⚖️ 200g
+kb-weight-300 = ⚖️ 300g
+kb-cancel = ❌ Anuluj
+kb-back = ⬅️ Wstecz
+kb-delete-item = 🗑 Usuń
+kb-correct-product = ✏️ Błędna nazwa: { $name }
+kb-correct-products-change = 🔄 Zmień
+
+## --- Sekcja: Fallbacki ---
+
+fallback-brand-ai = 🤖 Sztuczna Inteligencja
+fallback-unknown-product = ❓ Nieznany produkt

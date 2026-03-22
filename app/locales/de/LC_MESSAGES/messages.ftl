@@ -1,0 +1,122 @@
+## --- Sektion: Willkommen & Onboarding ---
+
+start-welcome = 👋 <b>Hallo! Ich bin dein OptiFood AI Assistent.</b>
+    
+    🍏 Schicke mir ein Foto vom Etikett oder schreibe mir, was du gegessen hast.
+    📊 Drücke /history, um deine heutige Statistik zu sehen.
+
+start-welcome-new = 👋 <b>Hallo! Ich bin OptiFood AI.</b> Lass uns deine Ziele festlegen. Nutze den Befehl /profile.
+
+start-welcome-back = <b>Willkommen zurück!</b> Ich bin bereit, deine Mahlzeiten zu erfassen. Sende mir Text, Fotos oder Sprachnachrichten.
+
+## --- Sektion: Profileinstellungen ---
+
+settings-profile = 🎯 <b>Zieleinstellungen</b>
+    
+    Gib deinen täglichen Kalorienbedarf ein (z. B. 2000):
+
+settings-invalid-goal = ❌ Bitte gib eine gültige Kalorienzahl ein (von 500 bis 20000).
+
+settings-success = ✅ Dein Tagesziel wurde erfolgreich festgelegt: <b>{ $goal } kcal</b>!
+
+settings-error = ❌ Ein Fehler ist aufgetreten. Bitte drücke zuerst /start.
+
+## --- Sektion: Protokollierung (Analyse & Speichern) ---
+
+status-analyzing-photo = 🔍 <b>Analysiere Foto...</b> (kann bis zu 15 Sekunden dauern)
+status-analyzing-text = 🧠 <b>Analysiere deinen Eintrag...</b>
+status-listening-voice = 🎧 <b>Höre Sprachnachricht ab...</b>
+
+voice-transcribed = 🗣 <b>Du hast gesagt:</b> <i>„{ $text }“</i>
+
+barcode-found = 🍏 <b>{ $name }</b> ({ $brand })
+    
+    📊 <b>Pro 100g:</b>
+    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+    
+    👇 <b>Wähle das verzehrte Gewicht:</b>
+
+meal-saved = ✅ <b>{ $prefix } im Tagebuch gespeichert:</b>
+total-per-meal = 📊 <b>Mahlzeit Gesamt:</b> { $cals } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+
+save-success-detailed = ✅ <b>Gespeichert!</b>
+    
+    🍏 <b>{ $name }</b> ({ $weight }g)
+    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+
+save-success-short = ✅ Gespeichert: <b>{ $name }</b> ({ $weight }g)
+
+meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }g)
+    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+
+meal-updated = 🔄 <b>Mahlzeit aktualisiert:</b>
+
+## --- Sektion: Statistik & Verlauf ---
+
+history-user-not-found = ❌ Ich konnte dich nicht in der Datenbank finden. Bitte drücke /start.
+
+history-no-meals = 🍽 <b>Du hast heute noch nichts eingetragen.</b>
+    Sende mir eine Beschreibung deines Essens oder ein Foto!
+
+history-stats = 📊 <b>Deine Statistik für heute ({ $date }):</b>
+    
+    🎯 <b>Fortschritt:</b> [{ $progress }] { $percent }%
+    🔥 <b>Kalorien:</b> { $total_cal } / { $goal } kcal
+    🍽 <b>Verbleibend:</b> { $left_cal } kcal
+    
+    🥩 <b>Eiweiß:</b> { $total_prot } g
+    🧈 <b>Fett:</b> { $total_fat } g
+    🍞 <b>Kohlenhydrate:</b> { $total_carb } g
+
+## --- Sektion: Bearbeitung & Aktionen ---
+
+weight-prompt = ✍️ <b>Gewicht in Gramm eingeben (z. B. 150):</b>
+weight-invalid = ❌ Bitte gib eine gültige Zahl ein.
+
+edit-weight-prompt = ✍️ <b>Neues Gewicht eingeben (Gramm):</b>
+edit-not-found = ❌ Eintrag zum Bearbeiten nicht gefunden.
+edit-success = ✅ Aktualisiert: <b>{ $name }</b> ist jetzt { $weight }g
+edit-error = ❌ Aktualisierung fehlgeschlagen.
+
+correct-product-prompt = ✏️ <b>Gib den richtigen Produktnamen ein</b>
+    Ich suche in der Datenbank oder frage die KI. Das Gewicht bleibt unverändert.
+
+correct-product-text-only = ✏️ Bitte gib den Produktnamen als Text ein.
+
+cancel-no-active = 🤷‍♂️ Keine aktiven Prozesse zum Abbrechen.
+cancel-success = 🚫 <b>Vorgang abgebrochen.</b>
+
+item-deleted = 🗑 Produkt gelöscht.
+meal-deleted-completely = 🚫 Alle Produkte gelöscht. Mahlzeit abgebrochen.
+
+## --- Sektion: Fehler ---
+
+error-recognition-failed = ❌ Essen konnte nicht erkannt werden. Versuche es anders zu beschreiben.
+error-vision-failed = 🤷‍♂️ KI konnte das Essen auf dem Foto nicht erkennen. Versuche ein schärferes Bild oder Text.
+error-barcode-not-found = 🔍 Barcode <code>{ $barcode }</code> nicht gefunden.
+error-no-items = ❌ Keine Produkte in deiner Anfrage gefunden.
+error-timeout = ⏳ System überlastet. Bitte versuche es in einer Minute erneut.
+error-voice-too-long = ⚠️ Sprachnachricht ist zu lang.
+error-data-integrity = ❌ Fehler bei der Datenintegrität. Bitte kontaktiere den Support.
+error-internal = ⚙️ Ein technischer Fehler ist aufgetreten. Wir arbeiten bereits an einer Lösung.
+error-unknown = ❌ Ein unbekannter Fehler ist aufgetreten.
+
+## --- Sektion: Tastaturen ---
+
+kb-weight-pack = ⚖️ { $weight }g (Packung)
+kb-weight-custom = ✍️ Anderes Gewicht
+kb-edit-weight = ✏️ Gewicht: { $name }
+kb-weight-50 = ⚖️ 50g
+kb-weight-100 = ⚖️ 100g
+kb-weight-200 = ⚖️ 200g
+kb-weight-300 = ⚖️ 300g
+kb-cancel = ❌ Abbrechen
+kb-back = ⬅️ Zurück
+kb-delete-item = ❌ Löschen
+kb-correct-product = ✏️ Name falsch: { $name }
+kb-correct-products-change = 🔄 Ändern
+
+## --- Sektion: Fallbacks ---
+
+fallback-brand-ai = 🤖 Künstliche Intelligenz
+fallback-unknown-product = ❓ Unbekanntes Produkt

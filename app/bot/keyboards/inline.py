@@ -3,8 +3,12 @@ from typing import Callable
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from app.config import settings
 
-def get_cancel_keyboard(_get: Callable, locale: str = "uk") -> InlineKeyboardMarkup:
+
+def get_cancel_keyboard(
+    _get: Callable, locale: str = settings.DEFAULT_LOCALE
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text=_get("kb-cancel", locale=locale), callback_data="cancel_action")
     return builder.as_markup()
@@ -14,7 +18,7 @@ Translator = Callable[..., str]
 
 
 def get_weight_keyboard(
-    default_weight: float, _get: Translator, locale: str = "uk"
+    default_weight: float, _get: Translator, locale: str = settings.DEFAULT_LOCALE
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     sizes = []
@@ -46,7 +50,7 @@ def get_weight_keyboard(
 
 
 def get_edit_meal_keyboard(
-    items: list[dict], _get: Translator, locale: str = "uk"
+    items: list[dict], _get: Translator, locale: str = settings.DEFAULT_LOCALE
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
 
@@ -65,7 +69,7 @@ def get_edit_meal_keyboard(
 
 
 def get_weight_back_keyboard(
-    _get: Translator, locale: str = "uk"
+    _get: Translator, locale: str = settings.DEFAULT_LOCALE
 ) -> InlineKeyboardMarkup:
     """Кнопка 'Назад' для повернення до меню вибору ваги штрих-коду."""
     builder = InlineKeyboardBuilder()
@@ -76,7 +80,7 @@ def get_weight_back_keyboard(
 
 
 def get_edit_item_weight_keyboard(
-    _get: Translator, locale: str = "uk"
+    _get: Translator, locale: str = settings.DEFAULT_LOCALE
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
 
@@ -95,7 +99,7 @@ def get_edit_item_weight_keyboard(
         text=_get("kb-weight-custom", locale=locale), callback_data="ew_val_custom"
     )
     builder.button(
-        text="🗑 " + _get("kb-delete-item", locale=locale), callback_data="ew_val_delete"
+        text=_get("kb-delete-item", locale=locale), callback_data="ew_val_delete"
     )
     builder.button(text=_get("kb-cancel", locale=locale), callback_data="ew_cancel")
 
@@ -104,7 +108,7 @@ def get_edit_item_weight_keyboard(
 
 
 def get_edit_weight_back_keyboard(
-    _get: Callable, locale: str = "uk"
+    _get: Callable, locale: str = settings.DEFAULT_LOCALE
 ) -> InlineKeyboardMarkup:
     """Клавіатура для повернення до попереднього стану при редагуванні ваги."""
     builder = InlineKeyboardBuilder()

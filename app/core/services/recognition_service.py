@@ -69,20 +69,17 @@ class TextRecognitionPipeline:
                     return items
 
             # 3. Векторний пошук через інтерфейс
-            embedding = await AIService.generate_embedding(search_query)
-            if embedding:
-                vector_result = await self.vector_store.search_food(embedding)
-                if vector_result:
-                    items = [
-                        FoodItemMapper.convert_vector_to_item(
-                            vector_result, parsed_data
-                        )
-                    ]
-                    base_item = FoodItemMapper.convert_vector_to_item(
-                        vector_result, None
-                    )
-                    await self.cache.set_cached_food(search_query, [base_item])
-                    return items
+        embedding = await AIService.generate_embedding(search_query)
+        if embedding:
+            # Використовуємо правильну змінну embedding
+            clean_vector_dto = await self.vector_store.search_food(embedding)
+
+            if clean_vector_dto:
+                # Векторна БД повернула готовий DTO. Ніяких конвертерів.
+                # Пакуємо в список, кешуємо і повертаємо
+                items = [clean_vector_dto]
+                await self.cache.set_cached_food(search_query, items)
+                return items
 
         # 4. LLM Fallback
         items = await analyze_food_text(text, user_language=user_language)
@@ -136,12 +133,9 @@ class ImageRecognitionPipeline:
                     barcode_found=True, barcode=barcode, product=item_dto
                 )
 
-            # Через інтерфейс
-            product_info = await self.external_client.fetch_raw_product(barcode)
-            if product_info:
-                clean_product_dto = FoodItemMapper.map_openfoodfacts_data(
-                    barcode, product_info
-                )
+            # Домен просто викликає порт і отримує готовий DTO
+            clean_product_dto = await self.external_client.fetch_product(barcode)
+            if clean_product_dto:
                 return OrchestratorResult(
                     barcode_found=True, barcode=barcode, product=clean_product_dto
                 )

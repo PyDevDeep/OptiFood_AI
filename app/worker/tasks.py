@@ -10,6 +10,7 @@ from taskiq import TaskiqEvents
 from app.config import settings
 from app.core.exceptions import DomainError
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
+from app.core.services.ai_service import AIService
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
 from app.core.services.recognition_service import (
@@ -17,7 +18,11 @@ from app.core.services.recognition_service import (
     TextRecognitionPipeline,
 )
 from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
-from app.infrastructure.cache.redis_client import FoodCache, redis_client
+from app.infrastructure.cache.redis_client import (
+    FoodCache,
+    RedisEmbeddingCache,
+    redis_client,
+)
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.infrastructure.database.vector_store import PineconeVectorStore
@@ -116,6 +121,11 @@ async def worker_startup_event(state) -> None:
 
     logger.info("Instantiating Infrastructure Adapters...")
     food_cache = FoodCache(redis_client=redis_client)
+
+    # НОВЕ: Створюємо адаптер кешу та передаємо його в AIService
+    embedding_cache = RedisEmbeddingCache(redis_client=redis_client)
+    AIService.initialize_cache(embedding_cache)
+
     vector_store = PineconeVectorStore(
         http_client=_http_client,
         api_key=settings.PINECONE_API_KEY.get_secret_value(),

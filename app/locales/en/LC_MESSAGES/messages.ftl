@@ -98,7 +98,7 @@ error-no-items = ❌ No products found in your request.
 error-timeout = ⏳ System overloaded. Please try again in a minute.
 error-voice-too-long = ⚠️ Voice message is too long.
 error-data-integrity = ❌ Data integrity error. Please contact support.
-error-internal = ⚙️ Technical error occurred. We are already working on a fix.
+error-internal_error = ⚙️ Technical error occurred. We are already working on a fix.
 error-unknown = ❌ An unknown error occurred.
 
 ## --- Section: Keyboards ---
@@ -115,7 +115,7 @@ kb-back = ⬅️ Back
 kb-delete-item = 🗑 Delete
 kb-correct-product = ✏️ Wrong name: { $name }
 kb-correct-products-change = 🔄 Change
-
+kb-correct-products = 🔄 Correct product
 ## --- Section: Fallbacks ---
 
 fallback-brand-ai = 🤖 AI

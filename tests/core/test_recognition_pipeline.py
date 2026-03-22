@@ -106,7 +106,7 @@ class TestTextRecognitionPipeline:
         with pytest.raises(RecognitionFailedError) as exc:
             await text_pipeline.execute(mock_uow, "привіт", "uk")
 
-        assert str(exc.value) == "recognition_failed"
+        assert str(exc.value) == "recognition-failed"
 
     @pytest.mark.asyncio
     @patch("app.core.services.recognition_service.FoodParserPipeline")

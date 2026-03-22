@@ -1,6 +1,6 @@
-from datetime import date
+from datetime import datetime, timezone
 
-from sqlalchemy import delete, desc, func, or_, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -69,8 +69,10 @@ class MealRepository:
             )
         )
 
-    async def get_daily_totals(self, internal_user_id: int, target_date: date) -> dict:
-        """Агрегує макроси за конкретний день. Виключно SQL-логіка, без бізнес-правил."""
+    async def get_daily_totals(
+        self, internal_user_id: int, start_utc: datetime, end_utc: datetime
+    ) -> dict:
+        """Агрегує макроси за абсолютний діапазон часу. Використовує індекси."""
         stmt = (
             select(
                 func.sum(Meal.total_calories).label("cal"),
@@ -79,8 +81,9 @@ class MealRepository:
                 func.sum(Meal.total_carbs).label("carb"),
             )
             .where(Meal.user_id == internal_user_id)
-            # Припущення: у моделі Meal є поле created_at
-            .where(func.date(Meal.date) == target_date)
+            # SARGable запит: база використає ix_meals_date
+            .where(Meal.date >= start_utc)
+            .where(Meal.date < end_utc)
         )
         row = (await self.session.execute(stmt)).first()
 
@@ -98,12 +101,16 @@ class MealRepository:
         """Тільки CRUD. Приймає типізований DTO."""
         new_meal = Meal(
             user_id=meal_dto.user_id,
+            # Явно встановлюємо час у UTC на рівні додатку
+            date=datetime.now(timezone.utc),
             total_calories=meal_dto.total_calories,
             total_protein=meal_dto.total_protein,
             total_fat=meal_dto.total_fat,
             total_carbs=meal_dto.total_carbs,
         )
         self.session.add(new_meal)
+
+        # Використовуємо flush, щоб отримати new_meal.id для зв'язку з items
         await self.session.flush()
 
         for item in meal_dto.items:
@@ -120,6 +127,7 @@ class MealRepository:
             self.session.add(meal_item)
 
         await self.session.flush()
+        # Тепер get_full_meal поверне об'єкт, який вже має дату в Python-контексті
         return await self.get_full_meal(new_meal.id)
 
     async def get_full_meal(self, meal_id: int) -> Meal:

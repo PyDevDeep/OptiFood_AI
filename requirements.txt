@@ -29,7 +29,7 @@ zxing-cpp>=2.2.0
 # Localization
 aiogram-i18n>=1.4.0
 fluent.runtime>=0.4.0
-
+tzdata
 # Utilities
 httpx>=0.27.0
 python-multipart>=0.0.9

@@ -52,8 +52,8 @@ async def process_calorie_goal(
     message: Message,
     state: FSMContext,
     i18n: I18nContext,
-    uow: UnitOfWork,
     user: UserDTO,
+    user_service: UserService,  # <-- Отримуємо інжектований сервіс
 ):
     if not message.text or not message.from_user:
         return
@@ -65,8 +65,9 @@ async def process_calorie_goal(
 
     try:
         goal = int(message.text.strip())
-        # Валідація на рівні контролера (хендлера) до походу в БД
-        await UserService.update_calorie_goal(uow, user.telegram_id, goal)
+        await user_service.update_calorie_goal(
+            user.telegram_id, goal
+        )  # <-- Викликаємо чисто
         await message.answer(i18n.get("settings-success", goal=goal))
         await state.clear()
     except ValueError:
@@ -84,12 +85,14 @@ async def process_calorie_goal(
 
 @router.message(Command("history"))
 async def cmd_history(
-    message: Message, i18n: I18nContext, uow: UnitOfWork, user: UserDTO
+    message: Message,
+    i18n: I18nContext,
+    user: UserDTO,
+    analytics_service: AnalyticsService,
 ):
     """Виводить статистику за день, використовуючи AnalyticsService."""
     try:
-        # ВИПРАВЛЕНО: Використовуємо інжектований uow та user
-        stats = await AnalyticsService.get_daily_statistics(uow, user.telegram_id)
+        stats = await analytics_service.get_daily_statistics(user.telegram_id)
     except DomainError:
         return await message.answer(i18n.get("history-user-not-found"))
 

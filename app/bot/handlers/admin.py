@@ -1,3 +1,5 @@
+import logging
+
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
@@ -6,21 +8,24 @@ from aiogram_i18n import I18nContext  # <-- КРИТИЧНО: ДОДАНО ІМ�
 from app.config import settings
 from app.core.exceptions import DomainError
 from app.infrastructure.database.uow import UnitOfWork
+from app.core.services.user_service import UserService
 
 admin_router = Router()
+logger = logging.getLogger(__name__)
 
 
 @admin_router.message(Command("give_premium"))
 async def give_premium_cmd(
     message: Message,
     command: CommandObject,
-    uow: UnitOfWork,
-    i18n: I18nContext,  # <-- ІНЖЕКЦІЯ ЗАЛЕЖНОСТІ
+    i18n: I18nContext,
+    user_service: UserService,  # <-- Інжектуємо сюди
 ):
     if not message.from_user:
         return
-    print(
-        f"!!! АДМІНКА ТРИГЕРНУЛАСЬ. Мій ID: {message.from_user.id}. Список адмінів: {settings.ADMIN_IDS}"
+    logger.info(
+        f"Admin command triggered. User ID: {message.from_user.id}. "
+        f"Configured admins: {settings.ADMIN_IDS}"
     )
 
     if message.from_user.id not in settings.ADMIN_IDS:
@@ -61,10 +66,8 @@ async def give_premium_cmd(
         return await message.answer(i18n.get("admin-err-invalid-days"))
 
     try:
-        from app.core.services.user_service import UserService
-
-        new_premium_date = await UserService.give_premium(
-            uow, days=days, target_id=target_id, target_username=target_username
+        new_premium_date = await user_service.give_premium(
+            days=days, target_id=target_id, target_username=target_username
         )
 
         ident_str = f"@{target_username}" if target_username else str(target_id)

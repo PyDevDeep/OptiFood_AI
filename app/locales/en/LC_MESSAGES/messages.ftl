@@ -100,7 +100,7 @@ error-voice-too-long = ⚠️ Voice message is too long.
 error-data-integrity = ❌ Data integrity error. Please contact support.
 error-internal-error = ⚙️ Technical error occurred. We are already working on a fix.
 error-unknown = ❌ An unknown error occurred.
-
+error-vision_recognition-failed = ❌ Failed to recognize food from the image. Please try a clearer photo.
 ## --- Section: Keyboards ---
 
 kb-weight-pack = ⚖️ { $weight }g (Package)

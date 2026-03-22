@@ -40,7 +40,7 @@ class TextRecognitionPipeline:
             if parsed_data
             else normalizer.normalize(text, locale=user_language)
         )
-        is_complex = FoodParserPipeline.is_complex_query(text)
+        is_complex = FoodParserPipeline.is_complex_query(text, user_language)
         items, embedding = None, None
 
         if not is_complex:

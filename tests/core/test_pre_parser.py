@@ -25,8 +25,8 @@ class TestFoodParserPipeline:
         assert result["unit"] == expected_unit
 
     def test_is_complex_query(self):
-        assert FoodParserPipeline.is_complex_query("м'ясо з картоплею") is True
-        assert FoodParserPipeline.is_complex_query("курка 100 г") is False
+        assert FoodParserPipeline.is_complex_query("м'ясо з картоплею", "uk") is True
+        assert FoodParserPipeline.is_complex_query("курка 100 г", "uk") is False
 
     @pytest.mark.parametrize(
         "text, locale, expected_amount, expected_unit, expected_name_part",

@@ -35,7 +35,10 @@ class TestTextRecognitionPipeline:
     def text_pipeline(self, mock_cache, mock_fuzzy, mock_vector):
         """Ін'єктуємо моки портів безпосередньо у пайплайн."""
         return TextRecognitionPipeline(
-            cache=mock_cache, fuzzy_index=mock_fuzzy, vector_store=mock_vector
+            cache=mock_cache,
+            fuzzy_index=mock_fuzzy,
+            vector_store=mock_vector,
+            rule_provider=MagicMock(),  # <-- ДОДАНО: передаємо фейковий провайдер правил
         )
 
     @pytest.mark.asyncio

@@ -1,6 +1,10 @@
 import pytest
 
 from app.core.skills.pre_parser import FoodParserPipeline
+from app.infrastructure.parsing.file_provider import FileParsingRuleProvider
+
+# Ініціалізуємо провайдер для тестів
+rule_provider = FileParsingRuleProvider()
 
 
 class TestFoodParserPipeline:
@@ -18,31 +22,36 @@ class TestFoodParserPipeline:
     def test_regex_parse_valid_cases(
         self, query, expected_name, expected_amount, expected_unit
     ):
-        result = FoodParserPipeline.parse_simple_query(query, "uk")
+        rules = rule_provider.get_rules("uk")
+        result = FoodParserPipeline.parse_simple_query(query, "uk", rules=rules)
         assert result is not None, f"Query '{query}' failed to parse."
         assert result["food_name"] == expected_name
         assert result["amount"] == expected_amount
         assert result["unit"] == expected_unit
 
     def test_is_complex_query(self):
-        assert FoodParserPipeline.is_complex_query("м'ясо з картоплею", "uk") is True
-        assert FoodParserPipeline.is_complex_query("курка 100 г", "uk") is False
+        rules = rule_provider.get_rules("uk")
+        assert (
+            FoodParserPipeline.is_complex_query("м'ясо з картоплею", "uk", rules=rules)
+            is True
+        )
+        assert (
+            FoodParserPipeline.is_complex_query("курка 100 г", "uk", rules=rules)
+            is False
+        )
 
     @pytest.mark.parametrize(
         "text, locale, expected_amount, expected_unit, expected_name_part",
         [
-            # Базові випадки
             ("250г курка", "uk", 250.0, "г", "курк"),
             ("2 яйця", "uk", 2.0, "шт", "яйц"),
             ("150 мл молока", "uk", 150.0, "мл", "молок"),
-            # ПІДСТУПНІ ВИПАДКИ (Edge Cases) з виправленим масштабуванням
             ("1.5 кг яблук", "uk", 1500.0, "г", "яблук"),
             ("1,5 кг м'яса", "uk", 1500.0, "г", "мяс"),
             ("  200   ml    coca-cola ", "en", 200.0, "мл", "cocacola"),
             ("0.5l water", "en", 500.0, "мл", "water"),
             ("150 ГР СИРУ", "uk", 150.0, "г", "сир"),
             ("5шт банани", "uk", 5.0, "шт", "банан"),
-            # Граничні випадки для курки та одиниць
             ("500гр Курка", "uk", 500.0, "г", "курк"),
             ("500грам Курка", "uk", 500.0, "г", "курк"),
             ("500г Курка", "uk", 500.0, "г", "курк"),
@@ -55,18 +64,13 @@ class TestFoodParserPipeline:
     def test_successful_parsing(
         self, text, locale, expected_amount, expected_unit, expected_name_part
     ):
-        result = FoodParserPipeline.parse_simple_query(text, locale)
+        rules = rule_provider.get_rules(locale)
+        result = FoodParserPipeline.parse_simple_query(text, locale, rules=rules)
 
         assert result is not None, f"FAIL: Запит '{text}' мав розпізнатися локально."
-        assert result["amount"] == expected_amount, (
-            f"FAIL: Вага. Очікувано {expected_amount}, отримано {result['amount']}"
-        )
-        assert result["unit"] == expected_unit, (
-            f"FAIL: Одиниця. Очікувано '{expected_unit}', отримано '{result['unit']}'"
-        )
-        assert expected_name_part in result["food_name"], (
-            f"FAIL: Назва. '{expected_name_part}' відсутнє у '{result['food_name']}'"
-        )
+        assert result["amount"] == expected_amount
+        assert result["unit"] == expected_unit
+        assert expected_name_part in result["food_name"]
 
     @pytest.mark.parametrize(
         "query",
@@ -77,8 +81,8 @@ class TestFoodParserPipeline:
         ],
     )
     def test_complex_and_invalid_queries_rejected(self, query):
-        """Перевіряє, що складні запити повертають None і йдуть до LLM."""
-        result = FoodParserPipeline.parse_simple_query(query, "uk")
+        rules = rule_provider.get_rules("uk")
+        result = FoodParserPipeline.parse_simple_query(query, "uk", rules=rules)
         assert result is None, f"Query '{query}' should have been rejected."
 
     @pytest.mark.parametrize(
@@ -98,11 +102,9 @@ class TestFoodParserPipeline:
         ],
     )
     def test_fallback_to_llm(self, text, locale):
-        """Перевіряє запити, з якими не впоралась регулярка, але які мають піти в LLM."""
-        result = FoodParserPipeline.parse_simple_query(text, locale)
-        assert result is None, (
-            f"FAIL: Запит '{text}' мав повернути None (для LLM), але парсер повернув: {result}"
-        )
+        rules = rule_provider.get_rules(locale)
+        result = FoodParserPipeline.parse_simple_query(text, locale, rules=rules)
+        assert result is None
 
     @pytest.mark.parametrize(
         "query",
@@ -114,10 +116,11 @@ class TestFoodParserPipeline:
         ],
     )
     def test_hard_reject_not_food(self, query):
-        """Перевіряє жорстке відхилення (Fail Fast) сміттєвих запитів без виклику LLM."""
         from app.core.exceptions import DomainError
 
+        rules = rule_provider.get_rules("uk")
+
         with pytest.raises(DomainError) as exc_info:
-            FoodParserPipeline.parse_simple_query(query, "uk")
+            FoodParserPipeline.parse_simple_query(query, "uk", rules=rules)
 
         assert str(exc_info.value) == "not_food"

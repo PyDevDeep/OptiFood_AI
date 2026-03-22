@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.infrastructure.database.models import Meal, MealItem, Product
-from app.schemas.food import ItemUpdateContextDTO, MealCreateDTO
+from app.schemas.food import ItemUpdateContextDTO, MacrosDeltaDTO, MealCreateDTO
 
 
 class MealRepository:
@@ -44,7 +44,7 @@ class MealRepository:
         )
 
     async def apply_weight_update(
-        self, item_id: int, meal_id: int, new_item_macros: dict, deltas: dict
+        self, item_id: int, meal_id: int, new_item_macros: dict, deltas: MacrosDeltaDTO
     ) -> None:
         await self.session.execute(
             update(MealItem)
@@ -62,10 +62,10 @@ class MealRepository:
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
-                total_calories=Meal.total_calories + deltas["cal"],
-                total_protein=Meal.total_protein + deltas["prot"],
-                total_fat=Meal.total_fat + deltas["fat"],
-                total_carbs=Meal.total_carbs + deltas["carb"],
+                total_calories=Meal.total_calories + deltas.cal,
+                total_protein=Meal.total_protein + deltas.prot,
+                total_fat=Meal.total_fat + deltas.fat,
+                total_carbs=Meal.total_carbs + deltas.carb,
             )
         )
 
@@ -88,13 +88,13 @@ class MealRepository:
         row = (await self.session.execute(stmt)).first()
 
         if not row or row.cal is None:
-            return {"cal": 0, "prot": 0, "fat": 0, "carb": 0}
+            return {"cal": 0.0, "prot": 0.0, "fat": 0.0, "carb": 0.0}
 
         return {
-            "cal": round(row.cal, 1),
-            "prot": round(row.prot, 1),
-            "fat": round(row.fat, 1),
-            "carb": round(row.carb, 1),
+            "cal": float(row.cal),
+            "prot": float(row.prot),
+            "fat": float(row.fat),
+            "carb": float(row.carb),
         }
 
     async def create_meal_with_items(self, meal_dto: MealCreateDTO) -> Meal:
@@ -135,7 +135,9 @@ class MealRepository:
         stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
         return (await self.session.execute(stmt)).scalar_one()
 
-    async def remove_item(self, item_id: int, meal_id: int, deltas: dict) -> None:
+    async def remove_item(
+        self, item_id: int, meal_id: int, deltas: MacrosDeltaDTO
+    ) -> None:
         """Видаляє продукт і віднімає його макроси від загального прийому їжі."""
         await self.session.execute(delete(MealItem).where(MealItem.id == item_id))
 
@@ -144,10 +146,10 @@ class MealRepository:
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
-                total_calories=func.greatest(0.0, Meal.total_calories - deltas["cal"]),
-                total_protein=func.greatest(0.0, Meal.total_protein - deltas["prot"]),
-                total_fat=func.greatest(0.0, Meal.total_fat - deltas["fat"]),
-                total_carbs=func.greatest(0.0, Meal.total_carbs - deltas["carb"]),
+                total_calories=func.greatest(0.0, Meal.total_calories - deltas.cal),
+                total_protein=func.greatest(0.0, Meal.total_protein - deltas.prot),
+                total_fat=func.greatest(0.0, Meal.total_fat - deltas.fat),
+                total_carbs=func.greatest(0.0, Meal.total_carbs - deltas.carb),
             )
         )
 
@@ -167,7 +169,7 @@ class MealRepository:
         new_product_id: int | None,
         new_food_name: str,
         new_macros: dict,
-        deltas: dict,
+        deltas: MacrosDeltaDTO,
         meal_id: int,
     ) -> None:
         """
@@ -196,9 +198,9 @@ class MealRepository:
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
-                total_calories=func.greatest(Meal.total_calories + deltas["cal"], 0),
-                total_protein=func.greatest(Meal.total_protein + deltas["prot"], 0),
-                total_fat=func.greatest(Meal.total_fat + deltas["fat"], 0),
-                total_carbs=func.greatest(Meal.total_carbs + deltas["carb"], 0),
+                total_calories=func.greatest(Meal.total_calories + deltas.cal, 0),
+                total_protein=func.greatest(Meal.total_protein + deltas.prot, 0),
+                total_fat=func.greatest(Meal.total_fat + deltas.fat, 0),
+                total_carbs=func.greatest(Meal.total_carbs + deltas.carb, 0),
             )
         )

@@ -7,9 +7,11 @@ from app.core.exceptions import DomainError
 class AnalyticsService:
     """Бізнес-логіка аналітики. Жодного ORM."""
 
-    @classmethod
-    async def get_daily_statistics(cls, uow, telegram_id: int) -> dict:
-        user = await uow.users.get_by_telegram_id(telegram_id)
+    def __init__(self, uow):
+        self.uow = uow
+
+    async def get_daily_statistics(self, telegram_id: int) -> dict:
+        user = await self.uow.users.get_by_telegram_id(telegram_id)
         if not user:
             raise DomainError("user_not_found")
 
@@ -36,7 +38,7 @@ class AnalyticsService:
         end_utc = end_of_day_local.astimezone(ZoneInfo("UTC"))
 
         # 5. Відправляємо UTC межі в БД
-        totals = await uow.meals.get_daily_totals(user.id, start_utc, end_utc)
+        totals = await self.uow.meals.get_daily_totals(user.id, start_utc, end_utc)
 
         has_meals = totals["cal"] > 0
         percent = int((totals["cal"] / goal) * 100) if goal > 0 else 0

@@ -7,11 +7,13 @@ from app.core.exceptions import DomainError
 class UserService:
     """Бізнес-логіка користувачів. Жодного ORM назовні."""
 
-    @classmethod
-    async def get_or_create_user(cls, uow, user_data: dict) -> tuple[dict, bool]:
+    def __init__(self, uow):
+        self.uow = uow
+
+    async def get_or_create_user(self, user_data: dict) -> tuple[dict, bool]:
         telegram_id = user_data["id"]
 
-        user = await uow.users.get_by_telegram_id(telegram_id)
+        user = await self.uow.users.get_by_telegram_id(telegram_id)
         if user:
             return {
                 "id": user.id,
@@ -19,7 +21,7 @@ class UserService:
                 "language": user.language_code,
             }, False
 
-        user = await uow.users.create(
+        user = await self.uow.users.create(
             telegram_id=telegram_id,
             username=user_data.get("username"),
             first_name=user_data.get("first_name"),
@@ -31,9 +33,8 @@ class UserService:
             "language": user.language_code,
         }, True
 
-    @classmethod
-    async def update_calorie_goal(cls, uow, telegram_id: int, new_goal: int) -> None:
-        user = await uow.users.get_by_telegram_id(telegram_id)
+    async def update_calorie_goal(self, telegram_id: int, new_goal: int) -> None:
+        user = await self.uow.users.get_by_telegram_id(telegram_id)
         if not user:
             raise DomainError("user_not_found")
 
@@ -42,10 +43,8 @@ class UserService:
 
         user.daily_calorie_goal = new_goal
 
-    @classmethod
     async def give_premium(
-        cls,
-        uow,
+        self,
         days: int,
         target_id: int | None = None,
         target_username: str | None = None,
@@ -54,9 +53,9 @@ class UserService:
 
         # 1. Шукаємо юзера за доступним ідентифікатором
         if target_id:
-            user = await uow.users.get_by_telegram_id(target_id)
+            user = await self.uow.users.get_by_telegram_id(target_id)
         elif target_username:
-            user = await uow.users.get_by_username(target_username)
+            user = await self.uow.users.get_by_username(target_username)
         else:
             raise DomainError("invalid_target")
 

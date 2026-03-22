@@ -32,7 +32,7 @@ class TextRecognitionPipeline:
             )
         except DomainError as e:
             if str(e) == "not_food":
-                raise RecognitionFailedError("recognition_failed")
+                raise RecognitionFailedError("recognition-failed")
             raise e
 
         search_query = (
@@ -48,7 +48,7 @@ class TextRecognitionPipeline:
             cached_result = await self.cache.get_cached_food(search_query)
             if cached_result is not None:
                 if len(cached_result) == 0:
-                    raise RecognitionFailedError("recognition_failed")
+                    raise RecognitionFailedError("recognition-failed")
                 FoodItemMapper.apply_parsed_amounts(cached_result, parsed_data)
                 return cached_result
 
@@ -89,7 +89,7 @@ class TextRecognitionPipeline:
         if not items:
             if not is_complex:
                 await self.cache.set_cached_food(search_query, [], is_negative=True)
-            raise RecognitionFailedError("recognition_failed")
+            raise RecognitionFailedError("recognition-failed")
 
         await self._index_new_items(items, embedding)
         return items
@@ -151,6 +151,6 @@ class ImageRecognitionPipeline:
             # Якщо штрих-код був на фото, але OFF його не знає, а Vision AI не бачить їжу
             if barcode:
                 raise RecognitionFailedError("barcode_not_found")
-            raise RecognitionFailedError("vision_recognition_failed")
+            raise RecognitionFailedError("vision_recognition-failed")
 
         return OrchestratorResult(barcode_found=False, barcode=barcode, items=items)

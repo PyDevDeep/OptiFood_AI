@@ -85,7 +85,7 @@ class FoodTaskCoordinator:
     ) -> None:
         if not items:
             logger.warning(f"No items to save for user {user_id}")
-            raise DomainError("recognition_failed")
+            raise DomainError("recognition-failed")
 
         meal_service = MealService(uow)
         result = await meal_service.process_and_save_meal(user_id, items)
@@ -182,7 +182,7 @@ async def process_food_voice_task(
         transcribed_text = await transcribe_voice(voice_bytes, user_language)
 
         if not transcribed_text:
-            raise DomainError("recognition_failed")
+            raise DomainError("recognition-failed")
 
         await notifier.emit("voice_transcribed", text=transcribed_text)
 
@@ -280,7 +280,7 @@ async def process_replace_item_task(
                 uow, new_product_text, user_language
             )
             if not res.items:
-                raise DomainError("recognition_failed")
+                raise DomainError("recognition-failed")
 
             new_product_dto = res.items[0]
 

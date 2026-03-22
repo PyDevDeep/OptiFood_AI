@@ -1,0 +1,25 @@
+{
+  "garbage_prefixes_pattern": "(?i)^(zjadłem|zjadłam|dzisiaj|na śniadanie|na obiad|na kolację)\\s+",
+  "complex_words": [" i ", " z ", " + ", " bez "],
+  "fallback_keywords": [
+    "smak",
+    "ziarno",
+    "pieprz",
+    "sezon",
+    "dom",
+    "kuchnia",
+    "słodki",
+    "rzemieślniczy",
+    "eko",
+    "farma"
+  ],
+  "parser_units": "g|gr|gram|kg|ml|l|szt|sztuk",
+  "parser_portions": "kromka|kawałek|kubek|miska|talerz|szklanka|łyżka|łyżeczka",
+  "unit_mappings": {
+    "weight_kilo": ["kg"],
+    "volume": ["l", "ml"],
+    "pieces": ["szt", "sztuk"]
+  },
+  "conversion_to_standard_units": ["l", "kg"],
+  "typo_double_letters_pattern": "gg"
+}

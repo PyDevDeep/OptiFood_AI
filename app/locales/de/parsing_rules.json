@@ -1,0 +1,25 @@
+{
+  "garbage_prefixes_pattern": "(?i)^(ich habe gegessen|gegessen|heute|zum frühstück|zum mittagessen|zum abendessen|hatte)\\s+",
+  "complex_words": [" und ", " mit ", " + ", " ohne "],
+  "fallback_keywords": [
+    "geschmack",
+    "korn",
+    "pfeffer",
+    "saison",
+    "haus",
+    "küche",
+    "süß",
+    "handwerk",
+    "öko",
+    "bauernhof"
+  ],
+  "parser_units": "g|gr|gramm|kg|ml|l|stk|stück",
+  "parser_portions": "scheibe|stück|tasse|schüssel|teller|glas|el|tl",
+  "unit_mappings": {
+    "weight_kilo": ["kg"],
+    "volume": ["l", "ml"],
+    "pieces": ["stk", "stück"]
+  },
+  "conversion_to_standard_units": ["l", "kg"],
+  "typo_double_letters_pattern": "gg"
+}

@@ -26,7 +26,11 @@ from app.bot.middlewares.throttling import AntiSpamMiddleware, QuotaMiddleware
 from app.bot.middlewares.user_context import UserContextMiddleware
 from app.bot.pubsub import listen_task_results
 from app.config import settings
+from app.core.services.analytics_service import AnalyticsService
+from app.core.services.nutrition_service import MealService
+from app.core.services.user_service import UserService
 from app.infrastructure.cache.redis_client import redis_client
+from app.infrastructure.database.session import AsyncSessionLocal
 from app.worker.broker import broker
 
 # Створюємо папку логів програмно (захист від помилок монтування)
@@ -96,13 +100,20 @@ storage = RedisStorage(
     data_ttl=timedelta(hours=2),
 )
 dp = Dispatcher(storage=storage)
-
+_service_registry = {
+    "meal_service": MealService,
+    "user_service": UserService,
+    "analytics_service": AnalyticsService,
+}
 # 3. РЕЄСТРАЦІЯ МІДЛВАРІВ
 
 # --- Для текстових повідомлень (Message) ---
-dp.message.outer_middleware(AntiSpamMiddleware(redis=redis_client))
-dp.message.outer_middleware(UserContextMiddleware())
-dp.message.outer_middleware(command_state_clear_middleware)
+dp.message.outer_middleware(
+    UserContextMiddleware(
+        session_factory=AsyncSessionLocal,
+        service_registry=_service_registry,
+    )
+)
 
 # Локалізація
 i18n_middleware = I18nMiddleware(
@@ -114,10 +125,12 @@ i18n_middleware.setup(dispatcher=dp)
 dp.message.middleware(QuotaMiddleware(redis=redis_client))
 
 # --- Для кнопок (CallbackQuery) ---
-# КРИТИЧНО: без цього у хендлерах кнопок не буде user та uow
-dp.callback_query.outer_middleware(AntiSpamMiddleware(redis=redis_client))
-dp.callback_query.outer_middleware(UserContextMiddleware())
-dp.callback_query.middleware(QuotaMiddleware(redis=redis_client))
+dp.callback_query.outer_middleware(
+    UserContextMiddleware(
+        session_factory=AsyncSessionLocal,
+        service_registry=_service_registry,
+    )
+)
 
 # 4. РЕЄСТРАЦІЯ РОУТЕРІВ
 dp.include_router(errors_router)

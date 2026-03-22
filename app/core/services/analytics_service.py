@@ -47,13 +47,12 @@ class AnalyticsService:
 
         return {
             "has_meals": has_meals,
-            # Використовуємо локальну дату користувача для UI
             "date_str": now_local.strftime("%d.%m.%Y"),
             "percent": percent,
-            "total_cal": totals["cal"],
+            "total_cal": round(totals["cal"], 1),
             "goal": goal,
             "left_cal": round(left_cal, 1),
-            "total_prot": totals["prot"],
-            "total_fat": totals["fat"],
-            "total_carb": totals["carb"],
+            "total_prot": round(totals["prot"], 1),
+            "total_fat": round(totals["fat"], 1),
+            "total_carb": round(totals["carb"], 1),
         }

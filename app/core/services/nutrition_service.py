@@ -2,6 +2,7 @@ from app.core.exceptions import DomainError, RecognitionFailedError
 from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import (
     FoodItemDTO,
+    MacrosDeltaDTO,
     MealCreateDTO,
     MealItemDTO,
     MealItemResponseDTO,
@@ -101,12 +102,12 @@ class MealService:
 
         calc = NutritionCalculator.calculate_custom_weight(base_product_dto, new_weight)
 
-        deltas = {
-            "cal": calc["cal"] - item_ctx.old_cal,
-            "prot": calc["prot"] - item_ctx.old_prot,
-            "fat": calc["fat"] - item_ctx.old_fat,
-            "carb": calc["carb"] - item_ctx.old_carb,
-        }
+        deltas = MacrosDeltaDTO(
+            cal=calc["cal"] - item_ctx.old_cal,
+            prot=calc["prot"] - item_ctx.old_prot,
+            fat=calc["fat"] - item_ctx.old_fat,
+            carb=calc["carb"] - item_ctx.old_carb,
+        )
 
         await self.uow.meals.apply_weight_update(
             item_id=item_id,
@@ -124,12 +125,12 @@ class MealService:
         if not item_data:
             raise DomainError("data_integrity_error")
 
-        deltas = {
-            "cal": item_data.old_cal,
-            "prot": item_data.old_prot,
-            "fat": item_data.old_fat,
-            "carb": item_data.old_carb,
-        }
+        deltas = MacrosDeltaDTO(
+            cal=item_data.old_cal,
+            prot=item_data.old_prot,
+            fat=item_data.old_fat,
+            carb=item_data.old_carb,
+        )
         meal_id = item_data.meal_id
 
         await self.uow.meals.remove_item(item_id, meal_id, deltas)
@@ -213,12 +214,12 @@ class MealService:
         calc = NutritionCalculator.calculate_macros(new_product_dto)
 
         # 5. Рахуємо дельти відносно старих значень item (через атрибути NamedTuple)
-        deltas = {
-            "cal": calc["cal"] - item_ctx.old_cal,
-            "prot": calc["prot"] - item_ctx.old_prot,
-            "fat": calc["fat"] - item_ctx.old_fat,
-            "carb": calc["carb"] - item_ctx.old_carb,
-        }
+        deltas = MacrosDeltaDTO(
+            cal=calc["cal"] - item_ctx.old_cal,
+            prot=calc["prot"] - item_ctx.old_prot,
+            fat=calc["fat"] - item_ctx.old_fat,
+            carb=calc["carb"] - item_ctx.old_carb,
+        )
 
         # 6. Зберігаємо: оновлюємо product_id, food_name та перераховані макроси
         await self.uow.meals.replace_item_product(

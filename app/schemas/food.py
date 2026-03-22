@@ -95,3 +95,12 @@ class ItemUpdateContextDTO(BaseModel):
     product_prot: float
     product_fat: float
     product_carb: float
+
+
+class MacrosDeltaDTO(BaseModel):
+    """Жорстко типізована дельта для зміни макросів прийому їжі."""
+
+    cal: float
+    prot: float
+    fat: float
+    carb: float

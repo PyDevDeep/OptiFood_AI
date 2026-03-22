@@ -4,7 +4,9 @@ from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject
 from aiogram.types import User as TgUser
 
+from app.core.services.analytics_service import AnalyticsService
 from app.core.services.nutrition_service import MealService
+from app.core.services.user_service import UserService
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.schemas.user import UserDTO
@@ -51,5 +53,9 @@ class UserContextMiddleware(BaseMiddleware):
             data["user"] = user_dto
             data["uow"] = uow
             data["meal_service"] = MealService(uow)
+
+            # НОВЕ: Інжектуємо інші сервіси
+            data["user_service"] = UserService(uow)
+            data["analytics_service"] = AnalyticsService(uow)
 
             return await handler(event, data)

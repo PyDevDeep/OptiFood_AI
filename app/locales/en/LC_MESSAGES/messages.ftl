@@ -126,3 +126,18 @@ quota-exceeded = ❌ Limit reached. You've used { $limit } of { $limit } attempt
     
     💳 Upgrade to Premium to remove limits.
 kb-buy-premium = 💎 Buy Premium
+
+## --- Section: User Profile ---
+profile-prompt = 👤 Your Profile Settings:
+save-error = ❌ Failed to save data. Please try again.
+data-lost = ⚠️ Some data might have been lost due to a technical glitch.
+
+## --- Section: Admin Errors ---
+admin-err-no-user = ❌ Could not determine user from this message.
+admin-err-bot-premium = ❌ Cannot give premium to a bot.
+admin-err-format-reply = ❌ Format for reply: /give_premium [days]
+admin-err-format-manual = ❌ Format: /give_premium [ID or @username] [days]
+admin-err-invalid-id = ❌ Invalid identifier.
+admin-err-invalid-days = ❌ Days must be an integer.
+admin-err-user-not-found = ❌ User not found in database.
+admin-success-premium = ✅ User { $ident_str } has been given premium until { $date }.

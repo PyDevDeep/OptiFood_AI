@@ -28,5 +28,5 @@ async def global_error_handler(event: types.ErrorEvent):
         from aiogram_i18n import I18nContext
 
         i18n = I18nContext.get_current()
-        error_msg = i18n.get("error-internal_error") if i18n else "⚙️ Error."
+        error_msg = i18n.get("error-internal-error") if i18n else "⚙️ Error."
         await event.update.message.answer(error_msg)

@@ -100,6 +100,7 @@ error-voice-too-long = ⚠️ Il messaggio vocale è troppo lungo.
 error-data-integrity = ❌ Errore di integrità dei dati. Contatta l'assistenza.
 error-internal = ⚙️ Si è verificato un errore tecnico. Ci stiamo già lavorando.
 error-unknown = ❌ Si è verificato un errore sconosciuto.
+error-internal-error = ⚙️ Errore interno del sistema.
 
 ## --- Sezione: Tastiere ---
 
@@ -112,7 +113,7 @@ kb-weight-200 = ⚖️ 200g
 kb-weight-300 = ⚖️ 300g
 kb-cancel = ❌ Annulla
 kb-back = ⬅️ Indietro
-kb-delete-item = 🗑 Elimina
+kb-delete-item = ❌ Elimina
 kb-correct-product = ✏️ Nome errato: { $name }
 kb-correct-products-change = 🔄 Modifica
 
@@ -135,3 +136,8 @@ quota-exceeded = ❌ Limite raggiunto. Hai utilizzato { $limit } su { $limit } t
     
     💳 Passa a Premium per rimuovere i limiti.
 kb-buy-premium = 💎 Acquista Premium
+
+## --- Section: User Profile ---
+profile-prompt = 👤 Impostazioni del tuo profilo:
+save-error = ❌ Errore nel salvataggio dei dati.
+data-lost = ⚠️ Possibile perdita di dati (errore tecnico).

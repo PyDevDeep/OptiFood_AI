@@ -85,7 +85,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
                 if error_msg == f"error-{error_code}":
                     # 🟢 ВІДНОВЛЕНО: Твій логер для відсутніх ключів
                     logger.warning(f"⚠️ Missing translation key for error-{error_code}")
-                    error_msg = _get("error-internal_error", locale=locale)
+                    error_msg = _get("error-internal-error", locale=locale)
 
             except Exception as e:
                 logger.warning(

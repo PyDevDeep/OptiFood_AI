@@ -100,6 +100,7 @@ error-voice-too-long = ⚠️ Wiadomość głosowa jest zbyt długa.
 error-data-integrity = ❌ Błąd spójności danych. Skontaktuj się ze wsparciem.
 error-internal = ⚙️ Wystąpił błąd techniczny. Pracujemy nad rozwiązaniem.
 error-unknown = ❌ Wystąpił nieznany błąd.
+error-internal-error = ⚙️ Błąd wewnętrzny.
 
 ## --- Sekcja: Klawiatury ---
 
@@ -120,3 +121,21 @@ kb-correct-products-change = 🔄 Zmień
 
 fallback-brand-ai = 🤖 Sztuczna Inteligencja
 fallback-unknown-product = ❓ Nieznany produkt
+
+## --- Section: Subscriptions --
+quota-exceeded = ❌ Osiągnięto limit ({ $limit }/{ $limit }). Kup Premium.
+kb-buy-premium = 💎 Kup Premium
+
+## --- Section: User Profile ---
+profile-prompt = 👤 Ustawienia Twojego profilu:
+save-error = ❌ Nie udało się zapisać danych.
+data-lost = ⚠️ Możliwa utrata danych (błąd techniczny).
+
+## --- Section: Admin ---
+admin-err-no-user = ❌ Nie rozpoznano użytkownika.
+admin-err-bot-premium = ❌ Nie można dać premium botowi.
+admin-err-format-reply = ❌ Format: /give_premium [dni]
+admin-err-format-manual = ❌ Format: /give_premium [ID] [dni]
+admin-err-invalid-id = ❌ Nieprawidłowy identyfikator.
+admin-err-invalid-days = ❌ Nieprawidłowa liczba dni.
+admin-err-user-not-found = ❌ Nie znaleziono użytkownika.

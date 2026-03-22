@@ -2,7 +2,6 @@ import re
 from typing import Optional
 
 from app.core.exceptions import DomainError
-from app.core.skills.parsing_rules import ParsingRuleLoader
 from app.core.skills.text_normalizer import normalizer
 
 
@@ -25,9 +24,7 @@ class FoodParserPipeline:
         return text
 
     @classmethod
-    def regex_parse(cls, text: str, locale: str) -> Optional[dict]:
-        rules = ParsingRuleLoader.get_rules(locale)
-
+    def regex_parse(cls, text: str, locale: str, rules: dict) -> Optional[dict]:
         if len(re.findall(r"\b\d+(?:\.\d+)?\b", text)) > 1 or any(
             w in text for w in rules["complex_words"]
         ):
@@ -104,13 +101,11 @@ class FoodParserPipeline:
         return "г"
 
     @classmethod
-    def parse_simple_query(cls, text: str, locale: str) -> Optional[dict]:
+    def parse_simple_query(cls, text: str, locale: str, rules: dict) -> Optional[dict]:
         from app.core.constants import (
             FRACTION_EDGE_CASE_PATTERN,
             SMART_DEFAULT_PIECES_LIMIT,
         )
-
-        rules = ParsingRuleLoader.get_rules(locale)
 
         if not any(char.isalpha() for char in text):
             raise DomainError("not_food")
@@ -138,7 +133,7 @@ class FoodParserPipeline:
 
         match = re.search(pattern, clean_text, re.IGNORECASE)
 
-        if not match or cls.is_complex_query(clean_text, locale):
+        if not match or cls.is_complex_query(clean_text, locale, rules=rules):
             if bool(re.search(r"\d", clean_text)) or not match:
                 return None
 
@@ -182,8 +177,8 @@ class FoodParserPipeline:
         }
 
     @classmethod
-    def is_complex_query(cls, text: str, locale: str) -> bool:
-        rules = ParsingRuleLoader.get_rules(locale)
+    def is_complex_query(cls, text: str, locale: str, rules: dict) -> bool:
+        # Видалено: rules = ParsingRuleLoader.get_rules(locale)
         return len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
             w in text for w in rules["complex_words"]
         )

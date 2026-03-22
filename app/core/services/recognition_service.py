@@ -7,6 +7,7 @@ from app.core.ports.food_search import (
     IFuzzyIndex,
     IVectorStore,
 )
+from app.core.ports.parsing import IParsingRuleProvider
 from app.core.services.ai_service import AIService
 from app.core.skills.barcode import detect_barcode
 from app.core.skills.dto_builder import FoodItemMapper
@@ -19,16 +20,25 @@ from app.schemas.food import FoodItemDTO
 
 class TextRecognitionPipeline:
     def __init__(
-        self, cache: IFoodCache, fuzzy_index: IFuzzyIndex, vector_store: IVectorStore
+        self,
+        cache: IFoodCache,
+        fuzzy_index: IFuzzyIndex,
+        vector_store: IVectorStore,
+        rule_provider: IParsingRuleProvider,
     ):
         self.cache = cache
         self.fuzzy_index = fuzzy_index
         self.vector_store = vector_store
+        self.rule_provider = rule_provider
 
     async def execute(self, uow, text: str, user_language: str) -> list[FoodItemDTO]:
+        # Отримуємо правила через порт
+        rules = self.rule_provider.get_rules(user_language)
+
         try:
+            # Передаємо правила в доменний сервіс
             parsed_data = FoodParserPipeline.parse_simple_query(
-                text, locale=user_language
+                text, locale=user_language, rules=rules
             )
         except DomainError as e:
             if str(e) == "not_food":
@@ -40,7 +50,9 @@ class TextRecognitionPipeline:
             if parsed_data
             else normalizer.normalize(text, locale=user_language)
         )
-        is_complex = FoodParserPipeline.is_complex_query(text, user_language)
+        is_complex = FoodParserPipeline.is_complex_query(
+            text, user_language, rules=rules
+        )
         items, embedding = None, None
 
         if not is_complex:

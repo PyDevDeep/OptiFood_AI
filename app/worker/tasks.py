@@ -27,6 +27,7 @@ from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.infrastructure.database.vector_store import PineconeVectorStore
 from app.infrastructure.external_api.openfoodfacts_client import OpenFoodFactsClient
+from app.infrastructure.parsing.file_provider import FileParsingRuleProvider
 from app.schemas.food import FoodItemDTO
 from app.worker.broker import broker
 
@@ -133,6 +134,7 @@ async def worker_startup_event(state) -> None:
     )
     external_client = OpenFoodFactsClient(session=_aiohttp_session)
     fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
+    rule_provider = FileParsingRuleProvider()
 
     logger.info("Warming up FuzzyProductIndex (Rapidfuzz) from DB...")
     async with UnitOfWork(AsyncSessionLocal) as uow:
@@ -140,7 +142,10 @@ async def worker_startup_event(state) -> None:
 
     logger.info("Assembling Domain Pipelines and Orchestrator...")
     text_pipeline = TextRecognitionPipeline(
-        cache=food_cache, fuzzy_index=fuzzy_index, vector_store=vector_store
+        cache=food_cache,
+        fuzzy_index=fuzzy_index,
+        vector_store=vector_store,
+        rule_provider=rule_provider,
     )
     image_pipeline = ImageRecognitionPipeline(external_client=external_client)
 

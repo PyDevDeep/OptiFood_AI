@@ -41,30 +41,44 @@ if not os.path.exists(log_dir):
 
 # ДОДАЄМО НАЛАШТУВАННЯ ЛОГЕРА
 def setup_logging():
+    root_logger = logging.getLogger()
+
+    # ФІКС: Запобігаємо дублюванню обробників
+    if root_logger.handlers:
+        return
+
+    root_logger.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
+
     log_formatter = logging.Formatter(
         "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
 
-    # Пишемо у файл з ротацією (макс 5 МБ, 3 бекапи)
+    # Обробник для файлу
     file_handler = RotatingFileHandler(
-        f"{log_dir}/optifood_API.log",
+        f"{log_dir}/optifood.log",
         maxBytes=5 * 1024 * 1024,
         backupCount=3,
         encoding="utf-8",
     )
     file_handler.setFormatter(log_formatter)
-    file_handler.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
 
-    # Виводимо в консоль
+    # Обробник для консолі
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(log_formatter)
-    console_handler.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
 
-    # Налаштовуємо кореневий логер
-    root_logger = logging.getLogger()
-    root_logger.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
     root_logger.addHandler(file_handler)
     root_logger.addHandler(console_handler)
+
+    # ФІКС: Приглушуємо шумні бібліотеки незалежно від загального LOG_LEVEL
+    # Це прибере лог "urllib3.connectionpool - DEBUG" для Sentry та OpenAI
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.INFO)
+    logging.getLogger("openai").setLevel(logging.INFO)
+    logging.getLogger("aiogram").setLevel(logging.INFO)
+
+    # Якщо використовуєш Sentry, він теж може бути занадто активним
+    logging.getLogger("sentry_sdk").setLevel(logging.WARNING)
 
 
 setup_logging()

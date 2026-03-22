@@ -13,6 +13,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from app.config import settings
+
 
 class Base(DeclarativeBase):
     pass
@@ -23,10 +25,10 @@ class UserModel(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
-    timezone: Mapped[str] = mapped_column(String(50), server_default="Europe/Kyiv")
+    timezone: Mapped[str] = mapped_column(String(50), server_default="UTC")
     daily_calorie_goal: Mapped[int] = mapped_column(Integer, server_default="2000")
     language_code: Mapped[str | None] = mapped_column(
-        String(10), nullable=True, default="uk"
+        String(10), nullable=True, server_default="en"
     )
     username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     first_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

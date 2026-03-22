@@ -1,8 +1,8 @@
-"""initial_clean_schema
+"""initial_schema
 
-Revision ID: f0c9bfe5ffbf
+Revision ID: eb331ccef6ab
 Revises: 
-Create Date: 2026-03-16 13:58:16.063812
+Create Date: 2026-03-22 02:25:16.647406
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'f0c9bfe5ffbf'
+revision: str = 'eb331ccef6ab'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -39,14 +39,15 @@ def upgrade() -> None:
     op.create_table('users',
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('telegram_id', sa.BigInteger(), nullable=False),
-    sa.Column('timezone', sa.String(length=50), server_default='Europe/Kyiv', nullable=False),
+    sa.Column('timezone', sa.String(length=50), server_default='UTC', nullable=False),
     sa.Column('daily_calorie_goal', sa.Integer(), server_default='2000', nullable=False),
-    sa.Column('language_code', sa.String(length=10), nullable=True),
+    sa.Column('language_code', sa.String(length=10), server_default='en', nullable=True),
     sa.Column('username', sa.String(length=255), nullable=True),
     sa.Column('first_name', sa.String(length=255), nullable=True),
     sa.Column('weight', sa.Float(), nullable=True),
     sa.Column('height', sa.Float(), nullable=True),
     sa.Column('goal_type', sa.String(length=50), nullable=True),
+    sa.Column('premium_until', sa.DateTime(timezone=True), nullable=True),
     sa.Column('daily_calorie_target', sa.Integer(), nullable=True),
     sa.Column('protein_target', sa.Integer(), nullable=True),
     sa.Column('fat_target', sa.Integer(), nullable=True),

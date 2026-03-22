@@ -4,6 +4,8 @@ import nltk
 import pymorphy3
 from nltk.stem import WordNetLemmatizer
 
+from app.config import settings
+
 
 class TextNormalizer:
     """
@@ -36,7 +38,7 @@ class TextNormalizer:
             self._lemmatizer_en = WordNetLemmatizer()
         return self._lemmatizer_en
 
-    def normalize(self, text: str, locale: str = "uk") -> str:
+    def normalize(self, text: str, locale: str = settings.DEFAULT_LOCALE) -> str:
         """Нормалізує текст відповідно до вказаної мови (locale)."""
         words = text.lower().split()
         normalized_words = []

@@ -4,10 +4,11 @@ from app.core.constants import NUTRITION_VISION_PROMPT
 from app.core.services.ai_service import AIService
 from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import FoodItemDTO
+from app.config import settings
 
 
 async def analyze_food_image(
-    image_bytes: bytes, user_language: str = "uk"
+    image_bytes: bytes, user_language: str = settings.DEFAULT_LOCALE
 ) -> list[FoodItemDTO] | None:
     """Аналіз фото через єдиний AIService із захистом від галюцинацій через Pydantic."""
     prompt = NUTRITION_VISION_PROMPT.format(user_language=user_language)

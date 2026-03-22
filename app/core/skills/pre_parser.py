@@ -1,5 +1,6 @@
 import re
 
+from app.config import settings
 from app.core.constants import (
     COMPLEX_WORDS,
     CONVERSION_TO_STANDARD_UNITS,
@@ -36,7 +37,9 @@ class FoodParserPipeline:
         return text
 
     @classmethod
-    def regex_parse(cls, text: str, locale: str = "uk") -> dict | None:
+    def regex_parse(
+        cls, text: str, locale: str = settings.DEFAULT_LOCALE
+    ) -> dict | None:
         """Етап 2: Основний Food Extractor."""
 
         # Відсіюємо складні запити (залишаємо для LLM)
@@ -127,7 +130,9 @@ class FoodParserPipeline:
         return "г"
 
     @classmethod
-    def parse_simple_query(cls, text: str, locale: str = "uk") -> dict | None:
+    def parse_simple_query(
+        cls, text: str, locale: str = settings.DEFAULT_LOCALE
+    ) -> dict | None:
         from app.core.constants import (
             FRACTION_EDGE_CASE_PATTERN,  # <-- Додано
             GARBAGE_PREFIXES_PATTERN,

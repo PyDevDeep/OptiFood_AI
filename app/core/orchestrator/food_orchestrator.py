@@ -3,6 +3,7 @@ from app.core.services.recognition_service import (
     TextRecognitionPipeline,
 )
 from app.schemas.food import OrchestratorResult
+from app.config import settings
 
 
 class FoodOrchestrator:
@@ -19,7 +20,7 @@ class FoodOrchestrator:
         self.image_pipeline = image_pipeline
 
     async def process_text_log(
-        self, uow, text: str, user_language: str = "uk"
+        self, uow, text: str, user_language: str = settings.DEFAULT_LOCALE
     ) -> OrchestratorResult:
         items = await self.text_pipeline.execute(uow, text, user_language)
         return OrchestratorResult(items=items)

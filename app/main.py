@@ -107,7 +107,7 @@ dp.message.outer_middleware(command_state_clear_middleware)
 # Локалізація
 i18n_middleware = I18nMiddleware(
     core=settings.i18n_core,
-    default_locale="uk",
+    default_locale=settings.DEFAULT_LOCALE,
 )
 i18n_middleware.setup(dispatcher=dp)
 

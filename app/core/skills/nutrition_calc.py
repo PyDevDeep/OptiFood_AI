@@ -12,12 +12,13 @@ from app.core.constants import (
 from app.core.services.ai_service import AIService
 from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import FoodItemDTO
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
 async def analyze_food_text(
-    text: str, user_language: str = "uk"
+    text: str, user_language: str = settings.DEFAULT_LOCALE
 ) -> list[FoodItemDTO] | None:
     prompt = NUTRITION_TEXT_PROMPT.format(text=text, user_language=user_language)
     data = await AIService.analyze_text(prompt=prompt)

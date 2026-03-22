@@ -15,12 +15,16 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
     SENTRY_DSN: Optional[str] = None
+    DEFAULT_LOCALE: str = "en"
+    DEFAULT_TIMEZONE: str = "Europe/Kyiv"
+    DEFAULT_CAL_GOAL: int = 2000
 
     # --- Telegram ---
     TELEGRAM_BOT_TOKEN: SecretStr = Field(default=...)
     WEBHOOK_URL: str = Field(default=...)
     WEBHOOK_PATH: str = "/webhook"
     ADMIN_IDS: list[int] = Field(default_factory=list)
+    PREMIUM_URL: str = Field(default=...)
 
     # --- Database (PostgreSQL) ---
     POSTGRES_USER: str = Field(default=...)

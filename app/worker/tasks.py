@@ -28,6 +28,7 @@ from app.infrastructure.database.uow import UnitOfWork
 from app.infrastructure.database.vector_store import PineconeVectorStore
 from app.infrastructure.external_api.openfoodfacts_client import OpenFoodFactsClient
 from app.infrastructure.parsing.file_provider import FileParsingRuleProvider
+from app.infrastructure.product_provider import AsyncProductProvider
 from app.schemas.food import FoodItemDTO
 from app.worker.broker import broker
 
@@ -107,7 +108,7 @@ class FoodTaskCoordinator:
 
 
 # ==========================================
-# STARTUP EVENT
+# STARTUP EVENT — Composition Root
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state) -> None:
@@ -123,7 +124,6 @@ async def worker_startup_event(state) -> None:
     logger.info("Instantiating Infrastructure Adapters...")
     food_cache = FoodCache(redis_client=redis_client)
 
-    # НОВЕ: Створюємо адаптер кешу та передаємо його в AIService
     embedding_cache = RedisEmbeddingCache(redis_client=redis_client)
     AIService.initialize_cache(embedding_cache)
 
@@ -136,6 +136,9 @@ async def worker_startup_event(state) -> None:
     fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
     rule_provider = FileParsingRuleProvider()
 
+    # IProductProvider: ізольований адаптер для fuzzy L2-fallback без зовнішнього UoW
+    product_provider = AsyncProductProvider(session_factory=AsyncSessionLocal)
+
     logger.info("Warming up FuzzyProductIndex (Rapidfuzz) from DB...")
     async with UnitOfWork(AsyncSessionLocal) as uow:
         await fuzzy_index.load_from_db(uow)
@@ -146,8 +149,11 @@ async def worker_startup_event(state) -> None:
         fuzzy_index=fuzzy_index,
         vector_store=vector_store,
         rule_provider=rule_provider,
+        product_provider=product_provider,  # новий порт
     )
-    image_pipeline = ImageRecognitionPipeline(external_client=external_client)
+    image_pipeline = ImageRecognitionPipeline(
+        external_client=external_client, product_provider=product_provider
+    )
 
     _orchestrator = FoodOrchestrator(
         text_pipeline=text_pipeline, image_pipeline=image_pipeline
@@ -172,10 +178,13 @@ async def process_food_text_task(
 ) -> None:
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
+        if not _orchestrator:
+            raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+
+        # process_text_log більше не потребує uow
+        res = await _orchestrator.process_text_log(text, user_language)
+
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            if not _orchestrator:
-                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
-            res = await _orchestrator.process_text_log(uow, text, user_language)
             await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -201,12 +210,13 @@ async def process_food_voice_task(
 
         await notifier.emit("voice_transcribed", text=transcribed_text)
 
+        if not _orchestrator:
+            raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+
+        # process_text_log більше не потребує uow
+        res = await _orchestrator.process_text_log(transcribed_text, user_language)
+
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            if not _orchestrator:
-                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
-            res = await _orchestrator.process_text_log(
-                uow, transcribed_text, user_language
-            )
             await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
 
     except DomainError as e:
@@ -225,20 +235,24 @@ async def process_food_image_task(
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
         img_bytes = await MediaService.get_file_bytes(file_path)
+
+        if not _orchestrator:
+            raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+
+        # ── ФАЗА 1: мережеві та важкі обчислення БЕЗ транзакції БД ──
+        res = await _orchestrator.process_image_log(img_bytes, user_language)
+
+        if res.barcode_found:
+            logger.info(
+                f"Barcode processing success for user {user_id}, barcode={res.barcode}"
+            )
+            await notifier.emit("barcode_found", product=res.product)
+            return
+
+        # ── ФАЗА 2: запис результату з короткою write транзакцією ──
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            if not _orchestrator:
-                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
-            res = await _orchestrator.process_image_log(uow, img_bytes, user_language)
-
-            if res.barcode_found:
-                logger.info(
-                    f"Barcode processing success for user {user_id}, "
-                    f"barcode={res.barcode}"
-                )
-                await notifier.emit("barcode_found", product=res.product)
-                return
-
             await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
+
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     except Exception as e:
@@ -260,47 +274,59 @@ async def process_replace_item_task(
     """
     Замінює продукт у існуючому MealItem.
 
-    Маршрут успіху:
-      1. _orchestrator.process_text_log — повний pipeline (Cache→Fuzzy→Pinecone→LLM).
-      2. MealService.replace_item_product — зберігає стару вагу, замінює продукт.
-      3. Pub/Sub: 'item_replaced' з оновленим MealResponseDTO.
+    Три фази — DB-транзакція ніколи не тримається відкритою під час мережевих запитів:
 
-    Маршрут помилки:
-      - Перед будь-якими змінами дістаємо оригінальний стан прийому.
-      - При помилці надсилаємо 'item_replace_failed' — pubsub відновить картку in-place.
+      Фаза 1 [UoW: read-only]  — prefetch оригінального стану для відновлення при помилці.
+      Фаза 2 [No UoW]          — мережеві запити через orchestrator (OpenAI / Pinecone).
+                                  fuzzy L2 під капотом використовує IProductProvider
+                                  з власною ізольованою сесією — без затримки пулу.
+      Фаза 3 [UoW: write]      — короткий запис результату після завершення мережі.
     """
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
 
-    # Дістаємо оригінальний стан ДО будь-яких змін для відновлення при помилці
+    # ── ФАЗА 1: prefetch оригінального стану (коротка read-only транзакція) ──
     original_meal_dto = None
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
             item_ctx = await uow.meals.get_item_and_product_data(item_id)
             if item_ctx:
-                # item_ctx — NamedTuple, доступ через атрибути
                 meal_orm = await uow.meals.get_full_meal(item_ctx.meal_id)
-                meal_service = MealService(uow)
-                original_meal_dto = meal_service._map_meal_to_dto(meal_orm)
+                original_meal_dto = MealService(uow)._map_meal_to_dto(meal_orm)
     except Exception as e:
         logger.warning(f"Could not prefetch original meal for item {item_id}: {e}")
 
-    # Основна логіка заміни
+    # ── ФАЗА 2: мережеві запити — БЕЗ відкритої DB-транзакції ───────────────
+    try:
+        if not _orchestrator:
+            raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+
+        res = await _orchestrator.process_text_log(new_product_text, user_language)
+
+        if not res.items:
+            raise DomainError("recognition-failed")
+
+        new_product_dto = res.items[0]
+
+    except DomainError as e:
+        await notifier.emit(
+            "item_replace_failed",
+            error_code=str(e),
+            original_meal=original_meal_dto,
+        )
+        return
+    except Exception as e:
+        logger.exception(f"Unhandled error in replace_item orchestrator phase: {e}")
+        await notifier.emit(
+            "item_replace_failed",
+            error_code="internal_error",
+            original_meal=original_meal_dto,
+        )
+        return
+
+    # ── ФАЗА 3: запис у БД — коротка write транзакція після завершення мережі ─
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            if not _orchestrator:
-                raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
-
-            # Використовуємо instance _orchestrator, а не classmethod FoodOrchestrator
-            res = await _orchestrator.process_text_log(
-                uow, new_product_text, user_language
-            )
-            if not res.items:
-                raise DomainError("recognition-failed")
-
-            new_product_dto = res.items[0]
-
-            meal_service = MealService(uow)
-            result = await meal_service.replace_item_product(
+            result = await MealService(uow).replace_item_product(
                 user_id=user_id,
                 item_id=item_id,
                 new_product_dto=new_product_dto,
@@ -315,7 +341,7 @@ async def process_replace_item_task(
             original_meal=original_meal_dto,
         )
     except Exception as e:
-        logger.exception(f"Unhandled error in replace_item task: {e}")
+        logger.exception(f"Unhandled error in replace_item write phase: {e}")
         await notifier.emit(
             "item_replace_failed",
             error_code="internal_error",

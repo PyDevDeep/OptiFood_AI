@@ -10,7 +10,7 @@ from openai import APIError, AsyncOpenAI, RateLimitError
 from openai.types.chat import ChatCompletionMessageParam
 
 from app.config import settings
-from app.infrastructure.cache.redis_client import redis_client
+from app.core.ports.cache import IEmbeddingCache
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,7 @@ class AIService:
     """
 
     _client: AsyncOpenAI | None = None
+    _cache: IEmbeddingCache | None = None
 
     @classmethod
     def _get_client(cls) -> AsyncOpenAI:
@@ -32,6 +33,11 @@ class AIService:
                 api_key=settings.OPENAI_API_KEY.get_secret_value()
             )
         return cls._client
+
+    @classmethod
+    def initialize_cache(cls, cache_adapter: IEmbeddingCache) -> None:
+        """Ін'єкція залежності для кешування."""
+        cls._cache = cache_adapter
 
     @classmethod
     async def analyze_text(
@@ -64,16 +70,16 @@ class AIService:
         text_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
         cache_key = f"emb:{text_hash}"
 
-        # 1. Спроба дістати з кешу
-        try:
-            cached_emb = await redis_client.get(cache_key)
-            if cached_emb:
-                # Декодуємо безпечний рядок base64 назад у байти
-                raw_bytes = base64.b64decode(cached_emb)
-                num_floats = len(raw_bytes) // 4
-                return list(struct.unpack(f"{num_floats}f", raw_bytes))
-        except Exception as e:
-            logger.warning(f"Помилка читання кешу Redis для embedding: {e}")
+        # 1. Спроба дістати з кешу (через абстракцію)
+        if cls._cache:
+            try:
+                cached_emb = await cls._cache.get_embedding(cache_key)
+                if cached_emb:
+                    raw_bytes = base64.b64decode(cached_emb)
+                    num_floats = len(raw_bytes) // 4
+                    return list(struct.unpack(f"{num_floats}f", raw_bytes))
+            except Exception as e:
+                logger.warning(f"Помилка читання кешу для embedding: {e}")
 
         # 2. Якщо в кеші немає — робимо запит до OpenAI
         client = cls._get_client()
@@ -84,13 +90,13 @@ class AIService:
             embedding = response.data[0].embedding
 
             # 3. Зберігаємо результат у кеш
-            try:
-                # Пакуємо в бінарник і кодуємо в base64 рядок для сумісності з Redis decode_responses=True
-                packed_emb = struct.pack(f"{len(embedding)}f", *embedding)
-                b64_emb = base64.b64encode(packed_emb).decode("ascii")
-                await redis_client.setex(cache_key, 2592000, b64_emb)
-            except Exception as e:
-                logger.warning(f"Помилка запису кешу Redis для embedding: {e}")
+            if cls._cache:
+                try:
+                    packed_emb = struct.pack(f"{len(embedding)}f", *embedding)
+                    b64_emb = base64.b64encode(packed_emb).decode("ascii")
+                    await cls._cache.set_embedding(cache_key, b64_emb, 2592000)
+                except Exception as e:
+                    logger.warning(f"Помилка запису кешу для embedding: {e}")
 
             return embedding
 

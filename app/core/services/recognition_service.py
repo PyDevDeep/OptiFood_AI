@@ -5,6 +5,7 @@ from app.core.ports.food_search import (
     IExternalFoodClient,
     IFoodCache,
     IFuzzyIndex,
+    IProductProvider,
     IVectorStore,
 )
 from app.core.ports.parsing import IParsingRuleProvider
@@ -25,18 +26,18 @@ class TextRecognitionPipeline:
         fuzzy_index: IFuzzyIndex,
         vector_store: IVectorStore,
         rule_provider: IParsingRuleProvider,
+        product_provider: IProductProvider,
     ):
         self.cache = cache
         self.fuzzy_index = fuzzy_index
         self.vector_store = vector_store
         self.rule_provider = rule_provider
+        self.product_provider = product_provider
 
-    async def execute(self, uow, text: str, user_language: str) -> list[FoodItemDTO]:
-        # Отримуємо правила через порт
+    async def execute(self, text: str, user_language: str) -> list[FoodItemDTO]:
         rules = self.rule_provider.get_rules(user_language)
 
         try:
-            # Передаємо правила в доменний сервіс
             parsed_data = FoodParserPipeline.parse_simple_query(
                 text, locale=user_language, rules=rules
             )
@@ -56,7 +57,7 @@ class TextRecognitionPipeline:
         items, embedding = None, None
 
         if not is_complex:
-            # 1. Швидкий кеш (L1) через інтерфейс
+            # L1 — Redis Cache
             cached_result = await self.cache.get_cached_food(search_query)
             if cached_result is not None:
                 if len(cached_result) == 0:
@@ -64,10 +65,10 @@ class TextRecognitionPipeline:
                 FoodItemMapper.apply_parsed_amounts(cached_result, parsed_data)
                 return cached_result
 
-            # 2. Локальна БД (Fuzzy Search) через інтерфейс
+            # L2 — Fuzzy Local DB
             fuzzy_match_id = self.fuzzy_index.search(search_query)
             if fuzzy_match_id:
-                db_product = await uow.products.get_product_by_id(fuzzy_match_id)
+                db_product = await self.product_provider.get_by_id(fuzzy_match_id)
                 if db_product:
                     items = [
                         FoodItemMapper.convert_db_product_to_item(
@@ -80,20 +81,16 @@ class TextRecognitionPipeline:
                     await self.cache.set_cached_food(search_query, [base_item])
                     return items
 
-            # 3. Векторний пошук через інтерфейс
-        embedding = await AIService.generate_embedding(search_query)
-        if embedding:
-            # Використовуємо правильну змінну embedding
-            clean_vector_dto = await self.vector_store.search_food(embedding)
+            # L3 — Vector DB / Pinecone
+            embedding = await AIService.generate_embedding(search_query)
+            if embedding:
+                clean_vector_dto = await self.vector_store.search_food(embedding)
+                if clean_vector_dto:
+                    items = [clean_vector_dto]
+                    await self.cache.set_cached_food(search_query, items)
+                    return items
 
-            if clean_vector_dto:
-                # Векторна БД повернула готовий DTO. Ніяких конвертерів.
-                # Пакуємо в список, кешуємо і повертаємо
-                items = [clean_vector_dto]
-                await self.cache.set_cached_food(search_query, items)
-                return items
-
-        # 4. LLM Fallback
+        # L4 — LLM Fallback
         items = await analyze_food_text(text, user_language=user_language)
         if not items:
             if not is_complex:
@@ -125,18 +122,22 @@ class TextRecognitionPipeline:
 
 
 class ImageRecognitionPipeline:
-    def __init__(self, external_client: IExternalFoodClient):
+    def __init__(
+        self,
+        external_client: IExternalFoodClient,
+        product_provider: IProductProvider,
+    ):
         self.external_client = external_client
+        self.product_provider = product_provider
 
-    # Повертаємо типізований OrchestratorResult замість сирого dict
-    async def execute(self, uow, image_bytes: bytes, user_language: str):
-        from app.schemas.food import OrchestratorResult  # Локально або глобально
+    async def execute(self, image_bytes: bytes, user_language: str):
+        from app.schemas.food import OrchestratorResult
 
         raw_barcode = await asyncio.to_thread(detect_barcode, image_bytes)
         barcode = raw_barcode.strip() if raw_barcode else None
 
         if barcode:
-            local_product = await uow.products.get_real_product_by_barcode(barcode)
+            local_product = await self.product_provider.get_by_barcode(barcode)
             if local_product:
                 item_dto = FoodItemMapper.convert_db_product_to_item(
                     local_product, None
@@ -145,7 +146,6 @@ class ImageRecognitionPipeline:
                     barcode_found=True, barcode=barcode, product=item_dto
                 )
 
-            # Домен просто викликає порт і отримує готовий DTO
             clean_product_dto = await self.external_client.fetch_product(barcode)
             if clean_product_dto:
                 return OrchestratorResult(
@@ -154,7 +154,6 @@ class ImageRecognitionPipeline:
 
         items = await analyze_food_image(image_bytes, user_language)
         if not items:
-            # Якщо штрих-код був на фото, але OFF його не знає, а Vision AI не бачить їжу
             if barcode:
                 raise RecognitionFailedError("barcode_not_found")
             raise RecognitionFailedError("vision_recognition-failed")

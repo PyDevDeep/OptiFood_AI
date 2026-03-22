@@ -1,5 +1,16 @@
-from app.core.constants import ATWATER_ERROR_MARGIN, STANDARD_METRIC_UNITS
+import logging
+from typing import Optional
+
+from app.core.constants import (
+    ATWATER_ERROR_MARGIN,
+    ATWATER_MULTIPLIERS,
+    MAX_CALORIES_PER_100G,
+    MAX_MACROS_SUM_PER_100G,
+    STANDARD_METRIC_UNITS,
+)
 from app.schemas.food import FoodItemDTO
+
+logger = logging.getLogger(__name__)
 
 
 class NutritionCalculator:
@@ -37,7 +48,6 @@ class NutritionCalculator:
 
     @staticmethod
     def validate_atwater(item: FoodItemDTO | dict) -> bool:
-        # Адаптація методу для підтримки DTO
         if isinstance(item, dict):
             cal = float(item.get("calories_per_100g", 0))
             prot = float(item.get("protein_per_100g", 0))
@@ -63,3 +73,48 @@ class NutritionCalculator:
             return False
 
         return True
+
+    @staticmethod
+    def sanitize_dto(dto: FoodItemDTO) -> Optional[FoodItemDTO]:
+        """
+        Єдина точка антигалюцинатора для обох pipeline (text та vision).
+
+        Дворівнева валідація згідно з архітектурним планом:
+          Рівень 1 — фізичні ліміти: якщо сума макросів > 105г/100г або
+                     калорійність > 950 ккал — продукт фізично неможливий,
+                     повертаємо None (відкидаємо).
+          Рівень 2 — формула Атватера: якщо відхилення > 30% —
+                     перераховуємо calories_per_100g за формулою.
+                     Продукт НЕ відкидається, макроси вважаємо достовірними.
+
+        Повертає виправлений DTO або None якщо порушено фізичні межі.
+        Логіка перерахунку більше не дублюється в skills.
+        """
+        total_macros = dto.protein_per_100g + dto.fat_per_100g + dto.carbs_per_100g
+
+        # Рівень 1: фізичні межі — hard reject
+        if (
+            total_macros > MAX_MACROS_SUM_PER_100G
+            or dto.calories_per_100g > MAX_CALORIES_PER_100G
+        ):
+            logger.error(
+                f"❌ LLM Hallucination [physical limits]: '{dto.name}' — "
+                f"macros sum={total_macros:.1f}g, kcal={dto.calories_per_100g:.1f}. Discarded."
+            )
+            return None
+
+        # Рівень 2: Atwater — soft fix
+        if not NutritionCalculator.validate_atwater(dto):
+            corrected_cal = round(
+                (dto.protein_per_100g * ATWATER_MULTIPLIERS["protein"])
+                + (dto.fat_per_100g * ATWATER_MULTIPLIERS["fat"])
+                + (dto.carbs_per_100g * ATWATER_MULTIPLIERS["carbs"]),
+                1,
+            )
+            logger.warning(
+                f"⚠️ Atwater discrepancy for '{dto.name}': "
+                f"declared={dto.calories_per_100g:.1f} → corrected={corrected_cal:.1f} kcal."
+            )
+            dto.calories_per_100g = corrected_cal
+
+        return dto

@@ -87,9 +87,19 @@ class TestQuotaMiddleware:
     async def test_quota_free_within_limits(
         self, mock_redis, mock_handler, mock_message
     ):
-        """Перевіряє, що безкоштовний юзер з квотою пропускається далі."""
-        # Імітуємо, що він використав лише 5 запитів
-        mock_redis.incr.return_value = 5
+        """Перевіряє, що безкоштовний юзер в межах лімітів проходить далі."""
+        pipe_mock = AsyncMock()
+        pipe_mock.__aenter__.return_value = pipe_mock
+        pipe_mock.__aexit__.return_value = None
+
+        # Для test_quota_free_within_limits:
+        pipe_mock.execute.return_value = [5, True]
+        # АБО для test_quota_free_exceeds_limits:
+        # pipe_mock.execute.return_value = [limit + 1, True]
+
+        # КРИТИЧНИЙ ФІКС: pipeline - це MagicMock, а не AsyncMock
+        mock_redis.pipeline = MagicMock(return_value=pipe_mock)
+
         middleware = QuotaMiddleware(redis=mock_redis)
         user_mock = MagicMock()
         user_mock.is_premium = False
@@ -97,7 +107,7 @@ class TestQuotaMiddleware:
         result = await middleware(mock_handler, mock_message, {"user": user_mock})
 
         assert result == "handler_called"
-        mock_redis.incr.assert_called_once()
+        pipe_mock.incr.assert_called_once()
         mock_handler.assert_called_once()
 
     @pytest.mark.asyncio
@@ -106,13 +116,23 @@ class TestQuotaMiddleware:
     ):
         """Перевіряє блокування безкоштовного юзера, коли він перевищив квоту."""
         limit = FREE_TIER_QUOTAS["text"]
-        # Імітуємо перевищення ліміту на 1
-        mock_redis.incr.return_value = limit + 1
+
+        pipe_mock = AsyncMock()
+        pipe_mock.__aenter__.return_value = pipe_mock
+        pipe_mock.__aexit__.return_value = None
+
+        # Для test_quota_free_within_limits:
+        # pipe_mock.execute.return_value = [5, True]
+        # АБО для test_quota_free_exceeds_limits:
+        pipe_mock.execute.return_value = [limit + 1, True]
+
+        # КРИТИЧНИЙ ФІКС: pipeline - це MagicMock, а не AsyncMock
+        mock_redis.pipeline = MagicMock(return_value=pipe_mock)
+
         middleware = QuotaMiddleware(redis=mock_redis)
         user_mock = MagicMock()
         user_mock.is_premium = False
 
-        # ДОДАНО: Створюємо мок для i18n
         i18n_mock = MagicMock()
         i18n_mock.get.return_value = "Mocked translated string"
 

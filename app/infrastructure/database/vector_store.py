@@ -13,7 +13,6 @@ class PineconeVectorStore(IVectorStore):
     def __init__(self, http_client: httpx.AsyncClient, api_key: str, index_host: str):
         self.client = http_client
         self.api_key = api_key
-        # ЖОРСТКА ОЧИСТКА ХОСТА ВІД СМІТТЯ
         self.index_host = index_host.strip(" \"'/\r\n")
 
     async def save_food_from_dto(
@@ -50,10 +49,7 @@ class PineconeVectorStore(IVectorStore):
             matches = response.json().get("matches", [])
 
             if matches and matches[0]["score"] >= 0.75:
-                # 1. Витягуємо метадані
                 raw_match = matches[0].get("metadata", {})
-
-                # 2. Формуємо та повертаємо чистий DTO
                 return FoodItemDTO(
                     name=raw_match.get("name", "Unknown"),
                     brand=raw_match.get("brand"),
@@ -65,7 +61,6 @@ class PineconeVectorStore(IVectorStore):
                     source=raw_match.get("source", "vector_db"),
                 )
 
-            # Якщо нічого не знайдено або скор занизький
             return None
 
         except httpx.HTTPStatusError as e:
@@ -105,18 +100,30 @@ class PineconeVectorStore(IVectorStore):
         try:
             response = await self.client.post(url, headers=headers, json=payload)
             response.raise_for_status()
-            matches = response.json().get("matches", [])
-            if matches and matches[0]["score"] >= 0.75:
-                return matches[0]["metadata"]
+
+            # ФІКС: Pinecone Upsert повертає {"upsertedCount": N}, а не {"matches": [...]}.
+            # Оригінал намагався читати matches[0]["score"] — поле якого не існує,
+            # через що метод завжди повертав False і нові продукти не зберігались у Pinecone.
+            upserted_count = response.json().get("upsertedCount", 0)
+            if upserted_count > 0:
+                logger.debug(f"Pinecone upsert success: id={vector_id}")
+                return True
+
+            logger.warning(
+                f"Pinecone upsert returned upsertedCount=0 for id={vector_id}"
+            )
+            return False
+
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 429:
                 logger.error(
-                    "🚨 PINECONE RATE LIMIT (429): Перевищено квоту пошуку! Зменш навантаження."
+                    "🚨 PINECONE RATE LIMIT (429): Перевищено квоту запису! Зменш навантаження."
                 )
             else:
                 logger.error(
-                    f"Pinecone HTTP Status Error: {e.response.status_code} - {e}"
+                    f"Pinecone Upsert HTTP Status Error: {e.response.status_code} - {e}"
                 )
         except Exception as e:
-            logger.error(f"Pinecone HTTP Search Error: {e}")
+            logger.error(f"Pinecone Upsert Error: {e}")
+
         return False

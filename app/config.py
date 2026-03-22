@@ -33,6 +33,20 @@ class Settings(BaseSettings):
     POSTGRES_PORT: int = 5432
     POSTGRES_DB: str = Field(default=...)
 
+    # --- Database Connection Pool ---
+    # Рекомендації для масштабування:
+    #   API-процес (бот):  DB_POOL_SIZE=5,  DB_MAX_OVERFLOW=10
+    #   Worker-процес:     DB_POOL_SIZE=3,  DB_MAX_OVERFLOW=5
+    #   (Taskiq worker обробляє таски послідовно або з малим concurrency,
+    #    тому менший пул — достатньо і не вичерпує ліміт конектів Postgres)
+    #
+    # DB_POOL_RECYCLE=1800 гарантує що "мертві" з'єднання (скинуті
+    # Postgres/PgBouncer після idle timeout) перестворюються до того,
+    # як pool_pre_ping встигне їх виявити під навантаженням.
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+    DB_POOL_RECYCLE: int = 1800  # секунди (30 хв)
+
     # --- Redis ---
     REDIS_HOST: str = "redis"
     REDIS_PORT: int = 6379
@@ -72,5 +86,4 @@ class Settings(BaseSettings):
         return self._i18n_core
 
 
-# Ініціалізація з пригніченням помилки Pylance про відсутні аргументи
 settings = Settings()

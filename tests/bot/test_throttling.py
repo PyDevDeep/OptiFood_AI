@@ -112,7 +112,13 @@ class TestQuotaMiddleware:
         user_mock = MagicMock()
         user_mock.is_premium = False
 
-        result = await middleware(mock_handler, mock_message, {"user": user_mock})
+        # ДОДАНО: Створюємо мок для i18n
+        i18n_mock = MagicMock()
+        i18n_mock.get.return_value = "Mocked translated string"
+
+        result = await middleware(
+            mock_handler, mock_message, {"user": user_mock, "i18n": i18n_mock}
+        )
 
         # Мідлвар має перервати обробку (повернути None)
         assert result is None

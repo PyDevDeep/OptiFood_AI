@@ -26,14 +26,7 @@ class TextNormalizer:
 
     def _get_lemmatizer_en(self) -> WordNetLemmatizer:
         """Лінива ініціалізація англійського лематизатора та завантаження NLTK."""
-        if not self._nltk_downloaded:
-            try:
-                nltk.data.find("corpora/wordnet")
-            except LookupError:
-                nltk.download("wordnet", quiet=True)
-                nltk.download("omw-1.4", quiet=True)
-            self._nltk_downloaded = True
-
+        """Лінива ініціалізація без завантаження в рантаймі."""
         if self._lemmatizer_en is None:
             self._lemmatizer_en = WordNetLemmatizer()
         return self._lemmatizer_en

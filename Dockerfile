@@ -25,6 +25,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
+# Завантажуємо дані NLTK у системну папку під час збірки
+RUN python -m nltk.downloader wordnet omw-1.4 -d /usr/local/share/nltk_data
+
+# Встановлюємо змінну оточення, щоб NLTK знав, де шукати дані
+ENV NLTK_DATA=/usr/local/share/nltk_data
 # 5. Копіюємо код
 COPY . .
 

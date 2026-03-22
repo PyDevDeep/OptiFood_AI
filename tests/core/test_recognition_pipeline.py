@@ -190,16 +190,24 @@ class TestImageRecognitionPipeline:
         mock_to_thread.return_value = "987654321"
         mock_uow.products.get_real_product_by_barcode.return_value = None
 
-        mock_external_client.fetch_raw_product.return_value = {
-            "product_name_uk": "Снікерс",
-            "nutriments": {"energy-kcal_100g": 500},
-        }
+        # ВИПРАВЛЕНО: Мокаємо новий метод та повертаємо чистий DTO, як цього вимагає IExternalFoodClient
+        mock_external_client.fetch_product.return_value = FoodItemDTO(
+            name="Снікерс",
+            brand="Mars",
+            calories_per_100g=500.0,
+            protein_per_100g=0.0,
+            fat_per_100g=0.0,
+            carbs_per_100g=0.0,
+            source="openfoodfacts",
+        )
 
+        # Тепер image_pipeline отримає правильний DTO і Pydantic не впаде
         result = await image_pipeline.execute(mock_uow, b"fake_bytes", "uk")
 
+        # Додамо перевірки для впевнености
         assert result.barcode_found is True
         assert result.product.name == "Снікерс"
-        assert result.product.source == "openfoodfacts"
+        assert result.product.calories_per_100g == 500.0
 
     @pytest.mark.asyncio
     @patch("app.core.services.recognition_service.asyncio.to_thread")

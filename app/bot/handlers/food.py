@@ -476,48 +476,19 @@ async def process_edit_meal_weight_text(
             user.id, item_id, new_weight
         )
 
-        lines = [i18n.get("meal-updated"), ""]
-        for item in updated_meal.items:
-            lines.append(
-                i18n.get(
-                    "meal-item-row",
-                    name=item.name,
-                    weight=item.weight,
-                    cal=item.cal,
-                    prot=item.prot,
-                    fat=item.fat,
-                    carb=item.carb,
-                )
-            )
-
-        lines.append("")
-        lines.append(
-            i18n.get(
-                "total-per-meal",
-                cals=updated_meal.total_calories,
-                prot=updated_meal.total_protein,
-                fat=updated_meal.total_fat,
-                carb=updated_meal.total_carbs,
-            )
-        )
-
-        from app.bot.keyboards.inline import get_edit_meal_keyboard
-
-        keyboard = get_edit_meal_keyboard(
-            [item.model_dump() for item in updated_meal.items],
-            _get=i18n.get,
-            locale=i18n.locale,
+        text, keyboard = UIBuilder.build_updated_meal_response(
+            updated_meal, i18n.get, i18n.locale
         )
 
         if target_msg_id:
             await bot.edit_message_text(
-                text="\n".join(lines),
+                text=text,
                 chat_id=message.chat.id,
                 message_id=target_msg_id,
                 reply_markup=keyboard,
             )
         else:
-            await message.answer("\n".join(lines), reply_markup=keyboard)
+            await message.answer(text, reply_markup=keyboard)
 
     except DomainError as e:
         try:

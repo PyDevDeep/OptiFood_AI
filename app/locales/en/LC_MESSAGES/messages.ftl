@@ -98,7 +98,7 @@ error-no-items = ❌ No products found in your request.
 error-timeout = ⏳ System overloaded. Please try again in a minute.
 error-voice-too-long = ⚠️ Voice message is too long.
 error-data-integrity = ❌ Data integrity error. Please contact support.
-error-internal_error = ⚙️ Technical error occurred. We are already working on a fix.
+error-internal-error = ⚙️ Technical error occurred. We are already working on a fix.
 error-unknown = ❌ An unknown error occurred.
 
 ## --- Section: Keyboards ---
@@ -120,3 +120,9 @@ kb-correct-products = 🔄 Correct product
 
 fallback-brand-ai = 🤖 AI
 fallback-unknown-product = ❓ Unknown product
+
+## --- Section: Subscriptions ---
+quota-exceeded = ❌ Limit reached. You've used { $limit } of { $limit } attempts for this content type.
+    
+    💳 Upgrade to Premium to remove limits.
+kb-buy-premium = 💎 Buy Premium

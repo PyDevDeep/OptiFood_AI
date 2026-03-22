@@ -19,7 +19,7 @@ class IFuzzyIndex(ABC):
 
 class IVectorStore(ABC):
     @abstractmethod
-    async def search_food(self, query_embedding: list[float]) -> dict | None: ...
+    async def search_food(self, query_embedding: list[float]) -> FoodItemDTO | None: ...
 
     @abstractmethod
     async def save_food_from_dto(
@@ -29,4 +29,6 @@ class IVectorStore(ABC):
 
 class IExternalFoodClient(ABC):
     @abstractmethod
-    async def fetch_raw_product(self, barcode: str) -> dict | None: ...
+    async def fetch_product(
+        self, barcode: str, locale: str = "en"
+    ) -> FoodItemDTO | None: ...

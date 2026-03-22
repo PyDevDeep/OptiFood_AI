@@ -36,7 +36,7 @@ class PineconeVectorStore(IVectorStore):
 
     async def search_food(
         self, query_embedding: list[float], top_k: int = 1
-    ) -> dict | None:
+    ) -> FoodItemDTO | None:
         if not self.api_key:
             return None
 
@@ -48,8 +48,26 @@ class PineconeVectorStore(IVectorStore):
             response = await self.client.post(url, headers=headers, json=payload)
             response.raise_for_status()
             matches = response.json().get("matches", [])
+
             if matches and matches[0]["score"] >= 0.75:
-                return matches[0]["metadata"]
+                # 1. Витягуємо метадані
+                raw_match = matches[0].get("metadata", {})
+
+                # 2. Формуємо та повертаємо чистий DTO
+                return FoodItemDTO(
+                    name=raw_match.get("name", "Unknown"),
+                    brand=raw_match.get("brand"),
+                    calories_per_100g=float(raw_match.get("calories_per_100g", 0.0)),
+                    protein_per_100g=float(raw_match.get("protein_per_100g", 0.0)),
+                    fat_per_100g=float(raw_match.get("fat_per_100g", 0.0)),
+                    carbs_per_100g=float(raw_match.get("carbs_per_100g", 0.0)),
+                    grams_per_unit=float(raw_match.get("default_weight", 100.0)),
+                    source=raw_match.get("source", "vector_db"),
+                )
+
+            # Якщо нічого не знайдено або скор занизький
+            return None
+
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 429:
                 logger.error(
@@ -61,6 +79,7 @@ class PineconeVectorStore(IVectorStore):
                 )
         except Exception as e:
             logger.error(f"Pinecone HTTP Search Error: {e}")
+
         return None
 
     async def _upsert_food(

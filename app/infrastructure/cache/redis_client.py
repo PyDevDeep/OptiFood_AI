@@ -4,6 +4,7 @@ from redis.asyncio import Redis
 
 from app.config import settings
 from app.core.constants import CACHE_TTL_NEGATIVE_SEC, CACHE_TTL_SUCCESS_SEC
+from app.core.ports.cache import IEmbeddingCache
 from app.core.ports.food_search import IFoodCache
 from app.schemas.food import FoodItemDTO
 
@@ -43,3 +44,16 @@ class FoodCache(IFoodCache):
             item.model_dump() if hasattr(item, "model_dump") else item for item in items
         ]
         await self.redis.setex(key, ttl, json.dumps(serialized_items))
+
+
+class RedisEmbeddingCache(IEmbeddingCache):
+    """Реалізація кешу ембедингів на базі Redis."""
+
+    def __init__(self, redis_client: Redis):
+        self.redis = redis_client
+
+    async def get_embedding(self, key: str) -> str | None:
+        return await self.redis.get(key)
+
+    async def set_embedding(self, key: str, value: str, ttl: int) -> None:
+        await self.redis.setex(key, ttl, value)

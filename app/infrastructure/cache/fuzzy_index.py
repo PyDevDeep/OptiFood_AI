@@ -3,21 +3,34 @@ import logging
 from rapidfuzz import fuzz, process
 
 from app.core.ports.food_search import IFuzzyIndex
-from app.infrastructure.database.uow import UnitOfWork
 
 logger = logging.getLogger(__name__)
 
 
 class FuzzyProductIndex(IFuzzyIndex):
+    """
+    In-memory індекс для fuzzy-пошуку продуктів.
+
+    ФІКС: видалено залежність від UnitOfWork.
+    Інфраструктурний клас (кеш) не повинен залежати від іншого
+    інфраструктурного класу (БД). Тепер приймає вже готові дані —
+    витягування з БД виконує Composition Root (worker/tasks.py).
+    """
+
     def __init__(self, threshold: float = 85.0):
         self._index: dict[int, str] = {}
         self.threshold = threshold
 
-    async def load_from_db(self, uow: UnitOfWork, limit: int = 10000):
-        """Завантажує дані з БД. Викликається при старті застосунку."""
-        logger.info(f"Завантаження Топ-{limit} продуктів у Fuzzy Index...")
-        items = await uow.products.get_top_products_for_cache(limit=limit)
-        self._index = {item[0]: item[1].lower() for item in items}
+    def load(self, items: list[tuple[int, str]]) -> None:
+        """
+        Завантажує індекс із підготовлених даних.
+
+        Args:
+            items: список пар (product_id, product_name) —
+                   саме той формат, що повертає
+                   ProductRepository.get_top_products_for_cache()
+        """
+        self._index = {product_id: name.lower() for product_id, name in items}
         logger.info(
             f"Fuzzy Index ініціалізовано. Завантажено {len(self._index)} продуктів."
         )

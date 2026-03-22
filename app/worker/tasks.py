@@ -111,60 +111,64 @@ class FoodTaskCoordinator:
 # STARTUP EVENT — Composition Root
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
-async def worker_startup_event(state) -> None:
+async def worker_startup_event(state: Any) -> None:
     global _http_client, _aiohttp_session, _orchestrator
 
-    logger.info("Initializing HTTP connection pools...")
-    _http_client = httpx.AsyncClient(timeout=10.0)
-    _aiohttp_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=11))
+    logger.info("Initializing worker resources (Composition Root)...")
 
-    if _http_client is None or _aiohttp_session is None:
-        raise RuntimeError("Failed to initialize HTTP connection pools.")
+    # 1. Ініціалізація мережевих клієнтів
+    _http_client = httpx.AsyncClient(timeout=30.0)
+    _aiohttp_session = aiohttp.ClientSession()
 
-    logger.info("Instantiating Infrastructure Adapters...")
-    food_cache = FoodCache(redis_client=redis_client)
+    # 2. Ініціалізація інфраструктурних адаптерів
+    cache = FoodCache(redis_client)
 
-    embedding_cache = RedisEmbeddingCache(redis_client=redis_client)
-    AIService.initialize_cache(embedding_cache)
-
+    # ФІКС: Передаємо правильні аргументи для Pinecone згідно з його контрактом
     vector_store = PineconeVectorStore(
         http_client=_http_client,
         api_key=settings.PINECONE_API_KEY.get_secret_value(),
         index_host=settings.PINECONE_INDEX_HOST,
     )
-    external_client = OpenFoodFactsClient(session=_aiohttp_session)
-    fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
+
+    external_client = OpenFoodFactsClient(_aiohttp_session)
     rule_provider = FileParsingRuleProvider()
 
-    # IProductProvider: ізольований адаптер для fuzzy L2-fallback без зовнішнього UoW
-    product_provider = AsyncProductProvider(session_factory=AsyncSessionLocal)
+    # НОВИЙ АДАПТЕР: ізольоване читання з БД без утримання транзакцій
+    product_provider = AsyncProductProvider(AsyncSessionLocal)
+
+    # 3. Ініціалізація Fuzzy Index (Без протікання UoW у кеш)
+    fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
 
     logger.info("Warming up FuzzyProductIndex (Rapidfuzz) from DB...")
     async with UnitOfWork(AsyncSessionLocal) as uow:
-        await fuzzy_index.load_from_db(uow)
+        # Транзакція відкрита тільки для отримання даних
+        raw_products = await uow.products.get_top_products_for_cache(
+            limit=settings.FUZZY_CACHE_LIMIT
+        )
+    # З'єднання повернуто в пул. Індекс будується в пам'яті безпечно.
+    fuzzy_index.load(raw_products)
 
-    logger.info("Assembling Domain Pipelines and Orchestrator...")
+    # 4. Збірка доменних пайплайнів (DI)
     text_pipeline = TextRecognitionPipeline(
-        cache=food_cache,
+        cache=cache,
         fuzzy_index=fuzzy_index,
         vector_store=vector_store,
         rule_provider=rule_provider,
-        product_provider=product_provider,  # новий порт
+        product_provider=product_provider,
     )
+
     image_pipeline = ImageRecognitionPipeline(
-        external_client=external_client, product_provider=product_provider
+        external_client=external_client,
+        product_provider=product_provider,
     )
 
+    # 5. Ініціалізація єдиного фасаду
     _orchestrator = FoodOrchestrator(
-        text_pipeline=text_pipeline, image_pipeline=image_pipeline
+        text_pipeline=text_pipeline,
+        image_pipeline=image_pipeline,
     )
 
-    logger.info("Warming up NLP models (pymorphy3)...")
-    from app.core.skills.text_normalizer import normalizer
-
-    normalizer.normalize("тест", "uk")
-
-    logger.info("Worker is fully warmed up and Composition Root is ready.")
+    logger.info("Worker resources initialized successfully.")
 
 
 # ==========================================

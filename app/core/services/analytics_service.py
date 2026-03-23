@@ -1,13 +1,14 @@
 from datetime import datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.exceptions import DomainError
+from app.core.ports.uow import IUnitOfWork
 
 
 class AnalyticsService:
     """Бізнес-логіка аналітики. Жодного ORM."""
 
-    def __init__(self, uow):
+    def __init__(self, uow: IUnitOfWork):
         self.uow = uow
 
     async def get_daily_statistics(self, telegram_id: int) -> dict:
@@ -17,11 +18,15 @@ class AnalyticsService:
 
         goal = getattr(user, "daily_calorie_goal", 2000) or 2000
 
-        # 1. Беремо часовий пояс користувача (з fallback на UTC)
+        # 1. Беремо часовий пояс користувача (з fallback на UTC).
+        # ZoneInfoNotFoundError/KeyError — єдині очікувані винятки при невалідному
+        # рядку часового поясу (напр. пошкоджений запис у БД).
+        # Broad `except Exception` замінено: він міг проковтнути KeyboardInterrupt
+        # та SystemExit, маскуючи системні сигнали завершення процесу.
         user_tz_str = getattr(user, "timezone", "UTC") or "UTC"
         try:
             user_tz = ZoneInfo(user_tz_str)
-        except Exception:
+        except (KeyError, ZoneInfoNotFoundError):
             user_tz = ZoneInfo("UTC")
 
         # 2. Визначаємо поточний час саме в локації користувача

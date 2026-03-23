@@ -19,10 +19,20 @@ class FoodCache(IFoodCache):
     def __init__(self, redis_client: Redis):
         self.redis = redis_client
 
-    async def get_cached_food(self, text: str) -> list[FoodItemDTO] | None:
-        normalized_text = " ".join(text.lower().split())
-        key = f"food_cache:{normalized_text}"
+    @staticmethod
+    def _build_key(text: str) -> str:
+        # DRY FIX: побудова ключа винесена в єдиний приватний метод.
+        # Раніше ідентична нормалізація `" ".join(text.lower().split())`
+        # дублювалась у get_cached_food та set_cached_food.
+        #
+        # ВАЖЛИВО: TextRecognitionPipeline передає в cache вже нормалізований
+        # search_query (результат normalizer.normalize()). FoodCache не повторює
+        # нормалізацію — він лише будує ключ. Відповідальність за нормалізацію
+        # тексту перед кешуванням залишається на стороні pipeline.
+        return f"food_cache:{text}"
 
+    async def get_cached_food(self, text: str) -> list[FoodItemDTO] | None:
+        key = self._build_key(text)
         cached_data = await self.redis.get(key)
         if cached_data:
             raw_items = json.loads(cached_data)
@@ -32,9 +42,7 @@ class FoodCache(IFoodCache):
     async def set_cached_food(
         self, text: str, items: list[FoodItemDTO], is_negative: bool = False
     ) -> None:
-        normalized_text = " ".join(text.lower().split())
-        key = f"food_cache:{normalized_text}"
-
+        key = self._build_key(text)
         ttl = (
             CACHE_TTL_NEGATIVE_SEC
             if is_negative or not items

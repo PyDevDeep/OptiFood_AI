@@ -3,6 +3,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from functools import partial
 from logging.handlers import RotatingFileHandler
 
 import sentry_sdk
@@ -16,8 +17,6 @@ from fastapi import FastAPI, HTTPException, Request
 from redis.asyncio import Redis
 
 from app.bot.handlers.admin import admin_router
-
-# Імпорти роутерів та мідлварів
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.errors import router as errors_router
 from app.bot.handlers.food import router as food_router
@@ -31,6 +30,7 @@ from app.core.services.nutrition_service import MealService
 from app.core.services.user_service import UserService
 from app.infrastructure.cache.redis_client import redis_client
 from app.infrastructure.database.session import AsyncSessionLocal
+from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 
 # Створюємо папку логів програмно (захист від помилок монтування)
@@ -39,11 +39,10 @@ if not os.path.exists(log_dir):
     os.makedirs(log_dir, exist_ok=True)
 
 
-# ДОДАЄМО НАЛАШТУВАННЯ ЛОГЕРА
 def setup_logging():
     root_logger = logging.getLogger()
 
-    # ФІКС: Запобігаємо дублюванню обробників
+    # Запобігаємо дублюванню обробників
     if root_logger.handlers:
         return
 
@@ -53,7 +52,6 @@ def setup_logging():
         "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
 
-    # Обробник для файлу
     file_handler = RotatingFileHandler(
         f"{log_dir}/optifood.log",
         maxBytes=5 * 1024 * 1024,
@@ -62,22 +60,18 @@ def setup_logging():
     )
     file_handler.setFormatter(log_formatter)
 
-    # Обробник для консолі
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(log_formatter)
 
     root_logger.addHandler(file_handler)
     root_logger.addHandler(console_handler)
 
-    # ФІКС: Приглушуємо шумні бібліотеки незалежно від загального LOG_LEVEL
-    # Це прибере лог "urllib3.connectionpool - DEBUG" для Sentry та OpenAI
+    # Приглушуємо шумні бібліотеки незалежно від загального LOG_LEVEL
     logging.getLogger("urllib3").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.INFO)
     logging.getLogger("httpx").setLevel(logging.INFO)
     logging.getLogger("openai").setLevel(logging.INFO)
     logging.getLogger("aiogram").setLevel(logging.INFO)
-
-    # Якщо використовуєш Sentry, він теж може бути занадто активним
     logging.getLogger("sentry_sdk").setLevel(logging.WARNING)
 
 
@@ -88,9 +82,8 @@ logger = logging.getLogger(__name__)
 def before_send(event, hint):
     if "exc_info" in hint:
         exc_type, exc_value, tb = hint["exc_info"]
-        # Перевіряємо, чи це помилка 404
         if isinstance(exc_value, HTTPException) and exc_value.status_code == 404:
-            return None  # Повертаємо None, щоб Sentry ігнорував подію
+            return None
     return event
 
 
@@ -102,7 +95,7 @@ if settings.SENTRY_DSN:
         before_send=before_send,
     )
 
-# 2. ІНІЦІАЛІЗАЦІЯ БОТА ТА FSM
+# ── ІНІЦІАЛІЗАЦІЯ БОТА ТА FSM ──────────────────────────────────────────────
 bot = Bot(
     token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
@@ -114,45 +107,64 @@ storage = RedisStorage(
     data_ttl=timedelta(hours=2),
 )
 dp = Dispatcher(storage=storage)
+
+# ── COMPOSITION ROOT ────────────────────────────────────────────────────────
+# UoW-фабрика: конкретний UnitOfWork зв'язується з AsyncSessionLocal тут,
+# у єдиному місці в системі. Middleware та хендлери отримують лише IUnitOfWork.
+_uow_factory = partial(UnitOfWork, AsyncSessionLocal)
+
 _service_registry = {
     "meal_service": MealService,
     "user_service": UserService,
     "analytics_service": AnalyticsService,
 }
-# 3. РЕЄСТРАЦІЯ МІДЛВАРІВ
 
-# --- Для текстових повідомлень (Message) ---
+# ── РЕЄСТРАЦІЯ МІДЛВАРІВ ────────────────────────────────────────────────────
+
+# Для текстових повідомлень (Message)
+# ПОРЯДОК РЕЄСТРАЦІЇ КРИТИЧНИЙ: aiogram виконує outer_middleware у порядку реєстрації.
+# AntiSpamMiddleware МУСИТЬ бути першим — він відкидає спам до будь-яких DB-звернень.
+# UserContextMiddleware відкриває UoW та робить SELECT — це дорога операція,
+# яку не варто виконувати для заблокованих користувачів.
+#
+# Стек виконання (outer → inner):
+#   AntiSpamMiddleware → UserContextMiddleware → i18n → QuotaMiddleware → handler
+# 1. AntiSpam: жорсткий захист від флуду (БЕЗ звернень до БД). МАЄ БУТИ ПЕРШИМ.
+dp.message.outer_middleware(AntiSpamMiddleware(redis=redis_client))
+
+# 2. UserContext: ініціалізує UoW та юзера в БД (виконається тільки якщо AntiSpam пропустив)
 dp.message.outer_middleware(
     UserContextMiddleware(
-        session_factory=AsyncSessionLocal,
+        uow_factory=_uow_factory,
         service_registry=_service_registry,
     )
 )
 
-# Локалізація
+# 3. Локалізація
 i18n_middleware = I18nMiddleware(
     core=settings.i18n_core,
     default_locale=settings.DEFAULT_LOCALE,
 )
 i18n_middleware.setup(dispatcher=dp)
 
+# 4. Quota: перевірка лімітів (inner middleware)
 dp.message.middleware(QuotaMiddleware(redis=redis_client))
 
-# --- Для кнопок (CallbackQuery) ---
+# Для кнопок (CallbackQuery)
 dp.callback_query.outer_middleware(
     UserContextMiddleware(
-        session_factory=AsyncSessionLocal,
+        uow_factory=_uow_factory,
         service_registry=_service_registry,
     )
 )
 
-# 4. РЕЄСТРАЦІЯ РОУТЕРІВ
+# ── РЕЄСТРАЦІЯ РОУТЕРІВ ─────────────────────────────────────────────────────
 dp.include_router(errors_router)
 dp.include_router(admin_router)
 dp.include_router(common_router)
 dp.include_router(food_router)
 
-# 5. FASTAPI LIFESPAN ТА WEBHOOK
+# ── FASTAPI LIFESPAN ТА WEBHOOK ─────────────────────────────────────────────
 listener_task: asyncio.Task | None = None
 
 
@@ -165,9 +177,18 @@ async def lifespan(app: FastAPI):
 
     # 2. Ініціалізуємо інфраструктуру ТІЛЬКИ ПІСЛЯ готовності брокера
     from app.infrastructure.task_queue.taskiq_queue import TaskIQAdapter
+    from app.infrastructure.storage.local_media import LocalMediaStorage
+    from app.core.services.media_service import MediaService
+
+    # Composition Root: створюємо інстанс MediaService з конкретною реалізацією.
+    # Singleton усунено — екземпляр передається через workflow_data,
+    # а не зберііфігається у ClassVar. Заміна на S3 — лише LocalMediaStorage().
+    media_service = MediaService(LocalMediaStorage())
 
     task_queue_adapter = TaskIQAdapter()
-    dp.workflow_data.update({"task_queue": task_queue_adapter})
+    dp.workflow_data.update({
+        "media_service": media_service,
+    })
 
     # 3. Запускаємо фоновий процес Pub/Sub
     listener_task = asyncio.create_task(listen_task_results(bot, storage))
@@ -204,6 +225,7 @@ async def lifespan(app: FastAPI):
             else:
                 logger.error("All 5 webhook attempts failed. Aborting startup.")
             raise
+
     await dp.emit_startup(dispatcher=dp, bot=bot)
 
     yield

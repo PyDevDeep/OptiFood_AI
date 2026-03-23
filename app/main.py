@@ -183,12 +183,13 @@ async def lifespan(app: FastAPI):
     # Composition Root: створюємо інстанс MediaService з конкретною реалізацією.
     # Singleton усунено — екземпляр передається через workflow_data,
     # а не зберііфігається у ClassVar. Заміна на S3 — лише LocalMediaStorage().
+    task_queue_adapter = TaskIQAdapter()
     media_service = MediaService(LocalMediaStorage())
 
-    task_queue_adapter = TaskIQAdapter()
     dp.workflow_data.update({
-        "media_service": media_service,
-    })
+            "task_queue": task_queue_adapter,
+            "media_service": media_service,
+        })
 
     # 3. Запускаємо фоновий процес Pub/Sub
     listener_task = asyncio.create_task(listen_task_results(bot, storage))

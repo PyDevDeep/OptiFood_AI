@@ -8,9 +8,14 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
     1. Context & Exclusions: If the user says they DID NOT eat something, DO NOT include it.
     2. Fractions & Math: Calculate actual eaten weight for `amount`.
     3. Estimations: Realistically estimate missing weights. Note that "0.5" or "0.33" of a drink means 500 ml or 330 ml respectively.
-    4. Metrics: If unit is "г" or "мл", grams_per_unit MUST be 1.0.
-    5. Macros & Atwater Math: Provide macros strictly PER 100g. DO NOT multiply by portion weight. CRITICAL: `calories_per_100g` MUST exactly equal (`protein_per_100g` * 4) + (`carbs_per_100g` * 4) + (`fat_per_100g` * 9). Adjust values if necessary to make this math perfect.    6. Inclusions (Drinks): ALWAYS include drinks (cola, juice, alcohol, coffee, tea). Only ignore literal medicine/pills.
+    5. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion weight.
+       - For alcoholic drinks: estimate `alcohol_per_100g` (ethanol grams per 100ml). Beer ~4g, wine ~10g, vodka ~33g.
+       - For high-fiber foods (vegetables, legumes, grains): estimate `fiber_per_100g`.
+       - Leave `calories_per_100g` as your best estimate — our system will recalculate it deterministically.
+    6. Inclusions (Drinks): ALWAYS include drinks (cola, juice, alcohol, coffee, tea). Only ignore literal medicine/pills.
     7. Language (CRITICAL): The `name` field MUST be in the language for locale '{user_language}'.
+    8. Gibberish Guard (CRITICAL): If the input is random characters, gibberish, or clearly not food-related,
+       return EXACTLY: {{"items": []}}. DO NOT hallucinate food items from non-food text
     
     Structure:
     {{
@@ -22,6 +27,8 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
           "protein_per_100g": float,
           "fat_per_100g": float,
           "carbs_per_100g": float,
+          "fiber_per_100g": float,
+          "alcohol_per_100g": float,
           "amount": float,
           "unit": "string (strictly use local metric: 'г'/'мл'/'шт' for uk, 'g'/'ml'/'pcs' for en)",
           "grams_per_unit": float
@@ -47,19 +54,24 @@ NUTRITION_VISION_PROMPT = inspect.cleandoc("""
         - If the food is half-eaten, estimate ONLY the remaining portion.
     3. Weight & Units: `unit`="г" or "мл" -> `amount` is total weight, `grams_per_unit`=1.0. If `unit`="шт" -> `amount` is count, `grams_per_unit` is weight of 1 piece.
     4. Macros: Provide macros strictly PER 100g. DO NOT multiply by portion size.
+       - For alcoholic drinks visible in image: estimate `alcohol_per_100g`.
+       - For high-fiber foods: estimate `fiber_per_100g`.
+       - Leave `calories_per_100g` as your best estimate — our system recalculates it deterministically.
     5. Output Language (CRITICAL): ALL values in the `name` field MUST be translated into the language for locale '{user_language}'.
     
     EXAMPLE INPUT: A plate with a 150g steak, 200g of Greek salad, and a small bowl of BBQ sauce.
-    EXAMPLE OUTPUT (Note: The names below are in English for structural reference, but YOUR names MUST be in '{user_language}'):
+    EXAMPLE OUTPUT (Note: names below are in English for structural reference, but YOUR names MUST be in '{user_language}'):
         {{
             "items": [
                 {{
-                    "name": "Beef Steak", 
+                    "name": "Beef Steak",
                     "brand": "AI Vision Estimate",
                     "calories_per_100g": 250.0,
                     "protein_per_100g": 26.0,
                     "fat_per_100g": 15.0,
                     "carbs_per_100g": 0.0,
+                    "fiber_per_100g": 0.0,
+                    "alcohol_per_100g": 0.0,
                     "amount": 150.0,
                     "unit": "г",
                     "grams_per_unit": 1.0
@@ -71,6 +83,8 @@ NUTRITION_VISION_PROMPT = inspect.cleandoc("""
                     "protein_per_100g": 3.5,
                     "fat_per_100g": 7.5,
                     "carbs_per_100g": 5.0,
+                    "fiber_per_100g": 2.0,
+                    "alcohol_per_100g": 0.0,
                     "amount": 200.0,
                     "unit": "г",
                     "grams_per_unit": 1.0
@@ -82,6 +96,8 @@ NUTRITION_VISION_PROMPT = inspect.cleandoc("""
                     "protein_per_100g": 1.0,
                     "fat_per_100g": 0.5,
                     "carbs_per_100g": 35.0,
+                    "fiber_per_100g": 0.5,
+                    "alcohol_per_100g": 0.0,
                     "amount": 30.0,
                     "unit": "г",
                     "grams_per_unit": 1.0
@@ -94,23 +110,20 @@ FINAL REMINDER: Return ONLY valid JSON.
 # ==========================================
 # 1. RATE LIMITS ТА КВОТИ (User Management)
 # ==========================================
-# Антиспам: мінімальний інтервал між повідомленнями (сек)
 ANTI_SPAM_RATE_LIMIT = 2.0
 
-# Денні ліміти для Free-користувачів
 FREE_TIER_QUOTAS = {
-    "text": 50,  # Текстові запити
-    "voice": 10,  # Розшифровка голос-в-текст
-    "photo": 3,  # Аналіз зображень (найдорожчий токен)
+    "text": 50,
+    "voice": 10,
+    "photo": 3,
 }
+
 # ==========================================
 # 2. ТАСКИ ТА КЕШУВАННЯ (Infrastructure)
 # ==========================================
-# Час життя кешу в Redis (сек)
-CACHE_TTL_SUCCESS_SEC = 86400  # 24 години для успішних відповідей
-CACHE_TTL_NEGATIVE_SEC = 950  # ~15 хв для "сміттєвих" запитів (захист від повторів)
+CACHE_TTL_SUCCESS_SEC = 86400
+CACHE_TTL_NEGATIVE_SEC = 950
 
-# Таймаути очікування результату від воркера (сек)
 TASK_TIMEOUT_TEXT = 45
 TASK_TIMEOUT_PHOTO = 60
 TASK_TIMEOUT_VOICE = 60
@@ -118,44 +131,51 @@ TASK_TIMEOUT_VOICE = 60
 # ==========================================
 # 3. БАЗА ДАНИХ ТА ВАЛІДАЦІЯ (DB Constraints)
 # ==========================================
-# Обмеження довжини рядків (SQLAlchemy String limits)
 MAX_FOOD_NAME_LENGTH = 250
 MAX_BRAND_NAME_LENGTH = 95
 
-# Глобальні межі цілей калорійності
 MIN_CALORIE_GOAL = 500
 MAX_CALORIE_GOAL = 20000
+
+# Рівень 5: мінімальна довжина назви продукту для guard clause у sanitize_dto
+# Назви коротші за 2 символи — майже завжди сміття або помилка LLM
+MIN_FOOD_NAME_LENGTH = 2
 
 # ==========================================
 # 4. ПАРСИНГ ТА NLP (Logic & Patterns)
 # ==========================================
-# Смарт-дефолт: якщо юзер ввів "яблуко 2", це 2 шт (якщо менше межі), а не 2 грами
 SMART_DEFAULT_PIECES_LIMIT = 15.0
-# Маркери крайових випадків та друкарських помилок
-FRACTION_EDGE_CASE_PATTERN = (
-    r"(?<!\d)[.,]\d+"  # Відловлює дроби без нуля попереду (".5", ",5")
-)
+FRACTION_EDGE_CASE_PATTERN = r"(?<!\d)[.,]\d+"
+
 # ==========================================
 # 5. ОДИНИЦІ ВИМІРУ ТА ПОРЦІЇ (Localization)
 # ==========================================
-# Одиниці, що потребують математичної конвертації (наприклад, x1000)
-
-# Метричні одиниці, де вага/об'єм дорівнює кількості (100г = 100 од.)
 STANDARD_METRIC_UNITS = {"г", "гр", "грам", "g", "мл", "ml"}
 
 # ==========================================
 # 6. БІОФІЗИЧНІ ЛІМІТИ (Anti-Hallucination)
 # ==========================================
-# Фізичні межі макронутриентів на 100г продукту
-MAX_MACROS_SUM_PER_100G = 105.0  # Сума БЖВ не може бути > 100г
-MAX_CALORIES_PER_100G = 950.0  # Чистий жир — це максимум (900 ккал)
+# Фізична межа: сума всіх макронутрієнтів (включаючи клітковину та алкоголь)
+# не може перевищувати 100г на 100г продукту (з допуском 5г на воду/мінерали)
+MAX_MACROS_SUM_PER_100G = 105.0
+MAX_CALORIES_PER_100G = 950.0
 
-# Коефіцієнти Етвотера для перевірки енергетичної цінності
-ATWATER_MULTIPLIERS = {"protein": 4.0, "fat": 9.0, "carbs": 4.0}
+# Коефіцієнти Атватера — повна таблиця для детермінованого розрахунку
+# protein: 4 ккал/г
+# fat: 9 ккал/г
+# carbs (net, без клітковини): 4 ккал/г
+# fiber: 2 ккал/г (частково ферментується мікробіотою, загальноприйнятий коефіцієнт)
+# alcohol: 7 ккал/г (етанол, стандарт USDA/WHO)
+ATWATER_MULTIPLIERS = {
+    "protein": 4.0,
+    "fat": 9.0,
+    "carbs": 4.0,  # застосовується до net carbs (carbs - fiber)
+    "fiber": 2.0,
+    "alcohol": 7.0,
+}
 
-# Допустиме відхилення розрахунку LLM від формули Етвотера (30%)
 ATWATER_ERROR_MARGIN = 0.30
 
-# Fuzzy Search (Rapidfuzz)
+# Fuzzy Search
 FUZZY_CACHE_LIMIT = 10000
 FUZZY_SEARCH_THRESHOLD = 85.0

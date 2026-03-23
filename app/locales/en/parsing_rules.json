@@ -21,5 +21,8 @@
     "pieces": ["pcs", "pc", "piece"]
   },
   "conversion_to_standard_units": ["l", "kg"],
-  "typo_double_letters_pattern": "gg"
+  "typo_double_letters_pattern": "gg",
+  "vowels": "aeiouy",
+  "min_food_name_length": 2,
+  "gibberish_threshold": 1
 }

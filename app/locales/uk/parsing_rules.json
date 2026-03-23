@@ -21,5 +21,8 @@
     "pieces": ["шт", "штук"]
   },
   "conversion_to_standard_units": ["л", "кг"],
-  "typo_double_letters_pattern": "гг"
+  "typo_double_letters_pattern": "гг",
+  "vowels": "аеєиіоуюя",
+  "min_food_name_length": 2,
+  "gibberish_threshold": 1
 }

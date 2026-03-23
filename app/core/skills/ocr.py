@@ -13,7 +13,10 @@ logger = logging.getLogger(__name__)
 
 
 async def analyze_food_image(
-    image_bytes: bytes, user_language: str = settings.DEFAULT_LOCALE
+    image_bytes: bytes,
+    user_language: str = settings.DEFAULT_LOCALE,
+    vowels: str = "",
+    min_name_length: int = 2,
 ) -> list[FoodItemDTO] | None:
     """
     Аналіз фото через єдиний AIService із захистом від галюцинацій.
@@ -39,7 +42,7 @@ async def analyze_food_image(
             )  # ФІКС: було "openai_text"
 
             # 2. Антигалюцинатор — ідентична поведінка з text pipeline
-            sanitized = NutritionCalculator.sanitize_dto(dto)
+            sanitized = NutritionCalculator.sanitize_dto(dto, vowels, min_name_length)
             if sanitized is None:
                 continue  # фізичні межі порушено — відкидаємо
 

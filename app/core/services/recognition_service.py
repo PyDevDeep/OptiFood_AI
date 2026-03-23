@@ -36,6 +36,8 @@ class TextRecognitionPipeline:
 
     async def execute(self, text: str, user_language: str) -> list[FoodItemDTO]:
         rules = self.rule_provider.get_rules(user_language)
+        vowels = rules.get("vowels", "")
+        min_len = rules.get("min_food_name_length", 2)
 
         try:
             parsed_data = FoodParserPipeline.parse_simple_query(
@@ -91,7 +93,9 @@ class TextRecognitionPipeline:
                     return items
 
         # L4 — LLM Fallback
-        items = await analyze_food_text(text, user_language=user_language)
+        items = await analyze_food_text(
+            text, user_language=user_language, vowels=vowels, min_name_length=min_len
+        )
         if not items:
             if not is_complex:
                 await self.cache.set_cached_food(search_query, [], is_negative=True)
@@ -126,12 +130,19 @@ class ImageRecognitionPipeline:
         self,
         external_client: IExternalFoodClient,
         product_provider: IProductProvider,
+        rule_provider: IParsingRuleProvider,  # ДОДАНО: залежність для правил
     ):
         self.external_client = external_client
         self.product_provider = product_provider
+        self.rule_provider = rule_provider
 
     async def execute(self, image_bytes: bytes, user_language: str):
         from app.schemas.food import OrchestratorResult
+
+        # ДОДАНО: Витягуємо правила для фільтрації сміття від Vision моделі
+        rules = self.rule_provider.get_rules(user_language)
+        vowels = rules.get("vowels", "")
+        min_len = rules.get("min_food_name_length", 2)
 
         raw_barcode = await asyncio.to_thread(detect_barcode, image_bytes)
         barcode = raw_barcode.strip() if raw_barcode else None
@@ -152,10 +163,15 @@ class ImageRecognitionPipeline:
                     barcode_found=True, barcode=barcode, product=clean_product_dto
                 )
 
-        items = await analyze_food_image(image_bytes, user_language)
+        items = await analyze_food_image(
+            image_bytes,
+            user_language=user_language,
+            vowels=vowels,
+            min_name_length=min_len,
+        )
         if not items:
             if barcode:
                 raise RecognitionFailedError("barcode_not_found")
-            raise RecognitionFailedError("vision_recognition-failed")
+            raise RecognitionFailedError("vision-recognition-failed")
 
         return OrchestratorResult(barcode_found=False, barcode=barcode, items=items)

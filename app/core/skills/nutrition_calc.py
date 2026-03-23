@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 async def analyze_food_text(
-    text: str, user_language: str = settings.DEFAULT_LOCALE
+    text: str, user_language: str, vowels: str = "", min_name_length: int = 2
 ) -> list[FoodItemDTO] | None:
     prompt = NUTRITION_TEXT_PROMPT.format(text=text, user_language=user_language)
     data = await AIService.analyze_text(prompt=prompt)
@@ -29,7 +29,7 @@ async def analyze_food_text(
 
             # 2. Антигалюцинатор — вся логіка в NutritionCalculator.sanitize_dto
             #    Скіл не містить математики макронутриєнтів (Domain Leakage усунено)
-            sanitized = NutritionCalculator.sanitize_dto(dto)
+            sanitized = NutritionCalculator.sanitize_dto(dto, vowels, min_name_length)
             if sanitized is None:
                 continue  # фізичні межі порушено — відкидаємо
 

@@ -160,6 +160,7 @@ async def worker_startup_event(state: Any) -> None:
     image_pipeline = ImageRecognitionPipeline(
         external_client=external_client,
         product_provider=product_provider,
+        rule_provider=rule_provider,
     )
 
     # 5. Ініціалізація єдиного фасаду

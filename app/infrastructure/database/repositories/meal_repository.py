@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.infrastructure.database.models import Meal, MealItem, Product
-from app.schemas.food import ItemUpdateContextDTO, MacrosDeltaDTO, MealCreateDTO
+from app.schemas.food import ItemUpdateContextDTO, MealCreateDTO
 
 
 class MealRepository:
@@ -33,18 +33,24 @@ class MealRepository:
         return ItemUpdateContextDTO(
             meal_id=meal_item.meal_id,
             food_name=meal_item.food_name,
+            # Мапимо старі значення порції
             old_cal=meal_item.calculated_calories,
             old_prot=meal_item.calculated_protein,
             old_fat=meal_item.calculated_fat,
             old_carb=meal_item.calculated_carbs,
+            old_fiber=getattr(meal_item, "calculated_fiber", 0.0),
+            old_alcohol=getattr(meal_item, "calculated_alcohol", 0.0),
+            # Мапимо еталонні значення з Product
             product_cal=product.calories_per_100g,
             product_prot=product.protein_per_100g,
             product_fat=product.fat_per_100g,
             product_carb=product.carbs_per_100g,
+            product_fiber=getattr(product, "fiber_per_100g", 0.0),
+            product_alcohol=getattr(product, "alcohol_per_100g", 0.0),
         )
 
     async def apply_weight_update(
-        self, item_id: int, meal_id: int, new_item_macros: dict, deltas: MacrosDeltaDTO
+        self, item_id: int, meal_id: int, new_item_macros: dict, deltas: dict
     ) -> None:
         await self.session.execute(
             update(MealItem)
@@ -55,6 +61,8 @@ class MealRepository:
                 calculated_protein=new_item_macros["prot"],
                 calculated_fat=new_item_macros["fat"],
                 calculated_carbs=new_item_macros["carb"],
+                calculated_fiber=new_item_macros.get("fiber", 0.0),
+                calculated_alcohol=new_item_macros.get("alcohol", 0.0),
             )
         )
 
@@ -62,17 +70,16 @@ class MealRepository:
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
-                total_calories=Meal.total_calories + deltas.cal,
-                total_protein=Meal.total_protein + deltas.prot,
-                total_fat=Meal.total_fat + deltas.fat,
-                total_carbs=Meal.total_carbs + deltas.carb,
+                total_calories=Meal.total_calories + deltas["cal"],
+                total_protein=Meal.total_protein + deltas["prot"],
+                total_fat=Meal.total_fat + deltas["fat"],
+                total_carbs=Meal.total_carbs + deltas["carb"],
             )
         )
 
     async def get_daily_totals(
         self, internal_user_id: int, start_utc: datetime, end_utc: datetime
     ) -> dict:
-        """Агрегує макроси за абсолютний діапазон часу. Використовує індекси."""
         stmt = (
             select(
                 func.sum(Meal.total_calories).label("cal"),
@@ -81,27 +88,25 @@ class MealRepository:
                 func.sum(Meal.total_carbs).label("carb"),
             )
             .where(Meal.user_id == internal_user_id)
-            # SARGable запит: база використає ix_meals_date
             .where(Meal.date >= start_utc)
             .where(Meal.date < end_utc)
         )
         row = (await self.session.execute(stmt)).first()
 
         if not row or row.cal is None:
-            return {"cal": 0.0, "prot": 0.0, "fat": 0.0, "carb": 0.0}
+            return {"cal": 0, "prot": 0, "fat": 0, "carb": 0}
 
         return {
-            "cal": float(row.cal),
-            "prot": float(row.prot),
-            "fat": float(row.fat),
-            "carb": float(row.carb),
+            "cal": round(row.cal, 1),
+            "prot": round(row.prot, 1),
+            "fat": round(row.fat, 1),
+            "carb": round(row.carb, 1),
         }
 
     async def create_meal_with_items(self, meal_dto: MealCreateDTO) -> Meal:
         """Тільки CRUD. Приймає типізований DTO."""
         new_meal = Meal(
             user_id=meal_dto.user_id,
-            # Явно встановлюємо час у UTC на рівні додатку
             date=datetime.now(timezone.utc),
             total_calories=meal_dto.total_calories,
             total_protein=meal_dto.total_protein,
@@ -109,8 +114,6 @@ class MealRepository:
             total_carbs=meal_dto.total_carbs,
         )
         self.session.add(new_meal)
-
-        # Використовуємо flush, щоб отримати new_meal.id для зв'язку з items
         await self.session.flush()
 
         for item in meal_dto.items:
@@ -123,42 +126,36 @@ class MealRepository:
                 calculated_protein=item.protein,
                 calculated_fat=item.fat,
                 calculated_carbs=item.carbs,
+                calculated_fiber=item.fiber,  # нове поле
+                calculated_alcohol=item.alcohol,  # нове поле
             )
             self.session.add(meal_item)
 
         await self.session.flush()
-        # Тепер get_full_meal поверне об'єкт, який вже має дату в Python-контексті
         return await self.get_full_meal(new_meal.id)
 
     async def get_full_meal(self, meal_id: int) -> Meal:
-        """Повертає ORM-сутність Meal з підвантаженими items."""
         stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
         return (await self.session.execute(stmt)).scalar_one()
 
-    async def remove_item(
-        self, item_id: int, meal_id: int, deltas: MacrosDeltaDTO
-    ) -> None:
-        """Видаляє продукт і віднімає його макроси від загального прийому їжі."""
+    async def remove_item(self, item_id: int, meal_id: int, deltas: dict) -> None:
         await self.session.execute(delete(MealItem).where(MealItem.id == item_id))
 
-        # Використовуємо func.greatest для захисту від від'ємних значень
         await self.session.execute(
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
-                total_calories=func.greatest(0.0, Meal.total_calories - deltas.cal),
-                total_protein=func.greatest(0.0, Meal.total_protein - deltas.prot),
-                total_fat=func.greatest(0.0, Meal.total_fat - deltas.fat),
-                total_carbs=func.greatest(0.0, Meal.total_carbs - deltas.carb),
+                total_calories=func.greatest(0.0, Meal.total_calories - deltas["cal"]),
+                total_protein=func.greatest(0.0, Meal.total_protein - deltas["prot"]),
+                total_fat=func.greatest(0.0, Meal.total_fat - deltas["fat"]),
+                total_carbs=func.greatest(0.0, Meal.total_carbs - deltas["carb"]),
             )
         )
 
     async def delete_meal(self, meal_id: int) -> None:
-        """Повністю знищує прийом їжі."""
         await self.session.execute(delete(Meal).where(Meal.id == meal_id))
 
     async def get_item_grams(self, item_id: int) -> float:
-        """Повертає поточну вагу в грамах для MealItem."""
         stmt = select(MealItem.grams).where(MealItem.id == item_id)
         result = (await self.session.execute(stmt)).scalar_one_or_none()
         return result or 100.0
@@ -169,17 +166,9 @@ class MealRepository:
         new_product_id: int | None,
         new_food_name: str,
         new_macros: dict,
-        deltas: MacrosDeltaDTO,
+        deltas: dict,
         meal_id: int,
     ) -> None:
-        """
-        Атомарно замінює продукт у MealItem та оновлює агрегати Meal.
-        Зберігає стару вагу (grams) — змінюється лише product_id, food_name
-        та перераховані макроси.
-
-        func.greatest(..., 0) захищає агрегати Meal від від'ємних значень
-        при float precision errors (аналогічно до методу delete_item).
-        """
         await self.session.execute(
             update(MealItem)
             .where(MealItem.id == item_id)
@@ -191,6 +180,8 @@ class MealRepository:
                 calculated_protein=new_macros["prot"],
                 calculated_fat=new_macros["fat"],
                 calculated_carbs=new_macros["carb"],
+                calculated_fiber=new_macros.get("fiber", 0.0),
+                calculated_alcohol=new_macros.get("alcohol", 0.0),
             )
         )
 
@@ -198,9 +189,9 @@ class MealRepository:
             update(Meal)
             .where(Meal.id == meal_id)
             .values(
-                total_calories=func.greatest(Meal.total_calories + deltas.cal, 0),
-                total_protein=func.greatest(Meal.total_protein + deltas.prot, 0),
-                total_fat=func.greatest(Meal.total_fat + deltas.fat, 0),
-                total_carbs=func.greatest(Meal.total_carbs + deltas.carb, 0),
+                total_calories=func.greatest(Meal.total_calories + deltas["cal"], 0),
+                total_protein=func.greatest(Meal.total_protein + deltas["prot"], 0),
+                total_fat=func.greatest(Meal.total_fat + deltas["fat"], 0),
+                total_carbs=func.greatest(Meal.total_carbs + deltas["carb"], 0),
             )
         )

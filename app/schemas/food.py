@@ -12,6 +12,15 @@ FoodSourceType = Literal[
 ]
 
 
+class MacrosDeltaDTO(BaseModel):
+    cal: float
+    prot: float
+    fat: float
+    carb: float
+    fiber: float = 0.0
+    alcohol: float = 0.0
+
+
 class FoodItemDTO(BaseModel):
     name: str = Field(..., max_length=250)
     brand: Optional[str] = Field(None, max_length=95)
@@ -21,6 +30,12 @@ class FoodItemDTO(BaseModel):
     protein_per_100g: float = Field(default=0.0, ge=0)
     fat_per_100g: float = Field(default=0.0, ge=0)
     carbs_per_100g: float = Field(default=0.0, ge=0)
+
+    # Розширені нутрієнти для детермінованого розрахунку калорій
+    # fiber_per_100g: клітковина (некалорійна — знижує ефективні вуглеводи)
+    # alcohol_per_100g: етанол (7 ккал/г — окрема категорія Атватера)
+    fiber_per_100g: float = Field(default=0.0, ge=0)
+    alcohol_per_100g: float = Field(default=0.0, ge=0)
 
     amount: float = Field(default=100.0, gt=0)
     unit: str = Field(default="г")
@@ -63,6 +78,8 @@ class MealItemDTO(BaseModel):
     protein: float
     fat: float
     carbs: float
+    fiber: float = 0.0
+    alcohol: float = 0.0
     source: str = "ai"
 
 
@@ -87,20 +104,19 @@ class OrchestratorResult(BaseModel):
 class ItemUpdateContextDTO(BaseModel):
     meal_id: int
     food_name: str
+
+    # Старі значення порції
     old_cal: float
     old_prot: float
     old_fat: float
     old_carb: float
+    old_fiber: float = 0.0
+    old_alcohol: float = 0.0
+
+    # Еталонні значення продукту на 100г
     product_cal: float
     product_prot: float
     product_fat: float
     product_carb: float
-
-
-class MacrosDeltaDTO(BaseModel):
-    """Жорстко типізована дельта для зміни макросів прийому їжі."""
-
-    cal: float
-    prot: float
-    fat: float
-    carb: float
+    product_fiber: float = 0.0
+    product_alcohol: float = 0.0

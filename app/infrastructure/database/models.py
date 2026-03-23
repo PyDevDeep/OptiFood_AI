@@ -6,7 +6,6 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
-    Index,
     Integer,
     String,
     func,
@@ -45,7 +44,6 @@ class UserModel(Base):
     fat_target: Mapped[Optional[int]]
     carb_target: Mapped[Optional[int]]
 
-    # ВИПРАВЛЕНО: server_default замість клієнтського дефолту
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -56,7 +54,6 @@ class UserModel(Base):
 
     @property
     def is_premium(self) -> bool:
-        """Динамічна властивість: перевіряє, чи активна підписка ПРЯМО ЗАРАЗ."""
         if not self.premium_until:
             return False
         return self.premium_until > datetime.now(timezone.utc)
@@ -76,12 +73,14 @@ class Product(Base):
     protein_per_100g: Mapped[float]
     fat_per_100g: Mapped[float]
     carbs_per_100g: Mapped[float]
-    default_weight: Mapped[float] = mapped_column(Float, server_default="100.0")
+    # Розширені нутрієнти для детермінованого розрахунку калорій
+    fiber_per_100g: Mapped[float] = mapped_column(Float, server_default="0.0")
+    alcohol_per_100g: Mapped[float] = mapped_column(Float, server_default="0.0")
 
+    default_weight: Mapped[float] = mapped_column(Float, server_default="100.0")
     source: Mapped[str] = mapped_column(String(50))
     confidence_score: Mapped[float] = mapped_column(Float, server_default="1.0")
 
-    # ВИПРАВЛЕНО: server_default
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -94,8 +93,6 @@ class Meal(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-
-    # ВИПРАВЛЕНО: Ключова помилка NotNullViolationError була тут
     date: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
@@ -129,5 +126,8 @@ class MealItem(Base):
     calculated_protein: Mapped[float]
     calculated_fat: Mapped[float]
     calculated_carbs: Mapped[float]
+    # Зберігаємо розширені нутрієнти для майбутньої аналітики
+    calculated_fiber: Mapped[float] = mapped_column(Float, server_default="0.0")
+    calculated_alcohol: Mapped[float] = mapped_column(Float, server_default="0.0")
 
     meal: Mapped["Meal"] = relationship(back_populates="items")

@@ -70,6 +70,8 @@ class ProductRepository:
                     protein_per_100g=item.protein_per_100g,
                     fat_per_100g=item.fat_per_100g,
                     carbs_per_100g=item.carbs_per_100g,
+                    fiber_per_100g=item.fiber_per_100g,  # нове поле
+                    alcohol_per_100g=item.alcohol_per_100g,  # нове поле
                     source=item.source or "ai",
                     default_weight=item.grams_per_unit or 100.0,
                     confidence_score=1.0,

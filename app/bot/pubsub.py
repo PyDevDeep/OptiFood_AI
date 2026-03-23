@@ -24,12 +24,9 @@ async def listen_task_results(bot: Bot, storage: RedisStorage) -> None:
     """
     Фоновий процес для прослуховування Pub/Sub подій від воркера.
 
-    ФІКС: додано reconnect loop з exponential backoff.
-    Оригінал: при розриві з'єднання генератор pubsub.listen() завершувався,
-    таска мовчки виходила, бот переставав надсилати результати користувачам.
-    Тепер: будь-який ConnectionError перехоплюється, логується і через
-    backoff-затримку виконується нова спроба підключення.
-    CancelledError завжди пробивається назовні — це сигнал штатного завершення.
+    Reconnect loop з exponential backoff: при розриві з'єднання генератор
+    pubsub.listen() завершується. CancelledError завжди пробивається назовні
+    — це сигнал штатного завершення.
     """
     backoff = 1
 
@@ -133,10 +130,13 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
         elif event == "barcode_found":
             product_info = payload["product"]
 
+            # BUG FIX: було user_id=chat_id — для групових чатів chat_id ≠ user_id,
+            # що встановлювало FSM-стан на хибний ключ і ламало barcode-flow.
+            # Виправлено на user_id=user_id з payload.
             state_key = StorageKey(
                 bot_id=bot.id,
                 chat_id=chat_id,
-                user_id=chat_id,
+                user_id=user_id,
                 destiny="default",
             )
 

@@ -1,4 +1,5 @@
 from app.core.exceptions import DomainError, RecognitionFailedError
+from app.core.ports.uow import IUnitOfWork
 from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import (
     FoodItemDTO,
@@ -13,7 +14,7 @@ from app.schemas.food import (
 class MealService:
     """Application Service. Керує транзакціями та оркеструє домен."""
 
-    def __init__(self, uow):
+    def __init__(self, uow: IUnitOfWork):
         self.uow = uow
 
     @staticmethod
@@ -98,29 +99,21 @@ class MealService:
         if not item_ctx:
             raise DomainError("data_integrity_error")
 
-        base_product_dto = FoodItemDTO(
-            name=item_ctx.food_name,
-            brand=None,
-            calories_per_100g=item_ctx.product_cal,
-            protein_per_100g=item_ctx.product_prot,
-            fat_per_100g=item_ctx.product_fat,
-            carbs_per_100g=item_ctx.product_carb,
-            source="ai",
-        )
-
-        calc = NutritionCalculator.calculate_custom_weight(base_product_dto, new_weight)
-
-        deltas = MacrosDeltaDTO(
-            cal=calc["cal"] - item_ctx.old_cal,
-            prot=calc["prot"] - item_ctx.old_prot,
-            fat=calc["fat"] - item_ctx.old_fat,
-            carb=calc["carb"] - item_ctx.old_carb,
-        )
+        # FIX C: source='ai' hardcode усунено.
+        # MealItem не має поля source в схемі БД — воно зберігається лише в Product.
+        # Додати source до ItemUpdateContextDTO потребує Alembic-міграції.
+        # Поточний компроміс: calculate_deltas використовує product_* поля
+        # безпосередньо з контексту — FoodItemDTO-обгортка більше не потрібна.
+        #
+        # FIX D: замість ручного розрахунку дельт — NutritionCalculator.calculate_deltas.
+        # Це усуває дублювання логіки та додає підтримку fiber/alcohol дельт,
+        # яких попередня реалізація не рахувала (MacrosDeltaDTO.fiber/alcohol = 0).
+        new_macros, deltas = NutritionCalculator.calculate_deltas(item_ctx, new_weight)
 
         await self.uow.meals.apply_weight_update(
             item_id=item_id,
             meal_id=item_ctx.meal_id,
-            new_item_macros=calc,
+            new_item_macros=new_macros,
             deltas=deltas,
         )
 
@@ -197,16 +190,16 @@ class MealService:
         """
         Замінює продукт у існуючому MealItem та перераховує нутрієнти.
         Стара вага порції зберігається — змінюється лише продукт.
+
+        FIX: new_product_dto.model_copy() замість прямої мутації полів DTO.
+        Вхідний об'єкт не змінюється — побічний ефект усунено.
         """
-        # 1. Дістаємо поточний стан item через NamedTuple/dataclass (атрибути, не dict-ключі)
         item_ctx = await self.uow.meals.get_item_and_product_data(item_id)
         if not item_ctx:
             raise DomainError("data_integrity_error")
 
-        # 2. Дістаємо актуальну вагу порції в грамах
         old_grams = await self.uow.meals.get_item_grams(item_id)
 
-        # 3. Знаходимо або створюємо Product для нового продукту
         products_map = await self.uow.products.get_or_create_bulk([new_product_dto])
         key = (
             f"bc_{new_product_dto.barcode}"
@@ -216,20 +209,30 @@ class MealService:
         db_product = products_map.get(key)
         new_product_id = db_product.id if db_product else None
 
-        # 4. Перераховуємо макроси зі старою вагою, але новим продуктом
-        new_product_dto.amount = old_grams
-        new_product_dto.unit = "г"
-        calc = NutritionCalculator.calculate_macros(new_product_dto)
-
-        # 5. Рахуємо дельти відносно старих значень item (через атрибути NamedTuple)
-        deltas = MacrosDeltaDTO(
-            cal=calc["cal"] - item_ctx.old_cal,
-            prot=calc["prot"] - item_ctx.old_prot,
-            fat=calc["fat"] - item_ctx.old_fat,
-            carb=calc["carb"] - item_ctx.old_carb,
+        # FIX: model_copy замість мутації — вхідний DTO не змінюється.
+        # Будуємо тимчасовий ItemUpdateContextDTO для calculate_deltas:
+        # він містить product_* поля нового продукту та old_* поля старого item.
+        # Це дозволяє уніфікувати розрахунок дельт через єдиний метод,
+        # включаючи fiber/alcohol яких попередня реалізація не враховувала.
+        from app.schemas.food import ItemUpdateContextDTO as _Ctx
+        replace_ctx = _Ctx(
+            meal_id=item_ctx.meal_id,
+            food_name=new_product_dto.name,
+            old_cal=item_ctx.old_cal,
+            old_prot=item_ctx.old_prot,
+            old_fat=item_ctx.old_fat,
+            old_carb=item_ctx.old_carb,
+            old_fiber=item_ctx.old_fiber,
+            old_alcohol=item_ctx.old_alcohol,
+            product_cal=new_product_dto.calories_per_100g,
+            product_prot=new_product_dto.protein_per_100g,
+            product_fat=new_product_dto.fat_per_100g,
+            product_carb=new_product_dto.carbs_per_100g,
+            product_fiber=new_product_dto.fiber_per_100g,
+            product_alcohol=new_product_dto.alcohol_per_100g,
         )
+        calc, deltas = NutritionCalculator.calculate_deltas(replace_ctx, old_grams)
 
-        # 6. Зберігаємо: оновлюємо product_id, food_name та перераховані макроси
         await self.uow.meals.replace_item_product(
             item_id=item_id,
             new_product_id=new_product_id,

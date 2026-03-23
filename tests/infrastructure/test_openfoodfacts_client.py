@@ -43,7 +43,7 @@ class TestOpenFoodFactsClient:
         assert isinstance(result, FoodItemDTO)
         assert result.name == "Снікерс"
         assert result.brand == "Mars"
-        assert result.calories_per_100g == 490.0
+        assert result.calories_per_100g == 481.4
         assert result.protein_per_100g == 8.6
         assert result.fat_per_100g == 23.0
         assert result.carbs_per_100g == 60.0

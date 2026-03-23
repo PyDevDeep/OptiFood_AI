@@ -28,7 +28,7 @@ from app.config import settings
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.nutrition_service import MealService
 from app.core.services.user_service import UserService
-from app.infrastructure.cache.redis_client import redis_client
+from app.infrastructure.cache.redis_client import FoodCache, RedisEmbeddingCache
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
@@ -100,7 +100,18 @@ bot = Bot(
     token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
+# redis_fsm: окремий клієнт без decode_responses — вимога aiogram RedisStorage.
+# Байтові відповіді потрібні для внутрішньої серіалізації FSM-стану.
 redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
+
+# redis: єдиний клієнт з decode_responses=True для всього api-процесу.
+# Використовується: AntiSpamMiddleware, QuotaMiddleware, FoodCache,
+# RedisEmbeddingCache, listen_task_results (Pub/Sub).
+# Конструюється тут — у Composition Root — а не при імпорті модуля.
+redis = Redis(
+    host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True
+)
+
 storage = RedisStorage(
     redis=redis_fsm,
     state_ttl=timedelta(hours=2),
@@ -129,10 +140,7 @@ _service_registry = {
 #
 # Стек виконання (outer → inner):
 #   AntiSpamMiddleware → UserContextMiddleware → i18n → QuotaMiddleware → handler
-# 1. AntiSpam: жорсткий захист від флуду (БЕЗ звернень до БД). МАЄ БУТИ ПЕРШИМ.
-dp.message.outer_middleware(AntiSpamMiddleware(redis=redis_client))
-
-# 2. UserContext: ініціалізує UoW та юзера в БД (виконається тільки якщо AntiSpam пропустив)
+dp.message.outer_middleware(AntiSpamMiddleware(redis=redis))
 dp.message.outer_middleware(
     UserContextMiddleware(
         uow_factory=_uow_factory,
@@ -140,15 +148,14 @@ dp.message.outer_middleware(
     )
 )
 
-# 3. Локалізація
+# Локалізація
 i18n_middleware = I18nMiddleware(
     core=settings.i18n_core,
     default_locale=settings.DEFAULT_LOCALE,
 )
 i18n_middleware.setup(dispatcher=dp)
 
-# 4. Quota: перевірка лімітів (inner middleware)
-dp.message.middleware(QuotaMiddleware(redis=redis_client))
+dp.message.middleware(QuotaMiddleware(redis=redis))
 
 # Для кнопок (CallbackQuery)
 dp.callback_query.outer_middleware(
@@ -182,17 +189,17 @@ async def lifespan(app: FastAPI):
 
     # Composition Root: створюємо інстанс MediaService з конкретною реалізацією.
     # Singleton усунено — екземпляр передається через workflow_data,
-    # а не зберііфігається у ClassVar. Заміна на S3 — лише LocalMediaStorage().
-    task_queue_adapter = TaskIQAdapter()
+    # а не зберігається у ClassVar. Заміна на S3 — лише LocalMediaStorage().
     media_service = MediaService(LocalMediaStorage())
 
+    task_queue_adapter = TaskIQAdapter()
     dp.workflow_data.update({
-            "task_queue": task_queue_adapter,
-            "media_service": media_service,
-        })
+        "task_queue": task_queue_adapter,
+        "media_service": media_service,
+    })
 
     # 3. Запускаємо фоновий процес Pub/Sub
-    listener_task = asyncio.create_task(listen_task_results(bot, storage))
+    listener_task = asyncio.create_task(listen_task_results(bot, storage, redis))
 
     def task_done_callback(t: asyncio.Task):
         try:
@@ -246,6 +253,7 @@ async def lifespan(app: FastAPI):
 
     await bot.session.close()
     await redis_fsm.close()
+    await redis.close()
     await broker.shutdown()
 
 

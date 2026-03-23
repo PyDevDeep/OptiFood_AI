@@ -2,16 +2,10 @@ import json
 
 from redis.asyncio import Redis
 
-from app.config import settings
 from app.core.constants import CACHE_TTL_NEGATIVE_SEC, CACHE_TTL_SUCCESS_SEC
 from app.core.ports.cache import IEmbeddingCache
 from app.core.ports.food_search import IFoodCache
 from app.schemas.food import FoodItemDTO
-
-redis_client = Redis(
-    host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True
-)
-
 
 class FoodCache(IFoodCache):
     """Реалізація кешу на базі Redis."""

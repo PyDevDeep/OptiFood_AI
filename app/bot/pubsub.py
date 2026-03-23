@@ -12,7 +12,7 @@ from aiogram_i18n.exceptions import KeyNotFoundError
 from app.bot.keyboards.inline import get_weight_keyboard
 from app.bot.states.food import FoodLogState
 from app.config import settings
-from app.infrastructure.cache.redis_client import redis_client
+from redis.asyncio import Redis
 from app.utils.formatter import UIBuilder
 
 logger = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 _RECONNECT_CAP_SEC = 60  # максимальна затримка між спробами реконекту
 
 
-async def listen_task_results(bot: Bot, storage: RedisStorage) -> None:
+async def listen_task_results(bot: Bot, storage: RedisStorage, redis: Redis) -> None:
     """
     Фоновий процес для прослуховування Pub/Sub подій від воркера.
 
@@ -31,7 +31,7 @@ async def listen_task_results(bot: Bot, storage: RedisStorage) -> None:
     backoff = 1
 
     while True:
-        pubsub = redis_client.pubsub()
+        pubsub = redis.pubsub()
         try:
             await pubsub.subscribe("task_results")
             logger.info("Pub/Sub listener connected to 'task_results'.")
@@ -106,16 +106,17 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
                 f"WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
             )
 
+            # SoC FIX: замінено implicit перевірку рядка (якщо Fluent повертає ключ
+            # як fallback — це implementation detail бібліотеки, на який не можна
+            # покладатися) на explicit KeyNotFoundError — публічний контракт aiogram-i18n.
             try:
                 error_msg = _get(f"error-{error_code}", locale=locale)
-                if error_msg == f"error-{error_code}":
-                    logger.warning(f"⚠️ Missing translation key for error-{error_code}")
+            except KeyNotFoundError:
+                logger.warning(f"⚠️ Missing translation key for error-{error_code}")
+                try:
                     error_msg = _get("error-internal-error", locale=locale)
-            except Exception as e:
-                logger.warning(
-                    f"⚠️ Exception fetching translation for error-{error_code}: {e}"
-                )
-                error_msg = _get("error-unknown", locale=locale)
+                except KeyNotFoundError:
+                    error_msg = _get("error-unknown", locale=locale)
 
             if message_id:
                 try:
@@ -203,14 +204,12 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
 
             try:
                 error_msg = _get(f"error-{error_code}", locale=locale)
-                if error_msg == f"error-{error_code}":
-                    logger.warning(f"⚠️ Missing translation key for error-{error_code}")
+            except KeyNotFoundError:
+                logger.warning(f"⚠️ Missing translation key for error-{error_code}")
+                try:
                     error_msg = _get("error-replace-failed", locale=locale)
-            except Exception as e:
-                logger.warning(
-                    f"⚠️ Exception fetching translation for error-{error_code}: {e}"
-                )
-                error_msg = _get("error-replace-failed", locale=locale)
+                except KeyNotFoundError:
+                    error_msg = _get("error-unknown", locale=locale)
 
             original_meal = payload.get("original_meal")
 

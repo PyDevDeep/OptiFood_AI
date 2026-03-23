@@ -52,7 +52,10 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
         pip install pytest pytest-asyncio
-
+    # ДОДАНО: Ініціалізація ресурсів NLTK
+    - name: Download NLTK Data
+      run: |
+        python -m nltk.downloader wordnet omw-1.4    
     - name: Run Tests
       # Деконструкція: Pydantic Settings впаде при старті, якщо не знайде обов'язкових змінних.
       # Ми підкидаємо йому фейкові токени та реальні доступи до піднятих вище сервісів.

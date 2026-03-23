@@ -1,14 +1,17 @@
 import json
 import logging
 import traceback
-from typing import Any
+from typing import Any, Callable
 
 import aiohttp
+
+from redis.asyncio import Redis
 import httpx
 from taskiq import TaskiqEvents
 
 from app.config import settings
 from app.core.exceptions import DomainError
+from app.core.ports.uow import IUnitOfWork
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
 from app.core.services.ai_service import AIService
 from app.core.services.media_service import MediaService
@@ -25,11 +28,7 @@ from app.core.services.recognition_service import (
 # завантажень при кожному виклику таски не відбувається в обох варіантах.
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
-from app.infrastructure.cache.redis_client import (
-    FoodCache,
-    RedisEmbeddingCache,
-    redis_client,
-)
+from app.infrastructure.cache.redis_client import FoodCache, RedisEmbeddingCache
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.infrastructure.database.vector_store import PineconeVectorStore
@@ -50,6 +49,40 @@ _http_client: httpx.AsyncClient | None = None
 _aiohttp_session: aiohttp.ClientSession | None = None
 _orchestrator: FoodOrchestrator | None = None
 _media_service: MediaService | None = None
+_uow_factory: Callable[[], IUnitOfWork] | None = None
+_redis: Redis | None = None
+
+
+# ==========================================
+# GUARD GETTERS — типобезпечний доступ до глобального стану
+# ==========================================
+# Геттери гарантують: (a) Mypy/Pylance не бачить None у місцях виклику,
+# (b) RuntimeError при зверненні до неініціалізованого ресурсу
+# замість AttributeError з незрозумілим stacktrace.
+# Паттерн узгоджений з існуючим guard clause для _orchestrator.
+
+def _get_orchestrator() -> FoodOrchestrator:
+    if not _orchestrator:
+        raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+    return _orchestrator
+
+
+def _get_uow_factory() -> Callable[[], IUnitOfWork]:
+    if not _uow_factory:
+        raise RuntimeError("UoW factory was not initialized in WORKER_STARTUP")
+    return _uow_factory
+
+
+def _get_media_service() -> MediaService:
+    if not _media_service:
+        raise RuntimeError("MediaService was not initialized in WORKER_STARTUP")
+    return _media_service
+
+
+def _get_redis() -> Redis:
+    if not _redis:
+        raise RuntimeError("Redis was not initialized in WORKER_STARTUP")
+    return _redis
 
 
 @broker.on_event(TaskiqEvents.WORKER_SHUTDOWN)
@@ -121,10 +154,7 @@ class FoodTaskCoordinator:
     def cleanup(file_path: str | None) -> None:
         if file_path:
             try:
-                media = _media_service
-                if media is None:
-                    raise RuntimeError("MediaService was not initialized")
-                media.delete_file(file_path)
+                _get_media_service().delete_file(file_path)
             except Exception as e:
                 logger.error(f"Cleanup failed for {file_path}: {e}")
 
@@ -134,7 +164,7 @@ class FoodTaskCoordinator:
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state: Any) -> None:
-    global _http_client, _aiohttp_session, _orchestrator, _media_service
+    global _http_client, _aiohttp_session, _orchestrator, _media_service, _uow_factory, _redis
 
     logger.info("Initializing worker resources (Composition Root)...")
 
@@ -147,8 +177,21 @@ async def worker_startup_event(state: Any) -> None:
     from app.infrastructure.storage.local_media import LocalMediaStorage
     _media_service = MediaService(LocalMediaStorage())
 
+    # DIP FIX: UoW-фабрика зберігається в модульній змінній — аналогічно
+    # _orchestrator та _media_service. Таски використовують _uow_factory()
+    # замість інлайн UnitOfWork(AsyncSessionLocal), що дозволяє підмінити
+    # реалізацію в тестах без зміни коду тасок.
+    from functools import partial
+    _uow_factory = partial(UnitOfWork, AsyncSessionLocal)
+
+    # Redis клієнт: конструюється тут, а не при імпорті модуля.
+    # decode_responses=True — воркер читає/пише рядки (FoodCache, Pub/Sub).
+    _redis = Redis(
+        host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True
+    )
+
     # 2. Ініціалізація інфраструктурних адаптерів
-    cache = FoodCache(redis_client)
+    cache = FoodCache(_get_redis())
 
     vector_store = PineconeVectorStore(
         http_client=_http_client,
@@ -165,7 +208,7 @@ async def worker_startup_event(state: Any) -> None:
     fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
 
     logger.info("Warming up FuzzyProductIndex (Rapidfuzz) from DB...")
-    async with UnitOfWork(AsyncSessionLocal) as uow:
+    async with _get_uow_factory()() as uow:
         raw_products = await uow.products.get_top_products_for_cache(
             limit=settings.FUZZY_CACHE_LIMIT
         )
@@ -187,7 +230,7 @@ async def worker_startup_event(state: Any) -> None:
     )
 
     # Ін'єкція кеш-адаптера для ембедингів у AIService
-    AIService.initialize_cache(RedisEmbeddingCache(redis_client))
+    AIService.initialize_cache(RedisEmbeddingCache(_get_redis()))
 
     # 5. Ініціалізація єдиного фасаду
     _orchestrator = FoodOrchestrator(
@@ -207,14 +250,11 @@ async def worker_startup_event(state: Any) -> None:
 async def process_food_text_task(
     text: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
     try:
-        if not _orchestrator:
-            raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+        res = await _get_orchestrator().process_text_log(text, user_language)
 
-        res = await _orchestrator.process_text_log(text, user_language)
-
-        async with UnitOfWork(AsyncSessionLocal) as uow:
+        async with _get_uow_factory()() as uow:
             await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -227,13 +267,9 @@ async def process_food_text_task(
 async def process_food_voice_task(
     file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
     try:
-        media = _media_service
-        if media is None:
-            raise RuntimeError("MediaService was not initialized in WORKER_STARTUP")
-            
-        voice_bytes = await media.get_file_bytes(file_path)
+        voice_bytes = await _get_media_service().get_file_bytes(file_path)
 
         transcribed_text = await transcribe_voice(voice_bytes, user_language)
 
@@ -242,12 +278,9 @@ async def process_food_voice_task(
 
         await notifier.emit("voice_transcribed", text=transcribed_text)
 
-        if not _orchestrator:
-            raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
+        res = await _get_orchestrator().process_text_log(transcribed_text, user_language)
 
-        res = await _orchestrator.process_text_log(transcribed_text, user_language)
-
-        async with UnitOfWork(AsyncSessionLocal) as uow:
+        async with _get_uow_factory()() as uow:
             await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
 
     except DomainError as e:
@@ -263,19 +296,15 @@ async def process_food_voice_task(
 async def process_food_image_task(
     file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
     try:
-        media = _media_service
-        if media is None:
-            raise RuntimeError("MediaService was not initialized in WORKER_STARTUP")
-            
-        img_bytes = await media.get_file_bytes(file_path)
+        img_bytes = await _get_media_service().get_file_bytes(file_path)
 
-        orchestrator = _orchestrator
-        if orchestrator is None:
+        if not _orchestrator:
             raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
-            
-        res = await orchestrator.process_image_log(img_bytes, user_language)
+
+        # ФАЗА 1: мережеві та важкі обчислення БЕЗ транзакції БД
+        res = await _orchestrator.process_image_log(img_bytes, user_language)
 
         if res.barcode_found:
             logger.info(
@@ -285,7 +314,7 @@ async def process_food_image_task(
             return
 
         # ФАЗА 2: запис результату з короткою write транзакцією
-        async with UnitOfWork(AsyncSessionLocal) as uow:
+        async with _get_uow_factory()() as uow:
             await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
 
     except DomainError as e:
@@ -314,12 +343,12 @@ async def process_replace_item_task(
       Фаза 2 [No UoW]          — мережеві запити через orchestrator.
       Фаза 3 [UoW: write]      — короткий запис результату.
     """
-    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
 
     # ФАЗА 1: prefetch оригінального стану (коротка read-only транзакція)
     original_meal_dto = None
     try:
-        async with UnitOfWork(AsyncSessionLocal) as uow:
+        async with _get_uow_factory()() as uow:
             item_ctx = await uow.meals.get_item_and_product_data(item_id)
             if item_ctx:
                 meal_service = MealService(uow)
@@ -329,10 +358,7 @@ async def process_replace_item_task(
 
     # ФАЗА 2: мережеві запити — БЕЗ відкритої DB-транзакції
     try:
-        if not _orchestrator:
-            raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
-
-        res = await _orchestrator.process_text_log(new_product_text, user_language)
+        res = await _get_orchestrator().process_text_log(new_product_text, user_language)
 
         if not res.items:
             raise DomainError("recognition-failed")
@@ -357,7 +383,7 @@ async def process_replace_item_task(
 
     # ФАЗА 3: запис у БД — коротка write транзакція після завершення мережі
     try:
-        async with UnitOfWork(AsyncSessionLocal) as uow:
+        async with _get_uow_factory()() as uow:
             db_user = await uow.users.get_by_telegram_id(telegram_id)
             if not db_user:
                 raise DomainError("recognition-failed")

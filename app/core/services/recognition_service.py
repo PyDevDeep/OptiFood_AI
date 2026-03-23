@@ -88,10 +88,11 @@ class TextRecognitionPipeline:
             if embedding:
                 clean_vector_dto = await self.vector_store.search_food(embedding)
                 if clean_vector_dto:
-                    items = [clean_vector_dto]
-                    base_item = items[0].model_copy()  # копія до мутації
+                    # Кешуємо ЕТАЛОН (Pinecone DTO вже має коректні amount/unit/grams_per_unit)
+                    await self.cache.set_cached_food(search_query, [clean_vector_dto])
+                    # Повертаємо копію з накладеними parsed_data (реальна вага юзера)
+                    items = [clean_vector_dto.model_copy(deep=True)]
                     FoodItemMapper.apply_parsed_amounts(items, parsed_data)
-                    await self.cache.set_cached_food(search_query, [base_item])
                     return items
 
         # L4 — LLM Fallback
@@ -113,19 +114,35 @@ class TextRecognitionPipeline:
             clean_name = item_data.name.lower()
             if not clean_name:
                 return
-            await self.cache.set_cached_food(clean_name, [item_data])
+ 
+            # Будуємо ЕТАЛОН для кешу: скидаємо лише amount до нейтрального значення.
+            # Правило:
+            #   - метричні одиниці (г, мл) → amount=100.0 (стандартна порція)
+            #   - штучні (шт, порція) → amount=1.0 (один екземпляр)
+            # unit та grams_per_unit НЕ чіпаємо — вони несуть знання про продукт
+            # (наприклад grams_per_unit=50 для яйця означає що 1 шт = 50г).
+            from app.core.constants import STANDARD_METRIC_UNITS
+            canonical_amount = 100.0 if item_data.unit.lower() in STANDARD_METRIC_UNITS else 1.0
+            base_for_cache = item_data.model_copy(update={"amount": canonical_amount})
+ 
+            # Redis: зберігаємо еталон
+            await self.cache.set_cached_food(clean_name, [base_for_cache])
+ 
+            # Embedding: якщо вже є (single-item fallback) — використовуємо,
+            # інакше генеруємо новий
             item_emb = (
                 fallback_embedding
                 if fallback_embedding and len(items) == 1
                 else await AIService.generate_embedding(clean_name)
             )
+ 
             if item_emb:
+                # Pinecone: зберігаємо еталон (base_for_cache), а не мутований item_data
                 await self.vector_store.save_food_from_dto(
-                    clean_name, item_emb, item_data
+                    clean_name, item_emb, base_for_cache
                 )
-
+ 
         await asyncio.gather(*(process_single_item(item) for item in items))
-
 
 class ImageRecognitionPipeline:
     def __init__(

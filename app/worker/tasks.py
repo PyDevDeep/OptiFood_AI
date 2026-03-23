@@ -17,6 +17,13 @@ from app.core.services.recognition_service import (
     ImageRecognitionPipeline,
     TextRecognitionPipeline,
 )
+# CONSISTENCY FIX: transcribe_voice перенесено з lazy import всередині
+# process_food_voice_task на рівень модуля — уніфікація з усіма іншими
+# залежностями воркера. Lazy import не мав архітектурного обґрунтування:
+# voice.py є частиною core/skills і завантажується при WORKER_STARTUP
+# разом з іншими пайплайнами. CPython кешує модуль в sys.modules — повторних
+# завантажень при кожному виклику таски не відбувається в обох варіантах.
+from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
 from app.infrastructure.cache.redis_client import (
     FoodCache,
@@ -35,9 +42,14 @@ from app.worker.broker import broker
 logger = logging.getLogger(__name__)
 
 # --- GLOBAL WORKER STATE ---
+# Singleton усунено з MediaService. Worker зберігає екземпляр у модульній
+# змінній — аналогічно _orchestrator. Ізоляція між тасками зберігається:
+# LocalMediaStorage є stateless, тому один екземпляр безпечний для будь-якого
+# рівня concurrency.
 _http_client: httpx.AsyncClient | None = None
 _aiohttp_session: aiohttp.ClientSession | None = None
 _orchestrator: FoodOrchestrator | None = None
+_media_service: MediaService | None = None
 
 
 @broker.on_event(TaskiqEvents.WORKER_SHUTDOWN)
@@ -102,7 +114,9 @@ class FoodTaskCoordinator:
     def cleanup(file_path: str | None) -> None:
         if file_path:
             try:
-                MediaService.delete_file(file_path)
+                if not _media_service:
+                    raise RuntimeError("MediaService was not initialized")
+                _media_service.delete_file(file_path)
             except Exception as e:
                 logger.error(f"Cleanup failed for {file_path}: {e}")
 
@@ -112,7 +126,7 @@ class FoodTaskCoordinator:
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state: Any) -> None:
-    global _http_client, _aiohttp_session, _orchestrator
+    global _http_client, _aiohttp_session, _orchestrator, _media_service
 
     logger.info("Initializing worker resources (Composition Root)...")
 
@@ -120,10 +134,14 @@ async def worker_startup_event(state: Any) -> None:
     _http_client = httpx.AsyncClient(timeout=30.0)
     _aiohttp_session = aiohttp.ClientSession()
 
+    # Singleton усунено: створюємо інстанс MediaService з LocalMediaStorage.
+    # Зберігаємо в модульній змінній — аналогічно _orchestrator.
+    from app.infrastructure.storage.local_media import LocalMediaStorage
+    _media_service = MediaService(LocalMediaStorage())
+
     # 2. Ініціалізація інфраструктурних адаптерів
     cache = FoodCache(redis_client)
 
-    # ФІКС: Передаємо правильні аргументи для Pinecone згідно з його контрактом
     vector_store = PineconeVectorStore(
         http_client=_http_client,
         api_key=settings.PINECONE_API_KEY.get_secret_value(),
@@ -133,19 +151,16 @@ async def worker_startup_event(state: Any) -> None:
     external_client = OpenFoodFactsClient(_aiohttp_session)
     rule_provider = FileParsingRuleProvider()
 
-    # НОВИЙ АДАПТЕР: ізольоване читання з БД без утримання транзакцій
     product_provider = AsyncProductProvider(AsyncSessionLocal)
 
-    # 3. Ініціалізація Fuzzy Index (Без протікання UoW у кеш)
+    # 3. Ініціалізація Fuzzy Index
     fuzzy_index = FuzzyProductIndex(threshold=settings.FUZZY_SEARCH_THRESHOLD)
 
     logger.info("Warming up FuzzyProductIndex (Rapidfuzz) from DB...")
     async with UnitOfWork(AsyncSessionLocal) as uow:
-        # Транзакція відкрита тільки для отримання даних
         raw_products = await uow.products.get_top_products_for_cache(
             limit=settings.FUZZY_CACHE_LIMIT
         )
-    # З'єднання повернуто в пул. Індекс будується в пам'яті безпечно.
     fuzzy_index.load(raw_products)
 
     # 4. Збірка доменних пайплайнів (DI)
@@ -162,6 +177,9 @@ async def worker_startup_event(state: Any) -> None:
         product_provider=product_provider,
         rule_provider=rule_provider,
     )
+
+    # Ін'єкція кеш-адаптера для ембедингів у AIService
+    AIService.initialize_cache(RedisEmbeddingCache(redis_client))
 
     # 5. Ініціалізація єдиного фасаду
     _orchestrator = FoodOrchestrator(
@@ -186,7 +204,6 @@ async def process_food_text_task(
         if not _orchestrator:
             raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
 
-        # process_text_log більше не потребує uow
         res = await _orchestrator.process_text_log(text, user_language)
 
         async with UnitOfWork(AsyncSessionLocal) as uow:
@@ -204,9 +221,10 @@ async def process_food_voice_task(
 ) -> None:
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
-        voice_bytes = await MediaService.get_file_bytes(file_path)
-
-        from app.core.skills.voice import transcribe_voice
+        if not _media_service:
+            raise RuntimeError("MediaService was not initialized in WORKER_STARTUP")
+            
+        voice_bytes = await _media_service.get_file_bytes(file_path)
 
         transcribed_text = await transcribe_voice(voice_bytes, user_language)
 
@@ -218,7 +236,6 @@ async def process_food_voice_task(
         if not _orchestrator:
             raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
 
-        # process_text_log більше не потребує uow
         res = await _orchestrator.process_text_log(transcribed_text, user_language)
 
         async with UnitOfWork(AsyncSessionLocal) as uow:
@@ -239,12 +256,15 @@ async def process_food_image_task(
 ) -> None:
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
     try:
-        img_bytes = await MediaService.get_file_bytes(file_path)
+        if not _media_service:
+            raise RuntimeError("MediaService was not initialized in WORKER_STARTUP")
+            
+        img_bytes = await _media_service.get_file_bytes(file_path)
 
         if not _orchestrator:
             raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
 
-        # ── ФАЗА 1: мережеві та важкі обчислення БЕЗ транзакції БД ──
+        # ФАЗА 1: мережеві та важкі обчислення БЕЗ транзакції БД
         res = await _orchestrator.process_image_log(img_bytes, user_language)
 
         if res.barcode_found:
@@ -254,7 +274,7 @@ async def process_food_image_task(
             await notifier.emit("barcode_found", product=res.product)
             return
 
-        # ── ФАЗА 2: запис результату з короткою write транзакцією ──
+        # ФАЗА 2: запис результату з короткою write транзакцією
         async with UnitOfWork(AsyncSessionLocal) as uow:
             await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
 
@@ -280,29 +300,24 @@ async def process_replace_item_task(
     Замінює продукт у існуючому MealItem.
 
     Три фази — DB-транзакція ніколи не тримається відкритою під час мережевих запитів:
-
-      Фаза 1 [UoW: read-only]  — prefetch оригінального стану для відновлення при помилці.
-      Фаза 2 [No UoW]          — мережеві запити через orchestrator (OpenAI / Pinecone).
-                                  fuzzy L2 під капотом використовує IProductProvider
-                                  з власною ізольованою сесією — без затримки пулу.
-      Фаза 3 [UoW: write]      — короткий запис результату після завершення мережі.
+      Фаза 1 [UoW: read-only]  — prefetch оригінального стану.
+      Фаза 2 [No UoW]          — мережеві запити через orchestrator.
+      Фаза 3 [UoW: write]      — короткий запис результату.
     """
     notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
 
-    # ── ФАЗА 1: prefetch оригінального стану (коротка read-only транзакція) ──
-    # Дістаємо оригінальний стан ДО будь-яких змін для відновлення при помилці
+    # ФАЗА 1: prefetch оригінального стану (коротка read-only транзакція)
     original_meal_dto = None
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
             item_ctx = await uow.meals.get_item_and_product_data(item_id)
             if item_ctx:
-                # Воркер більше не торкається ORM-моделей. Усе приховано за Application Service.
                 meal_service = MealService(uow)
                 original_meal_dto = await meal_service.get_meal(item_ctx.meal_id)
     except Exception as e:
         logger.warning(f"Could not prefetch original meal for item {item_id}: {e}")
 
-    # ── ФАЗА 2: мережеві запити — БЕЗ відкритої DB-транзакції ───────────────
+    # ФАЗА 2: мережеві запити — БЕЗ відкритої DB-транзакції
     try:
         if not _orchestrator:
             raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
@@ -330,7 +345,7 @@ async def process_replace_item_task(
         )
         return
 
-    # ── ФАЗА 3: запис у БД — коротка write транзакція після завершення мережі ─
+    # ФАЗА 3: запис у БД — коротка write транзакція після завершення мережі
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
             result = await MealService(uow).replace_item_product(

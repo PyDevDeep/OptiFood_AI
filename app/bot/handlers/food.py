@@ -33,6 +33,7 @@ async def handle_food_photo(
     i18n: I18nContext,
     user: UserDTO,
     task_queue: ITaskQueue,
+    media_service: MediaService,
 ):
     if not message.photo or not isinstance(message.from_user, User):
         return
@@ -43,7 +44,7 @@ async def handle_food_photo(
 
     file_in_memory = io.BytesIO()
     await bot.download(message.photo[-1], destination=file_in_memory)
-    file_path = await MediaService.save_file(file_in_memory.getvalue(), "jpg")
+    file_path = await media_service.save_file(file_in_memory.getvalue(), "jpg")
 
     await task_queue.submit_image_task(
         file_path=file_path,
@@ -86,6 +87,7 @@ async def handle_food_voice(
     i18n: I18nContext,
     user: UserDTO,
     task_queue: ITaskQueue,
+    media_service: MediaService,
 ):
     if not message.voice or not isinstance(message.from_user, User):
         return
@@ -102,7 +104,7 @@ async def handle_food_voice(
 
     file_in_memory = io.BytesIO()
     await bot.download(message.voice, destination=file_in_memory)
-    file_path = await MediaService.save_file(file_in_memory.getvalue(), "ogg")
+    file_path = await media_service.save_file(file_in_memory.getvalue(), "ogg")
 
     await task_queue.submit_voice_task(
         file_path=file_path,
@@ -142,7 +144,6 @@ async def process_weight_selection(
     if action == "custom":
         from app.bot.keyboards.inline import get_weight_back_keyboard
 
-        # Зберігаємо стару картку і клавіатуру, щоб мати куди повернутись
         await state.update_data(
             old_text=callback.message.html_text,
             old_markup=callback.message.reply_markup.model_dump_json()
@@ -187,8 +188,6 @@ async def process_weight_selection(
 async def process_weight_back(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Повертає стару клавіатуру вибору ваги для розпізнаного штрих-коду."""
-    # ДОДАНО: Рання перевірка типу (Guard clause)
     if not isinstance(callback.message, Message):
         return
     data = await state.get_data()
@@ -216,11 +215,9 @@ async def process_custom_weight_input(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Обробляє ручне введення ваги для щойно розпізнаного продукту (in-place оновлення)."""
     data = await state.get_data()
     target_msg_id = data.get("target_msg_id")
 
-    # Гарантовано видаляємо повідомлення юзера (в т.ч. фото чи сміття)
     try:
         await message.delete()
     except Exception:
@@ -586,7 +583,6 @@ async def process_correct_product_name(
         await state.clear()
         return
 
-    # Не текст — залишаємось у стані, просимо ще раз
     if not message.text or not message.text.strip():
         await message.reply(i18n.get("correct-product-text-only"))
         return
@@ -604,10 +600,6 @@ async def process_correct_product_name(
         except Exception:
             pass
 
-    # Визначаємо message_id для воркера.
-    # Спробуємо замінити картку на статус in-place.
-    # Якщо не вдається — надсилаємо нове повідомлення.
-    # У будь-якому разі effective_message_id гарантовано int.
     if target_msg_id is not None:
         try:
             await bot.edit_message_text(

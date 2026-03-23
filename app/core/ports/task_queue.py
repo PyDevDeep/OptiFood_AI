@@ -5,23 +5,34 @@ class ITaskQueue(ABC):
     """
     Абстрактний контракт для роботи з фоновими чергами.
     Ядро не знає, чи це TaskIQ, чи Celery, чи AWS SQS.
+
+    SEMANTIC FIX: параметр перейменовано з user_id на telegram_id.
+
+    Причина: таски є транспортним шаром між api-процесом та worker-процесом.
+    Вони не знають про внутрішні PK БД — лише про Telegram-ідентифікатори.
+    Worker сам резолвить internal_user_id через uow.users.get_by_telegram_id()
+    безпосередньо перед записом у БД.
+
+    Це усуває баг: StorageKey для FSM вимагає telegram_id, але раніше
+    отримував internal DB id (наприклад 1 замість 289982178), через що
+    натискання кнопки після штрихкоду не оброблялося (Update is not handled).
     """
 
     @abstractmethod
     async def submit_text_task(
-        self, text: str, user_id: int, language: str, chat_id: int, message_id: int
+        self, text: str, telegram_id: int, language: str, chat_id: int, message_id: int
     ) -> None:
         pass
 
     @abstractmethod
     async def submit_image_task(
-        self, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+        self, file_path: str, telegram_id: int, language: str, chat_id: int, message_id: int
     ) -> None:
         pass
 
     @abstractmethod
     async def submit_voice_task(
-        self, file_path: str, user_id: int, language: str, chat_id: int, message_id: int
+        self, file_path: str, telegram_id: int, language: str, chat_id: int, message_id: int
     ) -> None:
         pass
 
@@ -30,13 +41,9 @@ class ITaskQueue(ABC):
         self,
         item_id: int,
         new_product_text: str,
-        user_id: int,
+        telegram_id: int,
         language: str,
         chat_id: int,
         message_id: int,
     ) -> None:
-        """
-        Запускає фонову таску для заміни продукту в існуючому MealItem.
-        new_product_text пройде повний pipeline: Cache → Fuzzy → Pinecone → LLM.
-        """
         pass

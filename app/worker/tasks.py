@@ -72,10 +72,10 @@ class TaskNotifier:
     """Відповідає виключно за форматування та відправку результатів у Pub/Sub."""
 
     def __init__(
-        self, publisher, user_id: int, chat_id: int, message_id: int, user_language: str
+        self, publisher, telegram_id: int, chat_id: int, message_id: int, user_language: str
     ):
         self.publisher = publisher
-        self.user_id = user_id
+        self.telegram_id = telegram_id
         self.chat_id = chat_id
         self.message_id = message_id
         self.user_language = user_language
@@ -83,13 +83,13 @@ class TaskNotifier:
     async def emit(self, event: str, **kwargs) -> None:
         payload = {
             "event": event,
-            "user_id": self.user_id,
+            "user_id": self.telegram_id,  # payload key залишається user_id для pubsub.py
             "chat_id": self.chat_id,
             "message_id": self.message_id,
             "user_language": self.user_language,
             **kwargs,
         }
-        logger.debug(f"Emitting event '{event}' to Pub/Sub for user {self.user_id}")
+        logger.debug(f"Emitting event '{event}' to Pub/Sub for user {self.telegram_id}")
         await self.publisher.publish(
             "task_results", json.dumps(payload, default=pydantic_encoder)
         )
@@ -100,23 +100,31 @@ class FoodTaskCoordinator:
 
     @staticmethod
     async def save_and_notify(
-        uow, notifier: TaskNotifier, user_id: int, items: list[FoodItemDTO]
+        uow, notifier: TaskNotifier, telegram_id: int, items: list[FoodItemDTO]
     ) -> None:
         if not items:
-            logger.warning(f"No items to save for user {user_id}")
+            logger.warning(f"No items to save for user {telegram_id}")
             raise DomainError("recognition-failed")
 
+        # Резолвимо internal DB id безпосередньо перед записом.
+        # Таски оперують telegram_id — лише БД потребує internal PK.
+        db_user = await uow.users.get_by_telegram_id(telegram_id)
+        if not db_user:
+            raise DomainError("recognition-failed")
+        internal_user_id = db_user.id
+
         meal_service = MealService(uow)
-        result = await meal_service.process_and_save_meal(user_id, items)
+        result = await meal_service.process_and_save_meal(internal_user_id, items)
         await notifier.emit("meal_saved", result=result)
 
     @staticmethod
     def cleanup(file_path: str | None) -> None:
         if file_path:
             try:
-                if not _media_service:
+                media = _media_service
+                if media is None:
                     raise RuntimeError("MediaService was not initialized")
-                _media_service.delete_file(file_path)
+                media.delete_file(file_path)
             except Exception as e:
                 logger.error(f"Cleanup failed for {file_path}: {e}")
 
@@ -197,9 +205,9 @@ async def worker_startup_event(state: Any) -> None:
 
 @broker.task(task_name="process_food_text_task")
 async def process_food_text_task(
-    text: str, user_id: int, user_language: str, chat_id: int, message_id: int
+    text: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
     try:
         if not _orchestrator:
             raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
@@ -207,7 +215,7 @@ async def process_food_text_task(
         res = await _orchestrator.process_text_log(text, user_language)
 
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     except Exception as e:
@@ -217,14 +225,15 @@ async def process_food_text_task(
 
 @broker.task(task_name="process_food_voice_task")
 async def process_food_voice_task(
-    file_path: str, user_id: int, user_language: str, chat_id: int, message_id: int
+    file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
     try:
-        if not _media_service:
+        media = _media_service
+        if media is None:
             raise RuntimeError("MediaService was not initialized in WORKER_STARTUP")
             
-        voice_bytes = await _media_service.get_file_bytes(file_path)
+        voice_bytes = await media.get_file_bytes(file_path)
 
         transcribed_text = await transcribe_voice(voice_bytes, user_language)
 
@@ -239,7 +248,7 @@ async def process_food_voice_task(
         res = await _orchestrator.process_text_log(transcribed_text, user_language)
 
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
 
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -252,31 +261,32 @@ async def process_food_voice_task(
 
 @broker.task(task_name="process_food_image_task")
 async def process_food_image_task(
-    file_path: str, user_id: int, user_language: str, chat_id: int, message_id: int
+    file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
     try:
-        if not _media_service:
+        media = _media_service
+        if media is None:
             raise RuntimeError("MediaService was not initialized in WORKER_STARTUP")
             
-        img_bytes = await _media_service.get_file_bytes(file_path)
+        img_bytes = await media.get_file_bytes(file_path)
 
-        if not _orchestrator:
+        orchestrator = _orchestrator
+        if orchestrator is None:
             raise RuntimeError("Orchestrator was not initialized in WORKER_STARTUP")
-
-        # ФАЗА 1: мережеві та важкі обчислення БЕЗ транзакції БД
-        res = await _orchestrator.process_image_log(img_bytes, user_language)
+            
+        res = await orchestrator.process_image_log(img_bytes, user_language)
 
         if res.barcode_found:
             logger.info(
-                f"Barcode processing success for user {user_id}, barcode={res.barcode}"
+                f"Barcode processing success for user {telegram_id}, barcode={res.barcode}"
             )
             await notifier.emit("barcode_found", product=res.product)
             return
 
         # ФАЗА 2: запис результату з короткою write транзакцією
         async with UnitOfWork(AsyncSessionLocal) as uow:
-            await FoodTaskCoordinator.save_and_notify(uow, notifier, user_id, res.items)
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
 
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -291,7 +301,7 @@ async def process_food_image_task(
 async def process_replace_item_task(
     item_id: int,
     new_product_text: str,
-    user_id: int,
+    telegram_id: int,
     user_language: str,
     chat_id: int,
     message_id: int,
@@ -304,7 +314,7 @@ async def process_replace_item_task(
       Фаза 2 [No UoW]          — мережеві запити через orchestrator.
       Фаза 3 [UoW: write]      — короткий запис результату.
     """
-    notifier = TaskNotifier(redis_client, user_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(redis_client, telegram_id, chat_id, message_id, user_language)
 
     # ФАЗА 1: prefetch оригінального стану (коротка read-only транзакція)
     original_meal_dto = None
@@ -348,8 +358,11 @@ async def process_replace_item_task(
     # ФАЗА 3: запис у БД — коротка write транзакція після завершення мережі
     try:
         async with UnitOfWork(AsyncSessionLocal) as uow:
+            db_user = await uow.users.get_by_telegram_id(telegram_id)
+            if not db_user:
+                raise DomainError("recognition-failed")
             result = await MealService(uow).replace_item_product(
-                user_id=user_id,
+                user_id=db_user.id,
                 item_id=item_id,
                 new_product_dto=new_product_dto,
             )

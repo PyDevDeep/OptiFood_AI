@@ -48,7 +48,7 @@ async def handle_food_photo(
 
     await task_queue.submit_image_task(
         file_path=file_path,
-        user_id=user.id,
+        telegram_id=user.telegram_id,
         language=user_language,
         chat_id=message.chat.id,
         message_id=status_msg.message_id,
@@ -72,7 +72,7 @@ async def handle_food_text(
 
     await task_queue.submit_text_task(
         text=message.text,
-        user_id=user.id,
+        telegram_id=user.telegram_id,
         language=user_language,
         chat_id=message.chat.id,
         message_id=status_msg.message_id,
@@ -108,7 +108,7 @@ async def handle_food_voice(
 
     await task_queue.submit_voice_task(
         file_path=file_path,
-        user_id=user.id,
+        telegram_id=user.telegram_id,
         language=user_language,
         chat_id=message.chat.id,
         message_id=status_msg.message_id,
@@ -623,7 +623,7 @@ async def process_correct_product_name(
     await task_queue.submit_replace_item_task(
         item_id=item_id,
         new_product_text=message.text.strip(),
-        user_id=user.id,
+        telegram_id=user.telegram_id,
         language=i18n.locale,
         chat_id=message.chat.id,
         message_id=effective_message_id,

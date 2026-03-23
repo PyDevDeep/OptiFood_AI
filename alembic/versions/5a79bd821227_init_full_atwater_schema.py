@@ -1,8 +1,8 @@
-"""init_clean_db
+"""init_full_atwater_schema
 
-Revision ID: 5bb198c5ffd0
+Revision ID: 5a79bd821227
 Revises: 
-Create Date: 2026-03-22 21:40:51.780232
+Create Date: 2026-03-23 01:18:19.968079
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '5bb198c5ffd0'
+revision: str = '5a79bd821227'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -29,6 +29,8 @@ def upgrade() -> None:
     sa.Column('protein_per_100g', sa.Float(), nullable=False),
     sa.Column('fat_per_100g', sa.Float(), nullable=False),
     sa.Column('carbs_per_100g', sa.Float(), nullable=False),
+    sa.Column('fiber_per_100g', sa.Float(), server_default='0.0', nullable=False),
+    sa.Column('alcohol_per_100g', sa.Float(), server_default='0.0', nullable=False),
     sa.Column('default_weight', sa.Float(), server_default='100.0', nullable=False),
     sa.Column('source', sa.String(length=50), nullable=False),
     sa.Column('confidence_score', sa.Float(), server_default='1.0', nullable=False),
@@ -79,6 +81,8 @@ def upgrade() -> None:
     sa.Column('calculated_protein', sa.Float(), nullable=False),
     sa.Column('calculated_fat', sa.Float(), nullable=False),
     sa.Column('calculated_carbs', sa.Float(), nullable=False),
+    sa.Column('calculated_fiber', sa.Float(), server_default='0.0', nullable=False),
+    sa.Column('calculated_alcohol', sa.Float(), server_default='0.0', nullable=False),
     sa.ForeignKeyConstraint(['meal_id'], ['meals.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['product_id'], ['products.id'], ondelete='SET NULL'),
     sa.PrimaryKeyConstraint('id')

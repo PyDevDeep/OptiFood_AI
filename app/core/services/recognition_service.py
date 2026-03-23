@@ -89,7 +89,9 @@ class TextRecognitionPipeline:
                 clean_vector_dto = await self.vector_store.search_food(embedding)
                 if clean_vector_dto:
                     items = [clean_vector_dto]
-                    await self.cache.set_cached_food(search_query, items)
+                    base_item = items[0].model_copy()  # копія до мутації
+                    FoodItemMapper.apply_parsed_amounts(items, parsed_data)
+                    await self.cache.set_cached_food(search_query, [base_item])
                     return items
 
         # L4 — LLM Fallback

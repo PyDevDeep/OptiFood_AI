@@ -8,6 +8,7 @@ from app.core.services.recognition_service import (
     TextRecognitionPipeline,
 )
 from app.schemas.food import FoodItemDTO
+from unittest.mock import MagicMock # Якщо раптом ще не імпортовано
 
 
 # Глобальна фікстура на рівні модуля (ПРАВИЛЬНО)
@@ -164,6 +165,7 @@ class TestImageRecognitionPipeline:
         return ImageRecognitionPipeline(
             external_client=mock_external_client,
             product_provider=mock_product_provider,
+            rule_provider=MagicMock()  # ДОДАНО
         )
 
     @pytest.mark.asyncio

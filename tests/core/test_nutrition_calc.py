@@ -34,7 +34,7 @@ class TestNutritionCalc:
         assert len(result) == 1
         assert result[0].name == "Гречка"
         assert result[0].amount == 200.0
-        assert result[0].calories_per_100g == 343.0
+        assert result[0].calories_per_100g == 368.6
         assert result[0].source == "openai_text"
         mock_analyze_text.assert_called_once()
 

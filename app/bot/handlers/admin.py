@@ -3,11 +3,10 @@ import logging
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
-from aiogram_i18n import I18nContext  # <-- КРИТИЧНО: ДОДАНО ІМПОРТ
+from aiogram_i18n import I18nContext
 
 from app.config import settings
 from app.core.exceptions import DomainError
-from app.infrastructure.database.uow import UnitOfWork
 from app.core.services.user_service import UserService
 
 admin_router = Router()
@@ -19,7 +18,7 @@ async def give_premium_cmd(
     message: Message,
     command: CommandObject,
     i18n: I18nContext,
-    user_service: UserService,  # <-- Інжектуємо сюди
+    user_service: UserService,
 ):
     if not message.from_user:
         return
@@ -72,7 +71,6 @@ async def give_premium_cmd(
 
         ident_str = f"@{target_username}" if target_username else str(target_id)
 
-        # Передаємо змінні у Fluent
         await message.answer(
             i18n.get(
                 "admin-success-premium",

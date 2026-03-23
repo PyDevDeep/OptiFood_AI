@@ -10,11 +10,9 @@ from app.bot.states.settings import SettingsState
 from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
-from app.infrastructure.database.uow import UnitOfWork
 from app.schemas.user import UserDTO
 from app.utils.formatter import TelegramFormatter
 
-# Створюємо роутер для спільних команд
 router = Router()
 
 
@@ -24,8 +22,6 @@ async def cmd_start(
 ):
     """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
     await state.clear()
-
-    # Просто вітаємо користувача
     await message.answer(i18n.get("start-welcome"))
 
 
@@ -53,21 +49,17 @@ async def process_calorie_goal(
     state: FSMContext,
     i18n: I18nContext,
     user: UserDTO,
-    user_service: UserService,  # <-- Отримуємо інжектований сервіс
+    user_service: UserService,
 ):
     if not message.text or not message.from_user:
         return
     if message.text.startswith("/"):
         await state.clear()
-        return await message.answer(
-            i18n.get("settings-error")
-        )  # Або додай i18n ключ "action-canceled"
+        return await message.answer(i18n.get("settings-error"))
 
     try:
         goal = int(message.text.strip())
-        await user_service.update_calorie_goal(
-            user.telegram_id, goal
-        )  # <-- Викликаємо чисто
+        await user_service.update_calorie_goal(user.telegram_id, goal)
         await message.answer(i18n.get("settings-success", goal=goal))
         await state.clear()
     except ValueError:

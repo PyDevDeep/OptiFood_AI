@@ -2,12 +2,13 @@ from datetime import datetime, timedelta, timezone
 
 from app.core.constants import MAX_CALORIE_GOAL, MIN_CALORIE_GOAL
 from app.core.exceptions import DomainError
+from app.core.ports.uow import IUnitOfWork
 
 
 class UserService:
     """Бізнес-логіка користувачів. Жодного ORM назовні."""
 
-    def __init__(self, uow):
+    def __init__(self, uow: IUnitOfWork):
         self.uow = uow
 
     async def get_or_create_user(self, user_data: dict) -> tuple[dict, bool]:
@@ -49,8 +50,6 @@ class UserService:
         target_id: int | None = None,
         target_username: str | None = None,
     ) -> datetime:
-        from datetime import datetime
-
         # 1. Шукаємо юзера за доступним ідентифікатором
         if target_id:
             user = await self.uow.users.get_by_telegram_id(target_id)
@@ -71,7 +70,7 @@ class UserService:
         )
         new_premium_date = base_date + timedelta(days=days)
 
-        # 3. Змінюємо стан моделі (Коміт зробить Middleware)
+        # 3. Змінюємо стан моделі (коміт зробить UoW через __aexit__)
         user.premium_until = new_premium_date
 
         return new_premium_date

@@ -1,35 +1,54 @@
 from typing import Any, Awaitable, Callable, Dict
+from typing import Protocol, runtime_checkable
 
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject
 from aiogram.types import User as TgUser
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.infrastructure.database.uow import UnitOfWork
+from app.core.ports.uow import IUnitOfWork
 from app.schemas.user import UserDTO
 
-# Тип фабрики сервісу: приймає uow, повертає екземпляр сервісу
-ServiceFactory = Callable[[Any], Any]
+
+@runtime_checkable
+class UoWFactory(Protocol):
+    """
+    Protocol для фабрики UoW замість Callable[[], IUnitOfWork].
+
+    Причина: Pylance не може narrowing-ити partial[UnitOfWork] до
+    Callable[[], IUnitOfWork] навіть коли UnitOfWork(IUnitOfWork).
+    Protocol зі structural subtyping вирішує це без зміни runtime-поведінки:
+    будь-який callable що повертає IUnitOfWork — валідний UoWFactory.
+    """
+    def __call__(self) -> IUnitOfWork: ...
+
+
+# Тип фабрики сервісу: приймає uow (IUnitOfWork), повертає екземпляр сервісу
+ServiceFactory = Callable[[IUnitOfWork], Any]
 
 
 class UserContextMiddleware(BaseMiddleware):
     """
     Реєструє або дістає користувача з БД та інжектує UserDTO і сервіси в data.
 
-    Повністю відв'язаний від конкретних реалізацій:
-    - session_factory: не знає про AsyncSessionLocal
-    - service_registry: не знає про MealService / UserService / AnalyticsService
+    FIX: замість прямого імпорту конкретного UnitOfWork з Infrastructure,
+    middleware отримує uow_factory через конструктор — залежність від абстракції.
 
-    Додавання нового сервісу — лише один рядок у Composition Root (main.py).
-    Middleware не змінюється ніколи.
+    Переваги:
+      - Presentation шар більше не знає про SQLAlchemy/asyncpg.
+      - У тестах uow_factory можна підмінити мок-фабрикою без підняття БД.
+      - Додавання нового сервісу — один рядок у Composition Root (main.py).
+        Middleware не змінюється.
+
+    Composition Root (main.py) передає:
+      uow_factory = partial(UnitOfWork, AsyncSessionLocal)
     """
 
     def __init__(
         self,
-        session_factory: async_sessionmaker[AsyncSession],
+        uow_factory: UoWFactory,
         service_registry: Dict[str, ServiceFactory],
     ):
-        self.session_factory = session_factory
+        self.uow_factory = uow_factory
         self.service_registry = service_registry
 
     async def __call__(
@@ -43,7 +62,7 @@ class UserContextMiddleware(BaseMiddleware):
         if not tg_user:
             return await handler(event, data)
 
-        async with UnitOfWork(self.session_factory) as uow:
+        async with self.uow_factory() as uow:
             user = await uow.users.get_by_telegram_id(tg_user.id)
 
             if not user:
@@ -64,9 +83,12 @@ class UserContextMiddleware(BaseMiddleware):
             )
 
             data["user"] = user_dto
-            data["uow"] = uow
 
             # Інжектуємо всі сервіси через registry — Middleware не знає їх класів
+            # ВАЖЛИВО: uow навмисно НЕ передається в data.
+            # Хендлери (Presentation) взаємодіють з бізнес-логікою виключно через
+            # Application Services. Прямий доступ до UoW з хендлерів порушує
+            # інкапсуляцію та провокує обхід сервісного шару.
             for key, factory in self.service_registry.items():
                 data[key] = factory(uow)
 

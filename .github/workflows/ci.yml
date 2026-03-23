@@ -73,5 +73,6 @@ jobs:
         PINECONE_INDEX_HOST: "https://fake-index.pinecone.io"
         DATABASE_URL: "postgresql+asyncpg://postgres:postgres@localhost:5432/optifood_test"
         SENTRY_DSN: "https://fake@sentry.io/1"
+        PREMIUM_URL: "https://dummy.url/premium"
       run: |
         pytest tests/ -v

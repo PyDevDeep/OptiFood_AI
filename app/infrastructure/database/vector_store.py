@@ -28,6 +28,8 @@ class PineconeVectorStore(IVectorStore):
             "protein_per_100g": float(item.protein_per_100g),
             "fat_per_100g": float(item.fat_per_100g),
             "carbs_per_100g": float(item.carbs_per_100g),
+            "fiber_per_100g": float(item.fiber_per_100g),    # <--- ДОДАНО
+            "alcohol_per_100g": float(item.alcohol_per_100g), # <--- ДОДАНО
             "default_weight": float(item.grams_per_unit),
             "source": item.source,
         }
@@ -58,6 +60,8 @@ class PineconeVectorStore(IVectorStore):
                     fat_per_100g=float(raw_match.get("fat_per_100g", 0.0)),
                     carbs_per_100g=float(raw_match.get("carbs_per_100g", 0.0)),
                     grams_per_unit=float(raw_match.get("default_weight", 100.0)),
+                    fiber_per_100g=float(raw_match.get("fiber_per_100g", 0.0)),
+                    alcohol_per_100g=float(raw_match.get("alcohol_per_100g", 0.0)),
                     source=raw_match.get("source", "vector_db"),
                 )
 

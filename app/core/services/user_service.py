@@ -44,6 +44,14 @@ class UserService:
 
         user.daily_calorie_goal = new_goal
 
+    async def update_language(self, telegram_id: int, language_code: str) -> None:
+        """Атомарне оновлення локалі користувача."""
+        user = await self.uow.users.get_by_telegram_id(telegram_id)
+        if not user:
+            raise DomainError("user_not_found")
+        
+        user.language_code = language_code
+
     async def give_premium(
         self,
         days: int,

@@ -1,7 +1,7 @@
 import logging
 import os
 from logging.handlers import RotatingFileHandler
-from app.config import settings # Заміни на свій імпорт налаштувань
+from app.config import settings 
 
 def configure_logging(process_type: str = "api"):
     """

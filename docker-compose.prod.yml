@@ -44,7 +44,7 @@ services:
     volumes:
       # Прибираємо bind mount .:/app — код зафіксований в образі
       - media_data:/tmp/optifood_media
-      - ./logs:/app/logs
+      - ./logs:/app/logss
 
   worker:
     # ФІКС: явний ліміт воркерів.
@@ -68,4 +68,3 @@ services:
 
 volumes:
   media_data:
-  logs_data:

@@ -24,6 +24,7 @@ async def cmd_start(
     """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
     await state.clear()
     
+    # 1. Якщо мови немає (новий юзер) — примусовий онбординг
     if not user.language_code:
         await message.answer(
             "🌍 Please select your language / Будь ласка, оберіть мову:",
@@ -31,7 +32,11 @@ async def cmd_start(
         )
         return
         
-    await message.answer(i18n.get("start-welcome"))
+    # 2. Якщо мова вже є (існуючий юзер) — видаємо привітання ТА головне меню
+    await message.answer(
+        text=i18n.get("start-welcome"),
+        reply_markup=get_main_menu(i18n.get)
+    )
 
 
 @router.callback_query(F.data.startswith("set_lang_"))
@@ -89,7 +94,7 @@ async def cmd_add_food_btn(message: Message, i18n: I18nContext):
     # Текст 'prompt-add-food' має бути у твоєму .ftl файлі 
     # (напр: "Надішли мені фото страви, голосове повідомлення або просто напиши текстом, що ти з'їв.")
     await message.answer(i18n.get("prompt-add-food"))
-    
+
 @router.callback_query(F.data == "settings_language")
 async def process_settings_language_btn(callback: CallbackQuery):
     """Відкриває меню вибору мови поверх поточного повідомлення налаштувань."""

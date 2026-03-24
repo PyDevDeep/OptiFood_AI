@@ -114,3 +114,31 @@ def get_edit_weight_back_keyboard(
     builder = InlineKeyboardBuilder()
     builder.button(text=_get("kb-back", locale=locale), callback_data="ew_cancel")
     return builder.as_markup()
+
+def get_language_keyboard() -> InlineKeyboardMarkup:
+    """Інтерфейс онбордингу для вибору мови."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🇺🇦 Українська", callback_data="set_lang_uk")
+    builder.button(text="🇺🇸 English", callback_data="set_lang_en")
+    builder.button(text="🇩🇪 Deutsch", callback_data="set_lang_de")
+    builder.button(text="🇫🇷 Français", callback_data="set_lang_fr")
+    builder.button(text="🇮🇹 Italiano", callback_data="set_lang_it")
+    builder.button(text="🇵🇱 Polski", callback_data="set_lang_pl")
+    builder.adjust(2)
+    return builder.as_markup()
+
+def get_settings_keyboard(_get: Callable) -> InlineKeyboardMarkup:
+    """Інлайн меню налаштувань."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text=f"👤 {_get('kb-profile')}", callback_data="settings_profile")
+    builder.button(text=f"🌐 {_get('kb-language')}", callback_data="settings_language")
+    builder.button(text=f"🔔 {_get('kb-notifications')}", callback_data="settings_notifications")
+    builder.button(text=f"💎 {_get('kb-premium')}", callback_data="settings_premium")
+    builder.adjust(1) # Кожна кнопка з нового рядка, як ти просив
+    return builder.as_markup()
+
+def get_dashboard_keyboard(_get: Callable) -> InlineKeyboardMarkup:
+    """Кнопка переходу до редагування записів під дашбордом."""
+    builder = InlineKeyboardBuilder()
+    builder.button(text=f"📝 {_get('kb-edit-records')}", callback_data="dash_edit_records")
+    return builder.as_markup()

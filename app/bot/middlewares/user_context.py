@@ -70,7 +70,7 @@ class UserContextMiddleware(BaseMiddleware):
                     telegram_id=tg_user.id,
                     username=tg_user.username,
                     first_name=tg_user.first_name,
-                    language_code=tg_user.language_code,
+                    language_code=None,  # Примусово ігноруємо tg_user.language_code
                 )
 
             user_dto = UserDTO(
@@ -84,11 +84,7 @@ class UserContextMiddleware(BaseMiddleware):
 
             data["user"] = user_dto
 
-            # Інжектуємо всі сервіси через registry — Middleware не знає їх класів
-            # ВАЖЛИВО: uow навмисно НЕ передається в data.
-            # Хендлери (Presentation) взаємодіють з бізнес-логікою виключно через
-            # Application Services. Прямий доступ до UoW з хендлерів порушує
-            # інкапсуляцію та провокує обхід сервісного шару.
+            # Інжектуємо всі сервіси через registry
             for key, factory in self.service_registry.items():
                 data[key] = factory(uow)
 

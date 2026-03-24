@@ -31,6 +31,7 @@ from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 from app.core.logger import configure_logging
+from app.bot.middlewares.onboarding import OnboardingMiddleware
 
 # 1. ОДРАЗУ налаштовуємо логування
 configure_logging(process_type="api")
@@ -105,7 +106,8 @@ dp.message.outer_middleware(
         service_registry=_service_registry,
     )
 )
-
+dp.message.middleware(OnboardingMiddleware())
+dp.callback_query.middleware(OnboardingMiddleware())
 # Локалізація
 i18n_middleware = I18nMiddleware(
     core=settings.i18n_core,

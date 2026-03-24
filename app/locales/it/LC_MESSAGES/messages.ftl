@@ -141,3 +141,27 @@ kb-buy-premium = 💎 Acquista Premium
 profile-prompt = 👤 Impostazioni del tuo profilo:
 save-error = ❌ Errore nel salvataggio dei dati.
 data-lost = ⚠️ Possibile perdita di dati (errore tecnico).
+prompt-add-food = 🍏 Inviami una foto dell'etichetta o dimmi semplicemente cosa hai mangiato.
+
+settings-menu-text = ⚙️ <b>Impostazioni</b>
+        Seleziona una sezione per gestire il tuo profilo e i parametri del bot:
+
+kb-notifications = Notifiche
+
+kb-language = Cambia lingua
+
+kb-profile = Il mio profilo
+
+kb-premium = Premium / Abbonamento
+
+menu-add-food = Aggiungi cibo
+
+menu-mentor = Mentore / Suggerimenti
+
+menu-weight = Peso
+
+kb-edit-records = Modifica record
+
+menu-dashboard = Dashboard giornaliera
+
+menu-settings = Impostazioni

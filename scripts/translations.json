@@ -1,0 +1,18 @@
+{
+  "menu-settings": {
+    "uk": "Налаштування",
+    "en": "Settings",
+    "de": "Einstellungen",
+    "fr": "Paramètres",
+    "it": "Impostazioni",
+    "pl": "Ustawienia"
+  },
+  "kb-edit-records": {
+    "uk": "Редагувати записи",
+    "en": "Edit records",
+    "de": "Einträge bearbeiten",
+    "fr": "Modifier les entrées",
+    "it": "Modifica record",
+    "pl": "Edytuj wpisy"
+  }
+}

@@ -2,50 +2,60 @@ import os
 import re
 from pathlib import Path
 
+# Конфігурація шляхів відносно кореня проекту
+BASE_DIR = Path(__file__).resolve().parent.parent
+APP_DIR = BASE_DIR / "app"
+LOCALES_DIR = APP_DIR / "locales"
 
 def get_keys_from_code():
-    """Шукає ключі в Python-коді через Regex."""
+    """Шукає ключі в Python-коді через покращений Regex."""
     keys = set()
-    # Паттерн для i18n.get("key") або _get("key")
-    pattern = re.compile(r'(?:i18n|_get|safe_get)\.get\([\'"]([a-zA-Z0-9_-]+)[\'"]')
-    for root, _, files in os.walk("app"):
-        for file in files:
-            if file.endswith(".py"):
-                content = Path(os.path.join(root, file)).read_text(encoding="utf-8")
-                keys.update(pattern.findall(content))
+    # Новий паттерн: 
+    # 1. (?:i18n|safe_get)\.get\(  -> для i18n.get() та safe_get.get()
+    # 2. |                         -> АБО
+    # 3. _get\(                    -> для прямого виклику _get()
+    pattern = re.compile(r'(?:(?:i18n|safe_get)\.get|_get)\(\s*[\'"]([a-zA-Z0-9_-]+)[\'"]\s*\)')
+    
+    for file in APP_DIR.rglob("*.py"):
+        try:
+            content = file.read_text(encoding="utf-8")
+            found = pattern.findall(content)
+            keys.update(found)
+        except Exception as e:
+            print(f"⚠️ Помилка читання {file}: {e}")
     return keys
 
-
 def get_keys_from_ftl(locale):
-    """Шукає ключі у Fluent файлах."""
-    path = Path(f"app/locales/{locale}/LC_MESSAGES/messages.ftl")
+    path = LOCALES_DIR / locale / "LC_MESSAGES" / "messages.ftl"
     if not path.exists():
         return set()
     content = path.read_text(encoding="utf-8")
+    # Шукаємо ключі на початку рядка
     return set(re.findall(r"^([a-zA-Z0-9_-]+)\s*=", content, re.MULTILINE))
-
 
 def validate():
     code_keys = get_keys_from_code()
-    # Автоматично беремо всі папки з app/locales
-    locales_dir = Path("app/locales")
-    locales = [d.name for d in locales_dir.iterdir() if d.is_dir()]
+    if not LOCALES_DIR.exists():
+        print(f"❌ Директорія локалей не знайдена: {LOCALES_DIR}")
+        exit(1)
 
-    missing_total = False
+    locales = [d.name for d in LOCALES_DIR.iterdir() if d.is_dir()]
+    
+    missing_report = {}
     for lang in locales:
         ftl_keys = get_keys_from_ftl(lang)
         diff = code_keys - ftl_keys
         if diff:
-            print(f"❌ Missing keys in '{lang}': {diff}")
-            missing_total = True
+            missing_report[lang] = diff
+            print(f"❌ Missing in '{lang}': {diff}")
         else:
-            print(f"✅ Locale '{lang}' is fully synchronized.")
+            print(f"✅ '{lang}' is OK.")
 
-    if missing_total:
+    return missing_report
+
+if __name__ == "__main__":
+    report = validate()
+    if report:
         print("\nFATAL: i18n validation failed.")
         exit(1)
     exit(0)
-
-
-if __name__ == "__main__":
-    validate()

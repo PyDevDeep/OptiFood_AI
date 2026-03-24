@@ -140,3 +140,27 @@ admin-err-invalid-id = ❌ Ungültige ID.
 admin-err-invalid-days = ❌ Ungültige Anzahl an Tagen.
 admin-err-user-not-found = ❌ Benutzer nicht gefunden.
 admin-success-premium = ✅ Benutzer { $ident_str } erhält Premium bis { $date }.
+prompt-add-food = 🍏 Schicke mir ein Foto des Etiketts oder sage/schreibe einfach, was du gegessen hast.
+
+settings-menu-text = ⚙️ <b>Einstellungen</b>
+        Wählen Sie einen Bereich aus, um Ihr Profil und Ihre Bot-Parameter zu verwalten:
+
+kb-notifications = Benachrichtigungen
+
+kb-language = Sprache ändern
+
+kb-profile = Mein Profil
+
+kb-premium = Premium / Abo
+
+menu-add-food = Essen hinzufügen
+
+menu-mentor = Mentor / Tipps
+
+menu-weight = Gewicht
+
+kb-edit-records = Einträge bearbeiten
+
+menu-dashboard = Tages-Dashboard
+
+menu-settings = Einstellungen

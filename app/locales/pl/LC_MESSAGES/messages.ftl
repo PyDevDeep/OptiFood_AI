@@ -139,3 +139,27 @@ admin-err-format-manual = ❌ Format: /give_premium [ID] [dni]
 admin-err-invalid-id = ❌ Nieprawidłowy identyfikator.
 admin-err-invalid-days = ❌ Nieprawidłowa liczba dni.
 admin-err-user-not-found = ❌ Nie znaleziono użytkownika.
+prompt-add-food = 🍏 Wyślij mi zdjęcie etykiety lub po prostu powiedz/napisz, co zjadłeś.
+
+settings-menu-text = ⚙️ <b>Ustawienia</b>
+        Wybierz sekcję, aby zarządzać swoim profilem i параметrami bota:
+
+kb-notifications = Powiadomienia
+
+kb-language = Zmień język
+
+kb-profile = Mój profil
+
+kb-premium = Premium / Subskrypcja
+
+menu-add-food = Dodaj jedzenie
+
+menu-mentor = Mentor / Porady
+
+menu-weight = Waga
+
+kb-edit-records = Edytuj wpisy
+
+menu-dashboard = Panel dzienny
+
+menu-settings = Ustawienia

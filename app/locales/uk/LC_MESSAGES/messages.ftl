@@ -141,3 +141,27 @@ kb-buy-premium = 💎 Придбати Premi
 profile-prompt = 👤 Налаштування твого профілю:
 save-error = ❌ Не вдалося зберегти дані. Спробуй ще раз.
 data-lost = ⚠️ Частину даних могло бути втрачено через технічний збій.
+prompt-add-food = 🍏 Надішли мені фото етикетки або просто напиши чи скажи, що ти з'їв.
+
+settings-menu-text = ⚙️ <b>Налаштування</b>
+        Оберіть розділ для керування вашим профілем та параметрами бота:
+
+kb-notifications = Сповіщення
+
+kb-language = Змінити мову
+
+kb-profile = Мій профіль
+
+kb-premium = Premium / Підписка
+
+menu-add-food = Додати їжу
+
+menu-mentor = Ментор / Поради
+
+menu-weight = Вага
+
+kb-edit-records = Редагувати записи
+
+menu-dashboard = Дашборд за день
+
+menu-settings = Налаштування

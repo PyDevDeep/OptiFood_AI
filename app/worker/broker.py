@@ -7,60 +7,9 @@ from taskiq import TaskiqMessage, TaskiqMiddleware, TaskiqResult
 from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
 
 from app.config import settings
-
+from app.core.logger import configure_logging
 # --- КОНФІГУРАЦІЯ ЛОГУВАННЯ ВОРКЕРА ---
-log_dir = "/app/logs"
-if not os.path.exists(log_dir):
-    os.makedirs(log_dir, exist_ok=True)
-
-
-def setup_worker_logging():
-    log_level = getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO)
-
-    root_logger = logging.getLogger()
-    root_logger.setLevel(log_level)
-
-    # Очищаємо старі хендлери, щоб уникнути дублювання при рестартах
-    root_logger.handlers.clear()
-
-    log_formatter = logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    )
-
-    # 1. Файловий логгер (Rotating)
-    file_handler = RotatingFileHandler(
-        f"{log_dir}/worker.log",
-        maxBytes=5 * 1024 * 1024,
-        backupCount=3,
-        encoding="utf-8",
-    )
-    file_handler.setFormatter(log_formatter)
-
-    # 2. Консольний логгер
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(log_formatter)
-
-    root_logger.addHandler(file_handler)
-    root_logger.addHandler(console_handler)
-
-    # 3. ФІКС: ПРИГЛУШЕННЯ ШУМУ (Критично для воркера)
-    # Прибирає "urllib3.connectionpool - DEBUG" (спам від Sentry та OpenAI)
-    logging.getLogger("urllib3").setLevel(logging.WARNING)
-
-    # Прибирає логування кожного HTTP-запиту (де видно хеші зображень та OpenAI payloads)
-    logging.getLogger("httpcore").setLevel(logging.INFO)
-    logging.getLogger("httpx").setLevel(logging.INFO)
-    logging.getLogger("openai").setLevel(logging.INFO)
-
-    # Прибирає внутрішні логі aiogram, якщо воркер їх зачіпає
-    logging.getLogger("aiogram").setLevel(logging.INFO)
-
-    # Прибирає технічний спам від Sentry
-    logging.getLogger("sentry_sdk").setLevel(logging.WARNING)
-
-
-# Викликаємо налаштування
-setup_worker_logging()
+configure_logging(process_type="worker")
 logger = logging.getLogger(__name__)
 # -----------------------------------------------
 

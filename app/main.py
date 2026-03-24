@@ -20,7 +20,6 @@ from app.bot.handlers.admin import admin_router
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.errors import router as errors_router
 from app.bot.handlers.food import router as food_router
-from app.bot.middlewares.state_clear import command_state_clear_middleware
 from app.bot.middlewares.throttling import AntiSpamMiddleware, QuotaMiddleware
 from app.bot.middlewares.user_context import UserContextMiddleware
 from app.bot.pubsub import listen_task_results
@@ -28,54 +27,13 @@ from app.config import settings
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.nutrition_service import MealService
 from app.core.services.user_service import UserService
-from app.infrastructure.cache.redis_client import FoodCache, RedisEmbeddingCache
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
+from app.core.logger import configure_logging
 
-# Створюємо папку логів програмно (захист від помилок монтування)
-log_dir = "/app/logs"
-if not os.path.exists(log_dir):
-    os.makedirs(log_dir, exist_ok=True)
-
-
-def setup_logging():
-    root_logger = logging.getLogger()
-
-    # Запобігаємо дублюванню обробників
-    if root_logger.handlers:
-        return
-
-    root_logger.setLevel(getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
-
-    log_formatter = logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    )
-
-    file_handler = RotatingFileHandler(
-        f"{log_dir}/optifood.log",
-        maxBytes=5 * 1024 * 1024,
-        backupCount=3,
-        encoding="utf-8",
-    )
-    file_handler.setFormatter(log_formatter)
-
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(log_formatter)
-
-    root_logger.addHandler(file_handler)
-    root_logger.addHandler(console_handler)
-
-    # Приглушуємо шумні бібліотеки незалежно від загального LOG_LEVEL
-    logging.getLogger("urllib3").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.INFO)
-    logging.getLogger("httpx").setLevel(logging.INFO)
-    logging.getLogger("openai").setLevel(logging.INFO)
-    logging.getLogger("aiogram").setLevel(logging.INFO)
-    logging.getLogger("sentry_sdk").setLevel(logging.WARNING)
-
-
-setup_logging()
+# 1. ОДРАЗУ налаштовуємо логування
+configure_logging(process_type="api")
 logger = logging.getLogger(__name__)
 
 

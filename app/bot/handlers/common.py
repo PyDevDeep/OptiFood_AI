@@ -1,17 +1,18 @@
-import logging
-
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 from aiogram_i18n import I18nContext
 
+from app.bot.keyboards.inline import get_language_keyboard
 from app.bot.states.settings import SettingsState
 from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.user_service import UserService
 from app.schemas.user import UserDTO
 from app.utils.formatter import TelegramFormatter
+from app.bot.keyboards.reply import get_main_menu
+from app.bot.keyboards.inline import get_language_keyboard, get_settings_keyboard
 
 router = Router()
 
@@ -22,7 +23,51 @@ async def cmd_start(
 ):
     """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
     await state.clear()
+    
+    if not user.language_code:
+        await message.answer(
+            "🌍 Please select your language / Будь ласка, оберіть мову:",
+            reply_markup=get_language_keyboard()
+        )
+        return
+        
     await message.answer(i18n.get("start-welcome"))
+
+
+@router.callback_query(F.data.startswith("set_lang_"))
+async def process_language_selection(
+    callback: CallbackQuery,
+    i18n: I18nContext,
+    user: UserDTO,
+    user_service: UserService,
+):
+    """Обробляє вибір мови та видає головне меню."""
+    if not callback.data or not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+
+    lang_code = callback.data.replace("set_lang_", "")
+    await user_service.update_language(user.telegram_id, lang_code)
+    await i18n.set_locale(lang_code)
+    
+    # Видаляємо інлайн-клавіатуру вибору мови
+    await callback.message.delete()
+    
+    # Надсилаємо нове повідомлення з Reply Keyboard
+    await callback.message.answer(
+        text=i18n.get("start-welcome"),
+        reply_markup=get_main_menu(i18n.get)
+    )
+    await callback.answer()
+
+
+@router.message(F.text.startswith("⚙️"))
+async def cmd_settings(message: Message, i18n: I18nContext):
+    """Обробник кнопки Налаштування з головного меню."""
+    await message.answer(
+        text=i18n.get("settings-menu-text"),
+        reply_markup=get_settings_keyboard(i18n.get)
+    )
 
 
 @router.message(Command("cancel"))
@@ -35,7 +80,29 @@ async def cmd_cancel(message: Message, state: FSMContext, i18n: I18nContext):
     await state.clear()
     await message.answer(i18n.get("cancel-success"), reply_markup=None)
 
+@router.message(F.text.startswith("🍎"))
+async def cmd_add_food_btn(message: Message, i18n: I18nContext):
+    """
+    Перехоплює кнопку меню, щоб вона не потрапила в парсер продуктів.
+    Видає інструкцію, що саме бот очікує від юзера.
+    """
+    # Текст 'prompt-add-food' має бути у твоєму .ftl файлі 
+    # (напр: "Надішли мені фото страви, голосове повідомлення або просто напиши текстом, що ти з'їв.")
+    await message.answer(i18n.get("prompt-add-food"))
+    
+@router.callback_query(F.data == "settings_language")
+async def process_settings_language_btn(callback: CallbackQuery):
+    """Відкриває меню вибору мови поверх поточного повідомлення налаштувань."""
+    if not isinstance(callback.message, Message):
+        await callback.answer()
+        return
 
+    await callback.message.edit_text(
+        text="🌍 Please select your language / Будь ласка, оберіть мову:",
+        reply_markup=get_language_keyboard()
+    )
+    await callback.answer()
+        
 @router.message(Command("profile"))
 async def cmd_profile(message: Message, state: FSMContext, i18n: I18nContext):
     """Запускає процес налаштування цілей користувача."""

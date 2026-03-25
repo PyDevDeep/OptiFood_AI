@@ -19,20 +19,19 @@ router = Router()
 
 @router.message(CommandStart())
 async def cmd_start(
-    message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO
+    message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO, needs_onboarding: bool = False
 ):
     """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
     await state.clear()
     
-    # 1. Якщо мови немає (новий юзер) — примусовий онбординг
-    if not user.language_code:
+    # Використовуємо інжектований прапорець
+    if needs_onboarding:
         await message.answer(
             "🌍 Please select your language / Будь ласка, оберіть мову:",
             reply_markup=get_language_keyboard()
         )
         return
         
-    # 2. Якщо мова вже є (існуючий юзер) — видаємо привітання ТА головне меню
     await message.answer(
         text=i18n.get("start-welcome"),
         reply_markup=get_main_menu(i18n.get)

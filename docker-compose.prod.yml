@@ -10,41 +10,18 @@
 #   4. --workers явно обмежено відповідно до DB_POOL_SIZE
 
 services:
-
-  # Одноразовий сервіс міграцій.
-  # Запускається ДО api та worker, виконує alembic upgrade head і завершується.
-  # api та worker залежать від нього через condition: service_completed_successfully.
-  # При горизонтальному масштабуванні (2+ api-реплік) міграція виконується
-  # рівно один раз — deadlock виключено.
-  migrate:
-    build: .
-    container_name: optifood_migrate
-    command: alembic upgrade head
-    env_file: .env
-    environment:
-      - POSTGRES_HOST=db
-      - REDIS_HOST=redis
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: "no"  # одноразовий — не перезапускати
-
   api:
     # Перевизначаємо command: без alembic та без --reload
     command: >
       uvicorn app.main:app --host 0.0.0.0 --port 8000
       --proxy-headers --forwarded-allow-ips='*'
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-      db:
-        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:
       # Прибираємо bind mount .:/app — код зафіксований в образі
       - media_data:/tmp/optifood_media
-      - ./logs:/app/logss
+      - ./logs:/app/logs
 
   worker:
     # ФІКС: явний ліміт воркерів.
@@ -55,10 +32,6 @@ services:
     #   Починай з --workers 2 і збільшуй під навантаженням.
     command: taskiq worker app.worker.broker:broker app.worker.tasks --workers 2
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-      db:
-        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:

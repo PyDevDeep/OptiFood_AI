@@ -13,7 +13,12 @@ from app.schemas.user import UserDTO
 from app.utils.formatter import TelegramFormatter
 from app.bot.keyboards.reply import get_main_menu
 from app.bot.keyboards.inline import get_language_keyboard, get_settings_keyboard
+import os
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from app.config import settings
 
+PREMIUM_UPSELL_PHOTO_PATH = os.path.join("app", "assets", "images", "premium_upsell.jpg")
+PHOTO_EXISTS = os.path.exists(PREMIUM_UPSELL_PHOTO_PATH)
 router = Router()
 
 
@@ -106,7 +111,33 @@ async def process_settings_language_btn(callback: CallbackQuery):
         reply_markup=get_language_keyboard()
     )
     await callback.answer()
+@router.callback_query(F.data == "settings_premium")
+async def process_settings_premium_btn(callback: CallbackQuery, i18n: I18nContext):
+    """Показує рекламу Premium з меню налаштувань. Не перериває ліміти користувача."""
+    if not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+
+    # Беремо текст промоції (додай цей ключ у messages.ftl, щоб не писало "Ліміт вичерпано")
+    caption_text = i18n.get("premium-promo") 
+    btn_text = i18n.get("kb-buy-premium")
+
+    premium_kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=btn_text, url=settings.PREMIUM_URL)]
+        ]
+    )
+
+    if PHOTO_EXISTS:
+        await callback.message.answer_photo(
+            photo=FSInputFile(PREMIUM_UPSELL_PHOTO_PATH),
+            caption=caption_text,
+            reply_markup=premium_kb,
+        )
+    else:
+        await callback.message.answer(caption_text, reply_markup=premium_kb)
         
+    await callback.answer() # Прибирає значок завантаження з кнопки        
 @router.message(Command("profile"))
 async def cmd_profile(message: Message, state: FSMContext, i18n: I18nContext):
     """Запускає процес налаштування цілей користувача."""

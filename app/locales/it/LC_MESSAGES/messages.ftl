@@ -189,3 +189,22 @@ meal-saved-single = ✅ <b>Record aggiunto:</b>
 kb-correct-products = Correggi i prodotti
 
 error-replace-failed = ❌ Sostituzione fallita
+kb-edit-records = Modifica i record
+kb-back-to-stats = ⬅️ Torna alle statistiche
+daily-log-header = 🍽 Record di oggi:
+error-item-not-found = ❌ Record non trovato o già eliminato.
+item-deleted = 🗑 Record eliminato.
+premium-promo = ⭐️ Passa a Premium!
+
+history-stats = 📊 Statistiche ({ $date })
+    
+    🔥 Calorie: { $total_cal } / { $goal } kcal
+    [{ $progress }] { $percent }%
+    
+    🥩 Proteine: { $total_prot }g
+    🧈 Grassi: { $total_fat }g
+    🍞 Carboidrati (Netti): { $net_carb }g
+       └ Fibre: { $fiber }g (già detratte 🌿)
+    
+    🍷 Alcol: { $alcohol } kcal
+    (monitorato separatamente, non nei macro)

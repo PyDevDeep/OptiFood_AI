@@ -188,3 +188,22 @@ meal-saved-single = ✅ <b>Entrée ajoutée :</b>
 kb-correct-products = Corriger les produits
 
 error-replace-failed = ❌ Échec du remplacement
+kb-edit-records = Modifier les entrées
+kb-back-to-stats = ⬅️ Retour aux statistiques
+daily-log-header = 🍽 Entrées d'aujourd'hui :
+error-item-not-found = ❌ Entrée introuvable ou déjà supprimée.
+item-deleted = 🗑 Entrée supprimée.
+premium-promo = ⭐️ Passez à Premium !
+
+history-stats = 📊 Statistiques ({ $date })
+    
+    🔥 Calories : { $total_cal } / { $goal } kcal
+    [{ $progress }] { $percent }%
+    
+    🥩 Protéines : { $total_prot }g
+    🧈 Graisses : { $total_fat }g
+    🍞 Glucides (Net) : { $net_carb }g
+       └ Fibres : { $fiber }g (déjà déduit 🌿)
+    
+    🍷 Alcool : { $alcohol } kcal
+    (suivi séparément, pas dans les macros)

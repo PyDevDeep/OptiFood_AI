@@ -188,3 +188,22 @@ meal-saved-single = ✅ <b>Eintrag hinzugefügt:</b>
 kb-correct-products = Produkte korrigieren
 
 error-replace-failed = ❌ Ersetzen fehlgeschlagen
+kb-edit-records = Einträge bearbeiten
+kb-back-to-stats = ⬅️ Zurück zu Statistiken
+daily-log-header = 🍽 Heutige Einträge:
+error-item-not-found = ❌ Eintrag nicht gefunden oder bereits gelöscht.
+item-deleted = 🗑 Eintrag gelöscht.
+premium-promo = ⭐️ Upgrade auf Premium!
+
+history-stats = 📊 Statistiken ({ $date })
+    
+    🔥 Kalorien: { $total_cal } / { $goal } kcal
+    [{ $progress }] { $percent }%
+    
+    🥩 Protein: { $total_prot }g
+    🧈 Fett: { $total_fat }g
+    🍞 Kohlenhydrate (Net): { $net_carb }g
+       └ Ballaststoffe: { $fiber }g (berücksichtigt 🌿)
+    
+    🍷 Alkohol: { $alcohol } kcal
+    (separat erfasst, nicht in Makros)

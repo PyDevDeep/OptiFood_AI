@@ -6,13 +6,5 @@
     "fr": "✏️ <b>Entrée mise à jour :</b>",
     "it": "✏️ <b>Record aggiornato:</b>",
     "pl": "✏️ <b>Wpis zaktualizowany:</b>"
-  },
-  "meal-updated-multi": {
-    "uk": "✏️ <b>Щоденник оновлено:</b>",
-    "en": "✏️ <b>Diary updated:</b>",
-    "de": "✏️ <b>Tagebuch aktualisiert:</b>",
-    "fr": "✏️ <b>Journal mis à jour :</b>",
-    "it": "✏️ <b>Diario aggiornato:</b>",
-    "pl": "✏️ <b>Dziennik zaktualizowany:</b>"
   }
 }

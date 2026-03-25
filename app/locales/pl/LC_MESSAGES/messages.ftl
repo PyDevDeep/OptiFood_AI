@@ -189,3 +189,22 @@ kb-correct-products = Popraw produkty
 admin-success-premium = ✅ Premium zostało pomyślnie aktywowane
 
 error-replace-failed = ❌ Nie udało się zamienić wpisu
+kb-edit-records = Edytuj wpisy
+kb-back-to-stats = ⬅️ Powrót do statystyk
+daily-log-header = 🍽 Dzisiejsze wpisy:
+error-item-not-found = ❌ Wpis nie znaleziony lub już usunięty.
+item-deleted = 🗑 Wpis usunięty.
+premium-promo = ⭐️ Przejdź na Premium!
+
+history-stats = 📊 Statystyki ({ $date })
+    
+    🔥 Kalorie: { $total_cal } / { $goal } kcal
+    [{ $progress }] { $percent }%
+    
+    🥩 Białko: { $total_prot }g
+    🧈 Tłuszcze: { $total_fat }g
+    🍞 Węglowodany (Netto): { $net_carb }g
+       └ Błonnik: { $fiber }g (już odliczone 🌿)
+    
+    🍷 Alkohol: { $alcohol } kcal
+    (śledzony osobno, poza makrami)

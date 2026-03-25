@@ -1,3 +1,5 @@
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.core.exceptions import DomainError, RecognitionFailedError
 from app.core.ports.uow import IUnitOfWork
 from app.core.services.nutrition_calculator import NutritionCalculator
@@ -250,3 +252,34 @@ class MealService:
 
         meal_orm = await self.uow.meals.get_full_meal(item_ctx.meal_id)
         return self._map_meal_to_dto(meal_orm)
+    async def get_daily_log(self, telegram_id: int) -> list[MealItemResponseDTO]:
+        """Витягує список усіх записів за поточний локальний день користувача."""
+        user = await self.uow.users.get_by_telegram_id(telegram_id)
+        if not user:
+            raise DomainError("user_not_found")
+
+        user_tz_str = getattr(user, "timezone", "UTC") or "UTC"
+        try:
+            user_tz = ZoneInfo(user_tz_str)
+        except (KeyError, ZoneInfoNotFoundError):
+            user_tz = ZoneInfo("UTC")
+
+        now_local = datetime.now(user_tz)
+        start_utc = datetime.combine(now_local.date(), time.min, tzinfo=user_tz).astimezone(ZoneInfo("UTC"))
+        end_utc = start_utc + timedelta(days=1)
+
+        items = await self.uow.meals.get_daily_items(user.id, start_utc, end_utc)
+        return [
+            MealItemResponseDTO(
+                id=i.id,
+                name=i.food_name,
+                weight=i.grams,
+                cal=i.calculated_calories,
+                prot=i.calculated_protein,
+                fat=i.calculated_fat,
+                carb=i.calculated_carbs,
+                fiber=round(getattr(i, "calculated_fiber", 0.0), 1),
+                alcohol=round(getattr(i, "calculated_alcohol", 0.0), 1),
+            )
+            for i in items
+        ]

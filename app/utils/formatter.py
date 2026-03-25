@@ -5,7 +5,7 @@ from typing import Callable, Tuple
 from aiogram.types import InlineKeyboardMarkup
 
 from app.bot.keyboards.inline import get_edit_meal_keyboard
-from app.schemas.food import MealResponseDTO
+from app.schemas.food import MealItemResponseDTO, MealResponseDTO
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,18 @@ class TelegramFormatter:
     def generate_progress_bar(percent: int, length: int = 10) -> str:
         filled_blocks = int((percent / 100) * length)
         return "█" * filled_blocks + "░" * (length - filled_blocks)
+
+    @staticmethod
+    def format_daily_log(items: list[MealItemResponseDTO], _get: Translator, locale: str) -> str:
+        if not items:
+            return _get("history-no-meals", locale=locale)
+            
+        lines = [_get("daily-log-header", locale=locale), ""]
+        
+        for idx, item in enumerate(items, 1):
+            lines.append(f"{idx}. {html.escape(item.name)} ({item.weight}g) — {item.cal} kcal")
+            
+        return "\n".join(lines)
 
 
 class UIBuilder:

@@ -176,3 +176,22 @@ premium-promo = 💎 <b>OptiFood Premium</b>
     • Безлімітне розпізнавання фото
     • Безлімітні голосові повідомлення
     • Пріоритетна підтримка
+kb-edit-records = Редагувати записи
+kb-back-to-stats = ⬅️ Назад до статистики
+daily-log-header = 🍽 Сьогоднішні записи:
+
+error-item-not-found = ❌ Запис не знайдено або вже видалено.
+item-deleted = 🗑 Запис видалено.
+
+history-stats = 📊 Статистика ({ $date })
+    
+    🔥 Калорії: { $total_cal } / { $goal } kcal
+    [{ $progress }] { $percent }%
+    
+    🥩 Білки: { $total_prot }г
+    🧈 Жири: { $total_fat }г
+    🍞 Вуглеводи (Net): { $net_carb }г
+       └ Клітковина: { $fiber }г (враховано 🌿)
+    
+    🍷 Алкоголь: { $alcohol } kcal
+    (винесено окремо, не входить у макроси)

@@ -206,3 +206,14 @@ class MealRepository:
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
             )
         )
+    async def get_daily_items(self, internal_user_id: int, start_utc: datetime, end_utc: datetime) -> list[MealItem]:
+        """Витягує всі записи продуктів за вказаний проміжок часу для дашборду."""
+        stmt = (
+            select(MealItem)
+            .join(Meal, MealItem.meal_id == Meal.id)
+            .where(Meal.user_id == internal_user_id)
+            .where(Meal.date >= start_utc)
+            .where(Meal.date < end_utc)
+            .order_by(Meal.date.asc(), MealItem.id.asc())
+        )
+        return list((await self.session.execute(stmt)).scalars().all())

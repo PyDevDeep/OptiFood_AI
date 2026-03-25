@@ -176,3 +176,22 @@ premium-promo = 💎 <b>OptiFood Premium</b>
     • Unlimited photo recognition
     • Unlimited voice messages
     • Priority support
+kb-edit-records = Edit records
+kb-back-to-stats = ⬅️ Back to stats
+daily-log-header = 🍽 Today's records:
+
+error-item-not-found = ❌ Record not found or already deleted.
+item-deleted = 🗑 Record deleted.
+
+history-stats = 📊 Statistics ({ $date })
+    
+    🔥 Calories: { $total_cal } / { $goal } kcal
+    [{ $progress }] { $percent }%
+    
+    🥩 Protein: { $total_prot }g
+    🧈 Fat: { $total_fat }g
+    🍞 Carbs (Net): { $net_carb }g
+       └ Fiber: { $fiber }g (already deducted 🌿)
+    
+    🍷 Alcohol: { $alcohol } kcal
+    (tracked separately, not in macros)

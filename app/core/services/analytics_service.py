@@ -49,6 +49,9 @@ class AnalyticsService:
         percent = int((totals["cal"] / goal) * 100) if goal > 0 else 0
         percent = min(percent, 100)
         left_cal = max(0, goal - totals["cal"])
+        
+        # Обчислюємо Net Carbs (Загальні вуглеводи мінус Клітковина)
+        net_carb = max(0.0, totals["carb"] - totals["fiber"])
 
         return {
             "has_meals": has_meals,
@@ -60,4 +63,7 @@ class AnalyticsService:
             "total_prot": round(totals["prot"], 1),
             "total_fat": round(totals["fat"], 1),
             "total_carb": round(totals["carb"], 1),
+            "net_carb": round(net_carb, 1),
+            "total_fiber": round(totals["fiber"], 1),
+            "total_alcohol": round(totals["alcohol"], 1),
         }

@@ -2,7 +2,7 @@ from typing import Callable
 
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-
+from aiogram.types import InlineKeyboardButton
 from app.config import settings
 
 
@@ -137,8 +137,26 @@ def get_settings_keyboard(_get: Callable) -> InlineKeyboardMarkup:
     builder.adjust(1) # Кожна кнопка з нового рядка, як ти просив
     return builder.as_markup()
 
-def get_dashboard_keyboard(_get: Callable) -> InlineKeyboardMarkup:
+def get_dashboard_keyboard(_get: Callable, locale: str = settings.DEFAULT_LOCALE) -> InlineKeyboardMarkup:
     """Кнопка переходу до редагування записів під дашбордом."""
     builder = InlineKeyboardBuilder()
-    builder.button(text=f"📝 {_get('kb-edit-records')}", callback_data="dash_edit_records")
+    builder.button(text=_get("kb-edit-records", locale=locale), callback_data="dash_edit_records")
+    return builder.as_markup()
+
+def get_daily_log_keyboard(items: list, _get: Callable, locale: str = settings.DEFAULT_LOCALE) -> InlineKeyboardMarkup:
+    """Клавіатура для списку страв за день із кнопками видалення по індексах."""
+    builder = InlineKeyboardBuilder()
+    
+    for idx, item in enumerate(items, 1):
+        builder.button(
+            text=f"🗑 {idx}", 
+            callback_data=f"delete_item_{item.id}"
+        )
+    
+    # Регулюємо вирівнювання: по 4 кнопки видалення в рядок
+    builder.adjust(4) 
+    
+    # Кнопка повернення назад на всю ширину
+    builder.row(InlineKeyboardButton(text=_get("kb-back-to-stats", locale=locale), callback_data="dash_back_stats"))
+    
     return builder.as_markup()

@@ -17,7 +17,7 @@ from app.core.services.nutrition_service import MealService
 from app.schemas.food import FoodItemDTO
 from app.schemas.user import UserDTO
 from app.utils.formatter import UIBuilder
-
+from app.bot.keyboards.inline import get_daily_log_keyboard
 router = Router()
 
 # ==========================================
@@ -594,12 +594,6 @@ async def process_correct_product_name(
     except Exception:
         pass
 
-    if prompt_msg_id:
-        try:
-            await bot.delete_message(chat_id=message.chat.id, message_id=prompt_msg_id)
-        except Exception:
-            pass
-
     if target_msg_id is not None:
         try:
             await bot.edit_message_text(
@@ -628,3 +622,47 @@ async def process_correct_product_name(
         chat_id=message.chat.id,
         message_id=effective_message_id,
     )
+
+
+# ==========================================
+# ДАШБОРД: ВИДАЛЕННЯ ПРОДУКТУ ЗІ СПИСКУ
+# ==========================================
+
+@router.callback_query(F.data.startswith("delete_item_"))
+async def process_delete_daily_item(
+    callback: CallbackQuery,
+    i18n: I18nContext,
+    user: UserDTO,
+    meal_service: MealService,
+):
+    """Видаляє продукт зі списку 'Журнал їжі' і миттєво оновлює UI."""
+    if not callback.data or not isinstance(callback.message, Message):
+        return
+
+    item_id = int(callback.data.replace("delete_item_", ""))
+
+    try:
+        # user.id — це внутрішній ID БД, як того вимагає delete_item у MealService
+        await meal_service.delete_item(user.id, item_id)
+    except DomainError:
+        await callback.answer(i18n.get("error-item-not-found"), show_alert=True)
+        return
+
+    from app.utils.formatter import TelegramFormatter
+
+    # Витягуємо оновлений список після видалення
+    items = await meal_service.get_daily_log(user.telegram_id)
+
+    if not items:
+        # Якщо користувач видалив останній продукт за день
+        await callback.message.edit_text(i18n.get("history-no-meals"))
+        await callback.answer(i18n.get("item-deleted"))
+        return
+
+    text = TelegramFormatter.format_daily_log(items, i18n.get, i18n.locale)
+    kb = get_daily_log_keyboard(items, i18n.get, i18n.locale)
+
+    await callback.message.edit_text(text, reply_markup=kb)
+    await callback.answer(i18n.get("item-deleted"))
+
+    

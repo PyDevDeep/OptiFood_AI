@@ -16,6 +16,8 @@ from app.bot.keyboards.inline import get_language_keyboard, get_settings_keyboar
 import os
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from app.config import settings
+from app.bot.keyboards.inline import get_dashboard_keyboard, get_daily_log_keyboard
+from app.core.services.nutrition_service import MealService
 
 PREMIUM_UPSELL_PHOTO_PATH = os.path.join("app", "assets", "images", "premium_upsell.jpg")
 PHOTO_EXISTS = os.path.exists(PREMIUM_UPSELL_PHOTO_PATH)
@@ -240,12 +242,67 @@ async def cmd_history(
             percent=stats["percent"],
             total_cal=stats["total_cal"],
             goal=stats["goal"],
-            left_cal=stats["left_cal"],
             total_prot=stats["total_prot"],
             total_fat=stats["total_fat"],
-            total_carb=stats["total_carb"],
-        )
+            net_carb=stats["net_carb"],
+            fiber=stats["total_fiber"],
+            alcohol=stats["total_alcohol"],
+        ),
+        reply_markup=get_dashboard_keyboard(i18n.get, i18n.locale)
     )
+
+@router.callback_query(F.data == "dash_edit_records")
+async def process_dash_edit_records(
+    callback: CallbackQuery, 
+    i18n: I18nContext, 
+    user: UserDTO, 
+    meal_service: MealService
+):
+    """Змінює звіт на список страв за поточний день."""
+    if not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+
+    items = await meal_service.get_daily_log(user.telegram_id)
+    text = TelegramFormatter.format_daily_log(items, i18n.get, i18n.locale)
+    kb = get_daily_log_keyboard(items, i18n.get, i18n.locale)
+    
+    await callback.message.edit_text(text, reply_markup=kb)
+    await callback.answer()
+
+@router.callback_query(F.data == "dash_back_stats")
+async def process_dash_back_stats(
+    callback: CallbackQuery, 
+    i18n: I18nContext, 
+    user: UserDTO, 
+    analytics_service: AnalyticsService
+):
+    """Повертає вікно редагування страв назад у режим статичного звіту."""
+    if not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+
+    stats = await analytics_service.get_daily_statistics(user.telegram_id)
+    ui_progress_bar = TelegramFormatter.generate_progress_bar(stats["percent"])
+    
+    text = i18n.get(
+        "history-stats",
+        date=stats["date_str"],
+        progress=ui_progress_bar,
+        percent=stats["percent"],
+        total_cal=stats["total_cal"],
+        goal=stats["goal"],
+        total_prot=stats["total_prot"],
+        total_fat=stats["total_fat"],
+        net_carb=stats["net_carb"],
+        fiber=stats["total_fiber"],
+        alcohol=stats["total_alcohol"],
+    )
+    await callback.message.edit_text(
+        text, 
+        reply_markup=get_dashboard_keyboard(i18n.get, i18n.locale)
+    )
+    await callback.answer()
 @router.message(Command("dev_reset"))
 async def cmd_dev_reset(message: Message, user: UserDTO, user_service: UserService):
     """Бекдор для тестування онбордингу. Скидає мову поточного юзера."""

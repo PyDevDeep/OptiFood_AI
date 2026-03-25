@@ -88,6 +88,42 @@ async def cmd_cancel(message: Message, state: FSMContext, i18n: I18nContext):
         return
     await state.clear()
     await message.answer(i18n.get("cancel-success"), reply_markup=None)
+# ── ЗАГЛУШКИ ДЛЯ ІНЛАЙН-КНОПОК (НАЛАШТУВАННЯ) ───────────────────────────────
+
+@router.callback_query(F.data == "settings_profile")
+async def process_settings_profile_stub(callback: CallbackQuery):
+    """Заглушка: Мій профіль."""
+    await callback.answer(
+        "🚧 Розділ 'Мій профіль' знаходиться в розробці. Незабаром тут можна буде змінити цілі.",
+        show_alert=True
+    )
+
+@router.callback_query(F.data == "settings_notifications")
+async def process_settings_notifications_stub(callback: CallbackQuery):
+    """Заглушка: Сповіщення."""
+    await callback.answer(
+        "🚧 Розділ 'Сповіщення' в розробці. Ви зможете налаштувати нагадування про прийоми їжі.",
+        show_alert=True
+    )
+
+
+# ── ЗАГЛУШКИ ДЛЯ РЕПЛАЙ-КНОПОК (ГОЛОВНЕ МЕНЮ) ───────────────────────────────
+
+@router.message(F.text.startswith("🧠"))
+async def cmd_mentor_stub(message: Message):
+    """Заглушка: Ментор / Поради."""
+    await message.answer(
+        "🚧 <b>Ментор / Поради</b>\n\n"
+        "Ця функція скоро з'явиться! AI аналізуватиме твій раціон і даватиме персональні рекомендації."
+    )
+
+@router.message(F.text.startswith("⚖️"))
+async def cmd_weight_stub(message: Message):
+    """Заглушка: Вага."""
+    await message.answer(
+        "🚧 <b>Трекінг ваги</b>\n\n"
+        "Функція запису та графіків ваги на етапі розробки. Слідкуйте за оновленнями!"
+    )
 
 @router.message(F.text.startswith("🍎"))
 async def cmd_add_food_btn(message: Message, i18n: I18nContext):
@@ -178,6 +214,7 @@ async def process_calorie_goal(
 
 
 @router.message(Command("history"))
+@router.message(F.text.startswith("📊"))
 async def cmd_history(
     message: Message,
     i18n: I18nContext,

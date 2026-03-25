@@ -32,9 +32,7 @@ from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 from app.core.logger import configure_logging
 from app.bot.middlewares.onboarding import OnboardingMiddleware
-from aiogram_i18n.managers import BaseManager
-from aiogram.types import User as TgUser
-from app.schemas.user import UserDTO
+from app.bot.middlewares.i18n import UserLanguageManager
 
 # 1. ОДРАЗУ налаштовуємо логування
 configure_logging(process_type="api")
@@ -91,60 +89,39 @@ _service_registry = {
     "user_service": UserService,
     "analytics_service": AnalyticsService,
 }
-class PostgresLocaleManager(BaseManager):
-    """Жорстка прив'язка aiogram_i18n до бази даних Postgres."""
-    
-    async def get_locale(
-        self, 
-        event_from_user: TgUser | None = None, 
-        user: UserDTO | None = None, 
-        **kwargs: Any
-    ) -> str:
-        # Pylance-safe narrowing: використовуємо or для fallback-ланцюжка
-        locale = (user.language_code if user else None) or \
-                 (event_from_user.language_code if event_from_user else None)
-                 
-        return locale or str(self.default_locale)
-
-    async def set_locale(self, locale: str, **kwargs: Any) -> None:
-        pass
 # ── РЕЄСТРАЦІЯ МІДЛВАРІВ ────────────────────────────────────────────────────
 
-# Для текстових повідомлень (Message)
-# ПОРЯДОК РЕЄСТРАЦІЇ КРИТИЧНИЙ: aiogram виконує outer_middleware у порядку реєстрації.
-# AntiSpamMiddleware МУСИТЬ бути першим — він відкидає спам до будь-яких DB-звернень.
-# UserContextMiddleware відкриває UoW та робить SELECT — це дорога операція,
-# яку не варто виконувати для заблокованих користувачів.
+# ── СТЕК ВИКОНАННЯ (outer → inner) ──────────────────────────────────────────
+# dp.update:  AntiSpam → UserContext → I18n (читає user.language_code з data)
+# dp.message: Onboarding → Quota → handler
+# dp.callback_query: Onboarding → handler
 #
-# Стек виконання (outer → inner):
-#   AntiSpamMiddleware → UserContextMiddleware → i18n → QuotaMiddleware → handler
-dp.message.outer_middleware(AntiSpamMiddleware(redis=redis))
-dp.message.outer_middleware(
-    UserContextMiddleware(
-        uow_factory=_uow_factory,
-        service_registry=_service_registry,
-    )
+# КРИТИЧНО: I18nMiddleware реєструється через dp.update.outer_middleware ПІСЛЯ
+# UserContextMiddleware — тільки тоді data["user"] вже існує в get_locale().
+# setup(dp) робить те саме, але не гарантує порядок відносно інших dp.update
+# middleware — тому реєструємо вручну.
+
+_user_context_mw = UserContextMiddleware(
+    uow_factory=_uow_factory,
+    service_registry=_service_registry,
 )
-dp.message.middleware(OnboardingMiddleware())
-dp.callback_query.middleware(OnboardingMiddleware())
-# Локалізація
-# Локалізація
-i18n_middleware = I18nMiddleware(
+_i18n_mw = I18nMiddleware(
     core=settings.i18n_core,
-    manager=PostgresLocaleManager(), # FIX: Підключаємо наш кастомний менеджер
+    manager=UserLanguageManager(),
     default_locale=settings.DEFAULT_LOCALE,
 )
-i18n_middleware.setup(dispatcher=dp)
 
+# dp.update — виконується для ВСІХ типів апдейтів (message, callback, etc.)
+dp.update.outer_middleware(AntiSpamMiddleware(redis=redis))
+dp.update.outer_middleware(_user_context_mw)
+dp.update.outer_middleware(_i18n_mw)  # після UserContext — data["user"] вже є
+
+# dp.message — специфічні для повідомлень
+dp.message.middleware(OnboardingMiddleware())
 dp.message.middleware(QuotaMiddleware(redis=redis))
 
-# Для кнопок (CallbackQuery)
-dp.callback_query.outer_middleware(
-    UserContextMiddleware(
-        uow_factory=_uow_factory,
-        service_registry=_service_registry,
-    )
-)
+# dp.callback_query — специфічні для кнопок
+dp.callback_query.middleware(OnboardingMiddleware())
 
 # ── РЕЄСТРАЦІЯ РОУТЕРІВ ─────────────────────────────────────────────────────
 dp.include_router(errors_router)

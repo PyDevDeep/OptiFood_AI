@@ -72,7 +72,7 @@ class UserContextMiddleware(BaseMiddleware):
                     first_name=tg_user.first_name,
                     language_code=None,  # Примусово ігноруємо tg_user.language_code
                 )
-
+            needs_onboarding = user.language_code is None
             user_dto = UserDTO(
                 id=user.id,
                 telegram_id=user.telegram_id,
@@ -83,8 +83,8 @@ class UserContextMiddleware(BaseMiddleware):
             )
 
             data["user"] = user_dto
+            data["needs_onboarding"] = needs_onboarding  # Інжектуємо стан
 
-            # Інжектуємо всі сервіси через registry
             for key, factory in self.service_registry.items():
                 data[key] = factory(uow)
 

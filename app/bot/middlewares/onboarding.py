@@ -18,10 +18,11 @@ class OnboardingMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
-        user: UserDTO | None = data.get("user")
+       # Читаємо імунний прапорець замість мутабельного user.language_code
+        needs_onboarding = data.get("needs_onboarding", False)
 
-        # Якщо юзера ще немає або мова вже встановлена — пропускаємо далі
-        if not user or user.language_code:
+        # Якщо онбординг не потрібен — пропускаємо далі
+        if not needs_onboarding:
             return await handler(event, data)
 
         # Перевіряємо, чи це дозволені дії для неонбордженого юзера

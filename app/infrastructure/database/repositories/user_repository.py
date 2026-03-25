@@ -32,8 +32,11 @@ class UserRepository:
             telegram_id=telegram_id,
             username=username,
             first_name=first_name,
-            language_code=language_code,
+            language_code=language_code,  # None = не пройшов мовний онбординг
         )
         self.session.add(user)
         await self.session.flush()
+        # asyncpg + SQLAlchemy 2.0: INSERT використовує RETURNING clause —
+        # id, created_at та всі server_default повертаються в одному roundtrip.
+        # refresh() тут є антипатерном: генерує зайвий SELECT.
         return user

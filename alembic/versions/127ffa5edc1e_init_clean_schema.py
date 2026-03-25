@@ -1,8 +1,8 @@
-"""mvp_schema_update
+"""init_clean_schema
 
-Revision ID: 50023f381ab0
+Revision ID: 127ffa5edc1e
 Revises: 
-Create Date: 2026-03-24 18:53:13.024902
+Create Date: 2026-03-25 10:12:30.744991
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '50023f381ab0'
+revision: str = '127ffa5edc1e'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -44,7 +44,7 @@ def upgrade() -> None:
     sa.Column('telegram_id', sa.BigInteger(), nullable=False),
     sa.Column('timezone', sa.String(length=50), server_default='UTC', nullable=False),
     sa.Column('daily_calorie_goal', sa.Integer(), server_default='2000', nullable=False),
-    sa.Column('language_code', sa.String(length=10), server_default='en', nullable=True),
+    sa.Column('language_code', sa.String(length=10), nullable=True),
     sa.Column('username', sa.String(length=255), nullable=True),
     sa.Column('first_name', sa.String(length=255), nullable=True),
     sa.Column('gender', sa.Enum('male', 'female', name='gender'), nullable=True),

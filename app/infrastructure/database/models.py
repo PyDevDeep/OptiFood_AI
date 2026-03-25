@@ -31,7 +31,11 @@ class UserModel(Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
     timezone: Mapped[str] = mapped_column(String(50), server_default="UTC")
     daily_calorie_goal: Mapped[int] = mapped_column(Integer, server_default="2000")
-    language_code: Mapped[str | None] = mapped_column(String(10), nullable=True, server_default="en")
+    language_code: Mapped[str | None] = mapped_column(
+    String(10), nullable=True, default=None
+    # server_default видалено: None = користувач не пройшов мовний онбординг.
+    # "en" як fallback встановлюється виключно через UserService.update_language().
+    )
     username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     first_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 

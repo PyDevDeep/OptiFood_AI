@@ -165,3 +165,25 @@ kb-edit-records = Редагувати записи
 menu-dashboard = Дашборд за день
 
 menu-settings = Налаштування
+
+total-per-meal-detailed = 📊 <b>Разом за прийом: { $cals } ккал</b>
+        
+        🥩 Білки: { $prot }г | 🧈 Жири: { $fat }г
+        🥨 Вуглеводи (Net): { $carb }г
+        🌿 Клітковина: { $fiber }г
+        { $alcohol -> [0] {""} *[other] 🍷 Алкоголь: { $alcohol } ккал (порожні калорії) }
+
+meal-item-row-short = • { $name } ({ $weight }г) — { $cal } ккал
+
+meal-saved-multi = ✅ <b>Додано до щоденника:</b>
+
+meal-item-detailed = 🍽 <b>{ $name }</b> ({ $weight }г)
+        🔥 { $cal } ккал
+        🥩 { $prot }г | 🧈 { $fat }г
+        🥨 Вуглеводи (Net): { $carb }г
+        🌿 Клітковина: { $fiber }г
+        { $alcohol -> [0] {""} *[other] 🍷 Алкоголь: { $alcohol } ккал }
+
+meal-saved-single = ✅ <b>Запис додано:</b>
+
+error-replace-failed = ❌ Не вдалося замінити запис

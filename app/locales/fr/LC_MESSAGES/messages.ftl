@@ -164,3 +164,27 @@ kb-edit-records = Modifier les entrées
 menu-dashboard = Tableau de bord du jour
 
 menu-settings = Paramètres
+
+total-per-meal-detailed = 📊 <b>Total du repas : { $cals } kcal</b>
+        
+        🥩 Protéines : { $prot }g | 🧈 Lipides : { $fat }g
+        🥨 Glucides (Nets) : { $carb }g
+        🌿 Fibres : { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alcool : { $alcohol } kcal (calories vides) }
+
+meal-item-row-short = • { $name } ({ $weight }g) — { $cal } kcal
+
+meal-saved-multi = ✅ <b>Ajouté au journal :</b>
+
+meal-item-detailed = 🍽 <b>{ $name }</b> ({ $weight }g)
+        🔥 { $cal } kcal
+        🥩 { $prot }g | 🧈 { $fat }g
+        🥨 Glucides (Nets) : { $carb }g
+        🌿 Fibres : { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alcool : { $alcohol } kcal }
+
+meal-saved-single = ✅ <b>Entrée ajoutée :</b>
+
+kb-correct-products = Corriger les produits
+
+error-replace-failed = ❌ Échec du remplacement

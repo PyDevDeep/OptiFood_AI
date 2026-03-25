@@ -163,3 +163,29 @@ kb-edit-records = Edytuj wpisy
 menu-dashboard = Panel dzienny
 
 menu-settings = Ustawienia
+
+total-per-meal-detailed = 📊 <b>Razem za posiłek: { $cals } kcal</b>
+        
+        🥩 Białko: { $prot }g | 🧈 Tłuszcze: { $fat }g
+        🥨 Węglowodany (Netto): { $carb }g
+        🌿 Błonnik: { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alkohol: { $alcohol } kcal (puste kalorie) }
+
+meal-item-row-short = • { $name } ({ $weight }g) — { $cal } kcal
+
+meal-saved-multi = ✅ <b>Dodano do dziennika:</b>
+
+meal-item-detailed = 🍽 <b>{ $name }</b> ({ $weight }g)
+        🔥 { $cal } kcal
+        🥩 { $prot }g | 🧈 { $fat }g
+        🥨 Węglowodany (Netto): { $carb }g
+        🌿 Błonnik: { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alkohol: { $alcohol } kcal }
+
+meal-saved-single = ✅ <b>Wpis dodany:</b>
+
+kb-correct-products = Popraw produkty
+
+admin-success-premium = ✅ Premium zostało pomyślnie aktywowane
+
+error-replace-failed = ❌ Nie udało się zamienić wpisu

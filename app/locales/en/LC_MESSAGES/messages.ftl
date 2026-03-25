@@ -165,3 +165,25 @@ kb-edit-records = Edit records
 menu-dashboard = Daily Dashboard
 
 menu-settings = Settings
+
+total-per-meal-detailed = 📊 <b>Meal total: { $cals } kcal</b>
+        
+        🥩 Protein: { $prot }g | 🧈 Fat: { $fat }g
+        🥨 Carbs (Net): { $carb }g
+        🌿 Fiber: { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alcohol: { $alcohol } kcal (empty calories) }
+
+meal-item-row-short = • { $name } ({ $weight }g) — { $cal } kcal
+
+meal-saved-multi = ✅ <b>Added to diary:</b>
+
+meal-item-detailed = 🍽 <b>{ $name }</b> ({ $weight }g)
+        🔥 { $cal } kcal
+        🥩 { $prot }g | 🧈 { $fat }g
+        🥨 Carbs (Net): { $carb }g
+        🌿 Fiber: { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alcohol: { $alcohol } kcal }
+
+meal-saved-single = ✅ <b>Record added:</b>
+
+error-replace-failed = ❌ Failed to replace record

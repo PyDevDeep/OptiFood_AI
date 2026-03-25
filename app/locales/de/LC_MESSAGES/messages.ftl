@@ -164,3 +164,27 @@ kb-edit-records = Einträge bearbeiten
 menu-dashboard = Tages-Dashboard
 
 menu-settings = Einstellungen
+
+total-per-meal-detailed = 📊 <b>Mahlzeit gesamt: { $cals } kcal</b>
+        
+        🥩 Eiweiß: { $prot }g | 🧈 Fett: { $fat }g
+        🥨 Kohlenhydrate (Netto): { $carb }g
+        🌿 Ballaststoffe: { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alkohol: { $alcohol } kcal (leere Kalorien) }
+
+meal-item-row-short = • { $name } ({ $weight }g) — { $cal } kcal
+
+meal-saved-multi = ✅ <b>Zum Tagebuch hinzugefügt:</b>
+
+meal-item-detailed = 🍽 <b>{ $name }</b> ({ $weight }g)
+        🔥 { $cal } kcal
+        🥩 { $prot }g | 🧈 { $fat }g
+        🥨 Kohlenhydrate (Netto): { $carb }g
+        🌿 Ballaststoffe: { $fiber }g
+        { $alcohol -> [0] {""} *[other] 🍷 Alkohol: { $alcohol } kcal }
+
+meal-saved-single = ✅ <b>Eintrag hinzugefügt:</b>
+
+kb-correct-products = Produkte korrigieren
+
+error-replace-failed = ❌ Ersetzen fehlgeschlagen

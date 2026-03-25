@@ -59,7 +59,8 @@ class MealItemResponseDTO(BaseModel):
     prot: float
     fat: float
     carb: float
-
+    fiber: float = 0.0
+    alcohol: float = 0.0
 
 class MealResponseDTO(BaseModel):
     meal_id: int

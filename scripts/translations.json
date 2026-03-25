@@ -1,18 +1,26 @@
 {
-  "menu-settings": {
-    "uk": "Налаштування",
-    "en": "Settings",
-    "de": "Einstellungen",
-    "fr": "Paramètres",
-    "it": "Impostazioni",
-    "pl": "Ustawienia"
+  "kb-correct-products": {
+    "uk": "Виправити продукти",
+    "en": "Correct products",
+    "de": "Produkte korrigieren",
+    "fr": "Corriger les produits",
+    "it": "Correggi i prodotti",
+    "pl": "Popraw produkty"
   },
-  "kb-edit-records": {
-    "uk": "Редагувати записи",
-    "en": "Edit records",
-    "de": "Einträge bearbeiten",
-    "fr": "Modifier les entrées",
-    "it": "Modifica record",
-    "pl": "Edytuj wpisy"
+  "error-replace-failed": {
+    "uk": "❌ Не вдалося замінити запис",
+    "en": "❌ Failed to replace record",
+    "de": "❌ Ersetzen fehlgeschlagen",
+    "fr": "❌ Échec du remplacement",
+    "it": "❌ Sostituzione fallita",
+    "pl": "❌ Nie udało się zamienić wpisu"
+  },
+  "admin-success-premium": {
+    "uk": "✅ Преміум успішно активовано",
+    "en": "✅ Premium activated successfully",
+    "de": "✅ Premium erfolgreich aktiviert",
+    "fr": "✅ Premium activé avec succès",
+    "it": "✅ Premium attivato con successo",
+    "pl": "✅ Premium zostało pomyślnie aktywowane"
   }
 }

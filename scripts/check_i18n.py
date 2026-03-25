@@ -8,13 +8,10 @@ APP_DIR = BASE_DIR / "app"
 LOCALES_DIR = APP_DIR / "locales"
 
 def get_keys_from_code():
-    """Шукає ключі в Python-коді через покращений Regex."""
+    """Шукає ключі в Python-коді, ігноруючи додаткові аргументи в дужках."""
     keys = set()
-    # Новий паттерн: 
-    # 1. (?:i18n|safe_get)\.get\(  -> для i18n.get() та safe_get.get()
-    # 2. |                         -> АБО
-    # 3. _get\(                    -> для прямого виклику _get()
-    pattern = re.compile(r'(?:(?:i18n|safe_get)\.get|_get)\(\s*[\'"]([a-zA-Z0-9_-]+)[\'"]\s*\)')
+    # Змінений паттерн: прибираємо \s*\) в кінці і дозволяємо будь-які символи після ключа
+    pattern = re.compile(r'(?:(?:i18n|safe_get)\.get|_get)\(\s*[\'"]([a-zA-Z0-9_-]+)[\'"]')
     
     for file in APP_DIR.rglob("*.py"):
         try:

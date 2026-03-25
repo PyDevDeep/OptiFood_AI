@@ -34,6 +34,8 @@ class MealService:
                     prot=i.calculated_protein,
                     fat=i.calculated_fat,
                     carb=i.calculated_carbs,
+                    fiber=round(getattr(i, "calculated_fiber", 0.0), 1),
+                    alcohol=round(getattr(i, "calculated_alcohol", 0.0), 1),
                 )
                 for i in meal.items
             ],
@@ -82,6 +84,8 @@ class MealService:
                     protein=calc["prot"],
                     fat=calc["fat"],
                     carbs=calc["carb"],
+                    fiber=calc.get("fiber", 0.0),
+                    alcohol=calc.get("alcohol", 0.0),
                     source=item.source,
                 )
             )
@@ -131,6 +135,8 @@ class MealService:
             prot=item_data.old_prot,
             fat=item_data.old_fat,
             carb=item_data.old_carb,
+            fiber=item_data.old_fiber,
+            alcohol=item_data.old_alcohol,
         )
         meal_id = item_data.meal_id
 

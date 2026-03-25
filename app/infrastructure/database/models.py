@@ -140,10 +140,15 @@ class Meal(Base):
 
     # Денормалізовані суми — зберігаються для ефективності SQL-агрегацій
     # Оновлюються атомарно через MealRepository (НЕ через property)
+    # Денормалізовані суми — додаємо fiber та alcohol
     total_calories: Mapped[float] = mapped_column(Float, server_default="0.0")
     total_protein: Mapped[float] = mapped_column(Float, server_default="0.0")
     total_fat: Mapped[float] = mapped_column(Float, server_default="0.0")
     total_carbs: Mapped[float] = mapped_column(Float, server_default="0.0")
+    
+    # FIX: Нові поля для агрегації розширених нутрієнтів
+    total_fiber: Mapped[float] = mapped_column(Float, server_default="0.0")
+    total_alcohol: Mapped[float] = mapped_column(Float, server_default="0.0")
 
     user: Mapped["UserModel"] = relationship(back_populates="meals")
     items: Mapped[List["MealItem"]] = relationship(

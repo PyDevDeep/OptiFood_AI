@@ -15,36 +15,58 @@ Translator = Callable[..., str]
 class TelegramFormatter:
     @staticmethod
     def format_meal_response(
-        result: MealResponseDTO, _get: Translator, locale: str, title_prefix: str = ""
+        result: MealResponseDTO, _get: Translator, locale: str
     ) -> str:
-        safe_prefix = html.escape(title_prefix) if title_prefix else ""
-        header = _get("meal-saved", locale=locale, prefix=safe_prefix)
-
-        response_lines = [header, ""]
-
-        for item in result.items:
-            safe_name = html.escape(str(item.name))
-            item_text = _get(
-                "meal-item-row",
+        is_single = len(result.items) == 1
+        
+        if is_single:
+            item = result.items[0]
+            header = _get("meal-saved-single", locale=locale)
+            body = _get(
+                "meal-item-detailed",
                 locale=locale,
-                name=safe_name,
+                name=html.escape(item.name),
                 weight=item.weight,
                 cal=item.cal,
                 prot=item.prot,
                 fat=item.fat,
                 carb=item.carb,
+                fiber=getattr(item, "fiber", 0.0),
+                alcohol=getattr(item, "alcohol", 0.0)
             )
-            response_lines.append(item_text)
+            return f"{header}\n\n{body}"
+
+        # Логіка для 2+ продуктів
+        header = _get("meal-saved-multi", locale=locale)
+        response_lines = [header, ""]
+        
+        total_fiber = 0.0
+        total_alcohol = 0.0
+
+        for item in result.items:
+            response_lines.append(
+                _get(
+                    "meal-item-row-short",
+                    locale=locale,
+                    name=html.escape(item.name),
+                    weight=item.weight,
+                    cal=item.cal
+                )
+            )
+            total_fiber += getattr(item, "fiber", 0.0)
+            total_alcohol += getattr(item, "alcohol", 0.0)
 
         footer = _get(
-            "total-per-meal",
+            "total-per-meal-detailed",
             locale=locale,
             cals=result.total_calories,
             prot=result.total_protein,
             fat=result.total_fat,
             carb=result.total_carbs,
+            fiber=total_fiber,
+            alcohol=total_alcohol
         )
-        response_lines.extend(["", footer])
+        response_lines.extend(["-------------------------", footer])
 
         return "\n".join(response_lines)
 

@@ -64,9 +64,7 @@ class MealRepository:
             )
         )
 
-        # DRY FIX: додано func.greatest(0.0, ...) — уніфікація з remove_item та
-        # replace_item_product. Дельта може бути від'ємною при зменшенні ваги,
-        # що без захисту давало б від'ємні totals у рядку Meal.
+        # FIX: Додано оновлення загальної клітковини та алкоголю для Meal
         await self.session.execute(
             update(Meal)
             .where(Meal.id == meal_id)
@@ -75,18 +73,24 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein + deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat + deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
+                # Додаємо підтримку нових полів у Meal (якщо вони є в схемі)
+                total_fiber=func.greatest(0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber),
+                total_alcohol=func.greatest(0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol),
             )
         )
 
     async def get_daily_totals(
         self, internal_user_id: int, start_utc: datetime, end_utc: datetime
     ) -> dict:
+        # FIX: Розширено SELECT для підтримки клітковини та алкоголю в статистиці дня
         stmt = (
             select(
                 func.sum(Meal.total_calories).label("cal"),
                 func.sum(Meal.total_protein).label("prot"),
                 func.sum(Meal.total_fat).label("fat"),
                 func.sum(Meal.total_carbs).label("carb"),
+                func.sum(func.coalesce(getattr(Meal, "total_fiber", 0.0), 0.0)).label("fiber"),
+                func.sum(func.coalesce(getattr(Meal, "total_alcohol", 0.0), 0.0)).label("alcohol"),
             )
             .where(Meal.user_id == internal_user_id)
             .where(Meal.date >= start_utc)
@@ -95,17 +99,21 @@ class MealRepository:
         row = (await self.session.execute(stmt)).first()
 
         if not row or row.cal is None:
-            return {"cal": 0, "prot": 0, "fat": 0, "carb": 0}
+            return {"cal": 0, "prot": 0, "fat": 0, "carb": 0, "fiber": 0, "alcohol": 0}
 
         return {
             "cal": round(row.cal, 1),
             "prot": round(row.prot, 1),
             "fat": round(row.fat, 1),
             "carb": round(row.carb, 1),
+            "fiber": round(row.fiber or 0.0, 1),
+            "alcohol": round(row.alcohol or 0.0, 1),
         }
-
     async def create_meal_with_items(self, meal_dto: MealCreateDTO) -> Meal:
-        """Тільки CRUD. Приймає типізований DTO."""
+        # FIX: Враховуємо сумарні показники клітковини/алкоголю при створенні Meal
+        total_fiber = sum(getattr(item, "fiber", 0.0) for item in meal_dto.items)
+        total_alcohol = sum(getattr(item, "alcohol", 0.0) for item in meal_dto.items)
+
         new_meal = Meal(
             user_id=meal_dto.user_id,
             date=datetime.now(timezone.utc),
@@ -113,6 +121,8 @@ class MealRepository:
             total_protein=meal_dto.total_protein,
             total_fat=meal_dto.total_fat,
             total_carbs=meal_dto.total_carbs,
+            total_fiber=total_fiber,
+            total_alcohol=total_alcohol
         )
         self.session.add(new_meal)
         await self.session.flush()

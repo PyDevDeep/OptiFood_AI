@@ -1,8 +1,8 @@
-"""init_clean_schema
+"""full_init_with_macros
 
-Revision ID: 127ffa5edc1e
+Revision ID: cf8f469b9fc3
 Revises: 
-Create Date: 2026-03-25 10:12:30.744991
+Create Date: 2026-03-25 11:01:00.407434
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '127ffa5edc1e'
+revision: str = 'cf8f469b9fc3'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -71,6 +71,8 @@ def upgrade() -> None:
     sa.Column('total_protein', sa.Float(), server_default='0.0', nullable=False),
     sa.Column('total_fat', sa.Float(), server_default='0.0', nullable=False),
     sa.Column('total_carbs', sa.Float(), server_default='0.0', nullable=False),
+    sa.Column('total_fiber', sa.Float(), server_default='0.0', nullable=False),
+    sa.Column('total_alcohol', sa.Float(), server_default='0.0', nullable=False),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id')
     )

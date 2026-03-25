@@ -26,12 +26,8 @@ class Settings(BaseSettings):
     ADMIN_IDS: list[int] = Field(default_factory=list)
     PREMIUM_URL: str = Field(default=...)
 
-    # --- Database (PostgreSQL) ---
-    POSTGRES_USER: str = Field(default=...)
-    POSTGRES_PASSWORD: SecretStr = Field(default=...)
-    POSTGRES_HOST: str = Field(default=...)
-    POSTGRES_PORT: int = 5432
-    POSTGRES_DB: str = Field(default=...)
+    # --- Database ---
+    DATABASE_URL: SecretStr = Field(default=...)
 
     # --- Database Connection Pool ---
     # Рекомендації для масштабування:
@@ -71,12 +67,11 @@ class Settings(BaseSettings):
 
     @property
     def database_url(self) -> str:
-        """Формує DSN для SQLAlchemy/asyncpg."""
-        return (
-            f"postgresql+asyncpg://{self.POSTGRES_USER}:"
-            f"{self.POSTGRES_PASSWORD.get_secret_value()}@{self.POSTGRES_HOST}:"
-            f"{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
-        )
+        """Повертає DATABASE_URL з підтримкою asyncpg драйвера."""
+        url = self.DATABASE_URL.get_secret_value()
+        # Supabase повертає postgres:// — нормалізуємо під asyncpg
+        return url.replace("postgresql://", "postgresql+asyncpg://", 1) \
+                   .replace("postgres://", "postgresql+asyncpg://", 1)
 
     @property
     def i18n_core(self) -> FluentRuntimeCore:

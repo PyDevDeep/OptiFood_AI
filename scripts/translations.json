@@ -1,26 +1,18 @@
 {
-  "kb-correct-products": {
-    "uk": "Виправити продукти",
-    "en": "Correct products",
-    "de": "Produkte korrigieren",
-    "fr": "Corriger les produits",
-    "it": "Correggi i prodotti",
-    "pl": "Popraw produkty"
+  "meal-updated-single": {
+    "uk": "✏️ <b>Запис оновлено:</b>",
+    "en": "✏️ <b>Record updated:</b>",
+    "de": "✏️ <b>Eintrag aktualisiert:</b>",
+    "fr": "✏️ <b>Entrée mise à jour :</b>",
+    "it": "✏️ <b>Record aggiornato:</b>",
+    "pl": "✏️ <b>Wpis zaktualizowany:</b>"
   },
-  "error-replace-failed": {
-    "uk": "❌ Не вдалося замінити запис",
-    "en": "❌ Failed to replace record",
-    "de": "❌ Ersetzen fehlgeschlagen",
-    "fr": "❌ Échec du remplacement",
-    "it": "❌ Sostituzione fallita",
-    "pl": "❌ Nie udało się zamienić wpisu"
-  },
-  "admin-success-premium": {
-    "uk": "✅ Преміум успішно активовано",
-    "en": "✅ Premium activated successfully",
-    "de": "✅ Premium erfolgreich aktiviert",
-    "fr": "✅ Premium activé avec succès",
-    "it": "✅ Premium attivato con successo",
-    "pl": "✅ Premium zostało pomyślnie aktywowane"
+  "meal-updated-multi": {
+    "uk": "✏️ <b>Щоденник оновлено:</b>",
+    "en": "✏️ <b>Diary updated:</b>",
+    "de": "✏️ <b>Tagebuch aktualisiert:</b>",
+    "fr": "✏️ <b>Journal mis à jour :</b>",
+    "it": "✏️ <b>Diario aggiornato:</b>",
+    "pl": "✏️ <b>Dziennik zaktualizowany:</b>"
   }
 }

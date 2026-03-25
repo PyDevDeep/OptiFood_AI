@@ -19,15 +19,15 @@ router = Router()
 
 @router.message(CommandStart())
 async def cmd_start(
-    message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO, needs_onboarding: bool = False
+    message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO
 ):
     """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
     await state.clear()
     
-    # Використовуємо інжектований прапорець
-    if needs_onboarding:
+    # Використовуємо наш DTO для перевірки статусу онбордингу
+    if not user.language_code:
         await message.answer(
-            "🌍 Please select your language / Будь ласка, оберіть мову:",
+            text="🌍 Please select your language / Будь ласка, оберіть мову:",
             reply_markup=get_language_keyboard()
         )
         return
@@ -178,3 +178,8 @@ async def cmd_history(
             total_carb=stats["total_carb"],
         )
     )
+@router.message(Command("dev_reset"))
+async def cmd_dev_reset(message: Message, user: UserDTO, user_service: UserService):
+    """Бекдор для тестування онбордингу. Скидає мову поточного юзера."""
+    await user_service.update_language(user.telegram_id, None)
+    await message.answer("✅ Стан скинуто. Тепер ти 'новий' користувач. Тисни /start")

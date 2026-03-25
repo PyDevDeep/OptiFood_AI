@@ -18,21 +18,19 @@ class OnboardingMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
-       # Читаємо імунний прапорець замість мутабельного user.language_code
-        needs_onboarding = data.get("needs_onboarding", False)
+        user: UserDTO | None = data.get("user")
 
-        # Якщо онбординг не потрібен — пропускаємо далі
-        if not needs_onboarding:
+        # Якщо юзера немає або мова вже обрана — Gatekeeper пропускає запит
+        if not user or user.language_code:
             return await handler(event, data)
 
-        # Перевіряємо, чи це дозволені дії для неонбордженого юзера
         is_start_cmd = isinstance(event, Message) and event.text and event.text.startswith("/start")
         is_lang_cb = isinstance(event, CallbackQuery) and event.data and event.data.startswith("set_lang_")
 
         if is_start_cmd or is_lang_cb:
             return await handler(event, data)
 
-        # Блокуємо флоу. Віддаємо примусове меню.
+        # Блокуємо будь-які інші дії
         prompt = "🌍 Please select your language / Будь ласка, оберіть мову:"
         markup = get_language_keyboard()
 
@@ -43,5 +41,4 @@ class OnboardingMiddleware(BaseMiddleware):
                 await event.message.answer(prompt, reply_markup=markup)
             await event.answer()
 
-        # Зупиняємо ланцюг виконання (не викликаємо handler)
         return

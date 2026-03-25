@@ -115,7 +115,8 @@ _i18n_mw = I18nMiddleware(
 dp.update.outer_middleware(AntiSpamMiddleware(redis=redis))
 dp.update.outer_middleware(_user_context_mw)
 dp.update.outer_middleware(_i18n_mw)  # після UserContext — data["user"] вже є
-
+dp.startup.register(_i18n_mw.core.startup)
+dp.shutdown.register(_i18n_mw.core.shutdown)
 # dp.message — специфічні для повідомлень
 dp.message.middleware(OnboardingMiddleware())
 dp.message.middleware(QuotaMiddleware(redis=redis))

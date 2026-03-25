@@ -72,13 +72,14 @@ class QuotaMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
-        if not isinstance(event, Message):
-            return await handler(event, data)
-
-        if not event.from_user:
+        if not isinstance(event, Message) or not event.from_user:
             return await handler(event, data)
 
         user_id = event.from_user.id
+
+        # ДОДАНО: ігноруємо ліміти для адміністраторів
+        if user_id in settings.ADMIN_IDS:
+            return await handler(event, data)
 
         db_user = data.get("user")
         if db_user and getattr(db_user, "is_premium", False):
@@ -96,15 +97,11 @@ class QuotaMiddleware(BaseMiddleware):
         limit = FREE_TIER_QUOTAS.get(content_type, 0)
         key = f"quota:{user_id}:{today}:{content_type}"
 
-        # ФІКС: атомарний pipeline замість двох окремих операцій.
-        # Оригінал: incr() + окремий expire() — якщо процес впав між ними,
-        # ключ залишається в Redis назавжди без TTL (memory leak).
-        # Pipeline з transaction=True виконує обидві команди атомарно.
-        # expire() при повторних викликах просто оновлює TTL — це нешкідливо.
         async with self.redis.pipeline(transaction=True) as pipe:
-            await pipe.incr(key)
-            await pipe.expire(key, 86400)
-            current_usage, _ = await pipe.execute()
+            pipe.incr(key)
+            pipe.expire(key, 86400)
+            results = await pipe.execute()
+            current_usage = results[0]
 
         if current_usage > limit:
             logger.info(f"User {user_id} exceeded FREE tier limit for {content_type}")

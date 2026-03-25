@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from functools import partial
 from logging.handlers import RotatingFileHandler
-
+from typing import Any
 import sentry_sdk
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -32,6 +32,9 @@ from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 from app.core.logger import configure_logging
 from app.bot.middlewares.onboarding import OnboardingMiddleware
+from aiogram_i18n.managers import BaseManager
+from aiogram.types import User as TgUser
+from app.schemas.user import UserDTO
 
 # 1. ОДРАЗУ налаштовуємо логування
 configure_logging(process_type="api")
@@ -88,7 +91,23 @@ _service_registry = {
     "user_service": UserService,
     "analytics_service": AnalyticsService,
 }
+class PostgresLocaleManager(BaseManager):
+    """Жорстка прив'язка aiogram_i18n до бази даних Postgres."""
+    
+    async def get_locale(
+        self, 
+        event_from_user: TgUser | None = None, 
+        user: UserDTO | None = None, 
+        **kwargs: Any
+    ) -> str:
+        # Pylance-safe narrowing: використовуємо or для fallback-ланцюжка
+        locale = (user.language_code if user else None) or \
+                 (event_from_user.language_code if event_from_user else None)
+                 
+        return locale or str(self.default_locale)
 
+    async def set_locale(self, locale: str, **kwargs: Any) -> None:
+        pass
 # ── РЕЄСТРАЦІЯ МІДЛВАРІВ ────────────────────────────────────────────────────
 
 # Для текстових повідомлень (Message)
@@ -109,8 +128,10 @@ dp.message.outer_middleware(
 dp.message.middleware(OnboardingMiddleware())
 dp.callback_query.middleware(OnboardingMiddleware())
 # Локалізація
+# Локалізація
 i18n_middleware = I18nMiddleware(
     core=settings.i18n_core,
+    manager=PostgresLocaleManager(), # FIX: Підключаємо наш кастомний менеджер
     default_locale=settings.DEFAULT_LOCALE,
 )
 i18n_middleware.setup(dispatcher=dp)

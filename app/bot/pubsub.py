@@ -8,11 +8,12 @@ from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram_i18n import I18nContext
 from aiogram_i18n.exceptions import KeyNotFoundError
+from redis.asyncio import Redis
 
 from app.bot.keyboards.inline import get_weight_keyboard
 from app.bot.states.food import FoodLogState
 from app.config import settings
-from redis.asyncio import Redis
+from app.core.ports.task_queue import IPubSubSubscriber  # <-- Тільки абстракція
 from app.utils.formatter import UIBuilder
 
 logger = logging.getLogger(__name__)
@@ -20,43 +21,31 @@ logger = logging.getLogger(__name__)
 _RECONNECT_CAP_SEC = 60  # максимальна затримка між спробами реконекту
 
 
-async def listen_task_results(bot: Bot, storage: RedisStorage, redis: Redis) -> None:
+async def listen_task_results(
+    bot: Bot, storage: RedisStorage, subscriber: IPubSubSubscriber
+) -> None:
     """
-    Фоновий процес для прослуховування Pub/Sub подій від воркера.
-
-    Reconnect loop з exponential backoff: при розриві з'єднання генератор
-    pubsub.listen() завершується. CancelledError завжди пробивається назовні
-    — це сигнал штатного завершення.
+    Фоновий процес для прослуховування Pub/Sub подій.
+    Не знає про Redis — працює через абстракцію IPubSubSubscriber.
     """
     backoff = 1
 
     while True:
-        pubsub = redis.pubsub()
         try:
-            await pubsub.subscribe("task_results")
-            logger.info("Pub/Sub listener connected to 'task_results'.")
-            backoff = 1  # скидаємо після успішного підключення
+            logger.info("Pub/Sub listener connecting to 'task_results'...")
 
-            async for message in pubsub.listen():
-                if message["type"] != "message":
-                    continue
-
+            # Делегуємо інфраструктурі роботу з мережею та парсинг
+            async for payload in subscriber.subscribe("task_results"):
+                backoff = 1  # скидаємо після успішного отримання повідомлення
                 try:
-                    payload = json.loads(message["data"])
                     await _process_payload(payload, bot, storage)
                 except Exception as e:
-                    # Помилка обробки одного повідомлення не ламає весь listener
                     logger.error(
                         f"Failed to process pubsub message: {e}", exc_info=True
                     )
 
         except asyncio.CancelledError:
-            # Штатне завершення — відписуємось і виходимо
             logger.info("Pub/Sub listener cancelled and shutting down.")
-            try:
-                await pubsub.unsubscribe("task_results")
-            except Exception:
-                pass
             return
 
         except Exception as e:
@@ -64,11 +53,6 @@ async def listen_task_results(bot: Bot, storage: RedisStorage, redis: Redis) -> 
                 f"Pub/Sub connection lost: {e}. Reconnecting in {backoff}s...",
                 exc_info=True,
             )
-            try:
-                await pubsub.unsubscribe("task_results")
-            except Exception:
-                pass
-
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _RECONNECT_CAP_SEC)
 

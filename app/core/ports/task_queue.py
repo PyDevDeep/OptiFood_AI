@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from typing import AsyncGenerator
 
 
 class ITaskQueue(ABC):
@@ -26,13 +27,23 @@ class ITaskQueue(ABC):
 
     @abstractmethod
     async def submit_image_task(
-        self, file_path: str, telegram_id: int, language: str, chat_id: int, message_id: int
+        self,
+        file_path: str,
+        telegram_id: int,
+        language: str,
+        chat_id: int,
+        message_id: int,
     ) -> None:
         pass
 
     @abstractmethod
     async def submit_voice_task(
-        self, file_path: str, telegram_id: int, language: str, chat_id: int, message_id: int
+        self,
+        file_path: str,
+        telegram_id: int,
+        language: str,
+        chat_id: int,
+        message_id: int,
     ) -> None:
         pass
 
@@ -47,3 +58,12 @@ class ITaskQueue(ABC):
         message_id: int,
     ) -> None:
         pass
+
+
+class IPubSubSubscriber(ABC):
+    """Абстрактний порт для прослуховування доменних подій від воркера."""
+
+    @abstractmethod
+    async def subscribe(self, channel: str) -> AsyncGenerator[dict, None]:
+        """Підписується на канал та асинхронно генерує розпарсені payload-словники."""
+        yield {}  # КРИТИЧНО: замість pass, щоб Pylance розпізнав це як генератор

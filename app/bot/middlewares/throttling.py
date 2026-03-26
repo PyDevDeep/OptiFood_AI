@@ -1,5 +1,4 @@
 import logging
-import os
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict
 
@@ -11,25 +10,23 @@ from aiogram.types import (
     Message,
     TelegramObject,
 )
+from aiogram.types import (
+    User as TgUser,  # Явний імпорт типу з aiogram
+)
 from aiogram_i18n import I18nContext
-from redis.asyncio import Redis
 
 from app.config import settings
 from app.core.constants import ANTI_SPAM_RATE_LIMIT, FREE_TIER_QUOTAS
+from app.core.ports.cache import IQuotaTracker, IRateLimiter  # DIP: Тільки абстракції
 
 logger = logging.getLogger(__name__)
-
-PREMIUM_UPSELL_PHOTO_PATH = os.path.join(
-    "app", "assets", "images", "premium_upsell.jpg"
-)
-PHOTO_EXISTS = os.path.exists(PREMIUM_UPSELL_PHOTO_PATH)
 
 
 class AntiSpamMiddleware(BaseMiddleware):
     """Жорсткий захист від флуду. Відкидає запити без відповіді."""
 
-    def __init__(self, redis: Redis):
-        self.redis = redis
+    def __init__(self, rate_limiter: IRateLimiter):
+        self.rate_limiter = rate_limiter
 
     async def __call__(
         self,
@@ -40,20 +37,19 @@ class AntiSpamMiddleware(BaseMiddleware):
         if not isinstance(event, Message):
             return await handler(event, data)
 
-        if not event.from_user:
+        # ВИПРАВЛЕННЯ PYLANCE: Явна типізація Optional
+        tg_user: TgUser | None = event.from_user
+        if not tg_user:
             return await handler(event, data)
 
-        user_id = event.from_user.id
+        user_id = tg_user.id
         key = f"spam_lock:{user_id}"
-
-        # ФІКС: max(1, round(...)) замість int(...) or 1
-        # int(0.5) → 0 → falsy → TTL ставав би 1 замість коректного значення.
-        # round() зберігає семантику float-конфігу, max(1) захищає від нуля.
         ttl = max(1, round(ANTI_SPAM_RATE_LIMIT))
 
-        lock_acquired = await self.redis.set(key, "locked", ex=ttl, nx=True)
+        # Делегація абстракції
+        allowed = await self.rate_limiter.acquire(key=key, limit=1, window_seconds=ttl)
 
-        if not lock_acquired:
+        if not allowed:
             logger.warning(f"Anti-spam triggered for user {user_id}")
             return
 
@@ -63,8 +59,8 @@ class AntiSpamMiddleware(BaseMiddleware):
 class QuotaMiddleware(BaseMiddleware):
     """Бізнес-логіка підписок. Рахує споживання і блокує Free-юзерів при перевищенні."""
 
-    def __init__(self, redis: Redis):
-        self.redis = redis
+    def __init__(self, quota_tracker: IQuotaTracker):
+        self.quota_tracker = quota_tracker
 
     async def __call__(
         self,
@@ -77,7 +73,6 @@ class QuotaMiddleware(BaseMiddleware):
 
         user_id = event.from_user.id
 
-        # ДОДАНО: ігноруємо ліміти для адміністраторів
         if user_id in settings.ADMIN_IDS:
             return await handler(event, data)
 
@@ -97,11 +92,8 @@ class QuotaMiddleware(BaseMiddleware):
         limit = FREE_TIER_QUOTAS.get(content_type, 0)
         key = f"quota:{user_id}:{today}:{content_type}"
 
-        async with self.redis.pipeline(transaction=True) as pipe:
-            pipe.incr(key)
-            pipe.expire(key, 86400)
-            results = await pipe.execute()
-            current_usage = results[0]
+        # ВИПРАВЛЕННЯ RUFF: Делегація логіки Redis абстрактному порту
+        current_usage = await self.quota_tracker.increment(key=key, ttl_seconds=86400)
 
         if current_usage > limit:
             logger.info(f"User {user_id} exceeded FREE tier limit for {content_type}")
@@ -122,15 +114,20 @@ class QuotaMiddleware(BaseMiddleware):
                 ]
             )
 
-            if PHOTO_EXISTS:
+            photo_path = "app/assets/images/premium_upsell.jpg"
+
+            try:
+                # Динамічне читання файлу в момент виконання
                 await event.answer_photo(
-                    photo=FSInputFile(PREMIUM_UPSELL_PHOTO_PATH),
+                    photo=FSInputFile(photo_path),
                     caption=caption_text,
                     reply_markup=premium_kb,
                 )
-            else:
-                await event.answer(caption_text, reply_markup=premium_kb)
+            except Exception as e:
+                # Жорсткий фолбек: якщо файлу немає або I/O помилка, відправляємо текст
+                logger.warning(f"Не вдалося відправити premium_upsell.jpg: {e}")
+                await event.answer(text=caption_text, reply_markup=premium_kb)
 
-            return
+            return  # Блокуємо подальше виконання хендлерів
 
         return await handler(event, data)

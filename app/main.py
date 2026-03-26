@@ -6,6 +6,7 @@ from datetime import timedelta
 from functools import partial
 from logging.handlers import RotatingFileHandler
 from typing import Any
+
 import sentry_sdk
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -20,19 +21,24 @@ from app.bot.handlers.admin import admin_router
 from app.bot.handlers.common import router as common_router
 from app.bot.handlers.errors import router as errors_router
 from app.bot.handlers.food import router as food_router
+from app.bot.middlewares.i18n import UserLanguageManager
+from app.bot.middlewares.onboarding import OnboardingMiddleware
 from app.bot.middlewares.throttling import AntiSpamMiddleware, QuotaMiddleware
 from app.bot.middlewares.user_context import UserContextMiddleware
 from app.bot.pubsub import listen_task_results
 from app.config import settings
+from app.core.logger import configure_logging
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.nutrition_service import MealService
 from app.core.services.user_service import UserService
+from app.infrastructure.cache.redis_client import (
+    RedisPubSubSubscriber,
+    RedisQuotaTracker,
+    RedisRateLimiter,
+)
 from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
-from app.core.logger import configure_logging
-from app.bot.middlewares.onboarding import OnboardingMiddleware
-from app.bot.middlewares.i18n import UserLanguageManager
 
 # 1. ОДРАЗУ налаштовуємо логування
 configure_logging(process_type="api")
@@ -110,20 +116,19 @@ _i18n_mw = I18nMiddleware(
     manager=UserLanguageManager(),
     default_locale=settings.DEFAULT_LOCALE,
 )
-
+# Ініціалізація інфраструктурних адаптерів
+rate_limiter = RedisRateLimiter(redis_client=redis)
+quota_tracker = RedisQuotaTracker(redis_client=redis)
 # dp.update — виконується для ВСІХ типів апдейтів (message, callback, etc.)
-dp.update.outer_middleware(AntiSpamMiddleware(redis=redis))
+# Реєстрація мідлварів з правильними залежностями
+dp.update.outer_middleware(AntiSpamMiddleware(rate_limiter=rate_limiter))
 dp.update.outer_middleware(_user_context_mw)
-dp.update.outer_middleware(_i18n_mw)  # після UserContext — data["user"] вже є
-dp.startup.register(_i18n_mw.core.startup)
-dp.shutdown.register(_i18n_mw.core.shutdown)
-# dp.message — специфічні для повідомлень
+dp.update.outer_middleware(_i18n_mw)
+
 dp.message.middleware(OnboardingMiddleware())
-dp.message.middleware(QuotaMiddleware(redis=redis))
+dp.message.middleware(QuotaMiddleware(quota_tracker=quota_tracker))
 
-# dp.callback_query — специфічні для кнопок
 dp.callback_query.middleware(OnboardingMiddleware())
-
 # ── РЕЄСТРАЦІЯ РОУТЕРІВ ─────────────────────────────────────────────────────
 dp.include_router(errors_router)
 dp.include_router(admin_router)
@@ -142,9 +147,9 @@ async def lifespan(app: FastAPI):
     await broker.startup()
 
     # 2. Ініціалізуємо інфраструктуру ТІЛЬКИ ПІСЛЯ готовності брокера
-    from app.infrastructure.task_queue.taskiq_queue import TaskIQAdapter
-    from app.infrastructure.storage.local_media import LocalMediaStorage
     from app.core.services.media_service import MediaService
+    from app.infrastructure.storage.local_media import LocalMediaStorage
+    from app.infrastructure.task_queue.taskiq_queue import TaskIQAdapter
 
     # Composition Root: створюємо інстанс MediaService з конкретною реалізацією.
     # Singleton усунено — екземпляр передається через workflow_data,
@@ -152,13 +157,18 @@ async def lifespan(app: FastAPI):
     media_service = MediaService(LocalMediaStorage())
 
     task_queue_adapter = TaskIQAdapter()
-    dp.workflow_data.update({
-        "task_queue": task_queue_adapter,
-        "media_service": media_service,
-    })
+    dp.workflow_data.update(
+        {
+            "task_queue": task_queue_adapter,
+            "media_service": media_service,
+        }
+    )
 
     # 3. Запускаємо фоновий процес Pub/Sub
-    listener_task = asyncio.create_task(listen_task_results(bot, storage, redis))
+    pubsub_subscriber = RedisPubSubSubscriber(redis_client=redis)
+    listener_task = asyncio.create_task(
+        listen_task_results(bot, storage, pubsub_subscriber)
+    )
 
     def task_done_callback(t: asyncio.Task):
         try:

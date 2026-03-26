@@ -183,10 +183,19 @@ daily-log-header = 🍽 Сьогоднішні записи:
 error-item-not-found = ❌ Запис не знайдено або вже видалено.
 item-deleted = 🗑 Запис видалено.
 
-history-stats = 📊 Статистика ({ $date })
+kb-stat-day = День
+kb-stat-week = 7 Днів
+kb-stat-month = 30 Днів
+
+stats-title-day = 📊 Статистика ({ $date })
+stats-title-week = 📊 Середнє за 7 днів ({ $date })
+stats-title-month = 📊 Середнє за 30 днів ({ $date })
+
+history-stats =
+    { $title }
     
     🔥 Калорії: { $total_cal } / { $goal } kcal
-    [{ $progress }] { $percent }%
+    📈 Прогрес: [{ $progress }] { $percent }%
     
     🥩 Білки: { $total_prot }г
     🧈 Жири: { $total_fat }г

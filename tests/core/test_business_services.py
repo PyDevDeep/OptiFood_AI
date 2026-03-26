@@ -37,53 +37,59 @@ class TestUserService:
 
 class TestAnalyticsService:
     @pytest.mark.asyncio
-    @patch("app.core.services.analytics_service.ZoneInfo")  # <-- ПАТЧИМО ZoneInfo
-    async def test_get_daily_statistics_success(self, mock_zoneinfo):
-        """Перевіряє правильність математики розрахунку прогрес-бару."""
+    @patch("app.core.services.analytics_service.ZoneInfo")
+    async def test_get_statistics_day_success(self, mock_zoneinfo):
+        """Перевіряє правильність математики розрахунку денного прогрес-бару."""
         mock_zoneinfo.return_value = timezone.utc
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
 
-        mock_uow.meals.get_daily_totals.return_value = {
+        # Оновлено ім'я методу та додано fiber/alcohol
+        mock_uow.meals.get_period_totals.return_value = {
             "cal": 1500.0,
             "prot": 100.0,
             "fat": 50.0,
             "carb": 150.0,
+            "fiber": 20.0,
+            "alcohol": 0.0,
         }
 
         analytics_service = AnalyticsService(mock_uow)
-        stats = await analytics_service.get_daily_statistics(12345)
+        # Оновлено виклик
+        stats = await analytics_service.get_statistics(12345, period="day")
 
         assert stats["has_meals"] is True
         assert stats["percent"] == 75
         assert stats["left_cal"] == 500.0
+        assert stats["net_carb"] == 130.0  # 150 carb - 20 fiber
 
     @pytest.mark.asyncio
-    @patch("app.core.services.analytics_service.ZoneInfo")  # <-- ПАТЧИМО ZoneInfo
-    async def test_get_daily_statistics_over_limit(self, mock_zoneinfo):
-        """Перевіряє захист від від'ємних значень."""
+    @patch("app.core.services.analytics_service.ZoneInfo")
+    async def test_get_statistics_over_limit(self, mock_zoneinfo):
+        """Перевіряє захист від від'ємних значень при перевищенні ліміту."""
         mock_zoneinfo.return_value = timezone.utc
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
 
-        mock_uow.meals.get_daily_totals.return_value = {
+        mock_uow.meals.get_period_totals.return_value = {
             "cal": 2500.0,
             "prot": 0.0,
             "fat": 0.0,
             "carb": 0.0,
+            "fiber": 0.0,
+            "alcohol": 0.0,
         }
 
-        # НОВЕ: Ініціалізуємо сервіс
         analytics_service = AnalyticsService(mock_uow)
-        stats = await analytics_service.get_daily_statistics(12345)
+        stats = await analytics_service.get_statistics(12345, period="day")
 
         assert stats["percent"] == 100
         assert stats["left_cal"] == 0.0
 
     @pytest.mark.asyncio
-    async def test_get_daily_statistics_user_not_found(self):
+    async def test_get_statistics_user_not_found(self):
         """Перевіряє відмову, якщо юзера немає в БД."""
         mock_uow = AsyncMock()
         mock_uow.users.get_by_telegram_id.return_value = None
@@ -91,5 +97,5 @@ class TestAnalyticsService:
         analytics_service = AnalyticsService(mock_uow)
 
         with pytest.raises(DomainError) as exc:
-            await analytics_service.get_daily_statistics(999)
+            await analytics_service.get_statistics(999, period="day")
         assert str(exc.value) == "user_not_found"

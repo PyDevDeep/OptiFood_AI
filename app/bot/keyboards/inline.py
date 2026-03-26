@@ -137,10 +137,25 @@ def get_settings_keyboard(_get: Callable) -> InlineKeyboardMarkup:
     builder.adjust(1) # Кожна кнопка з нового рядка, як ти просив
     return builder.as_markup()
 
-def get_dashboard_keyboard(_get: Callable, locale: str = settings.DEFAULT_LOCALE) -> InlineKeyboardMarkup:
-    """Кнопка переходу до редагування записів під дашбордом."""
+def get_dashboard_keyboard(_get: Callable, locale: str = settings.DEFAULT_LOCALE, current_period: str = "day") -> InlineKeyboardMarkup:
+    """Інтерфейс дашборду з перемикачами періодів та кнопкою редагування."""
     builder = InlineKeyboardBuilder()
-    builder.button(text=_get("kb-edit-records", locale=locale), callback_data="dash_edit_records")
+    
+    # Кнопка редагування доступна ТІЛЬКИ для денної статистики
+    if current_period == "day":
+        builder.button(text=_get("kb-edit-records", locale=locale), callback_data="dash_edit_records")
+        
+    # Формування вкладок з відміткою поточної
+    day_text = ("✅ " if current_period == "day" else "") + _get("kb-stat-day", locale=locale)
+    week_text = ("✅ " if current_period == "week" else "") + _get("kb-stat-week", locale=locale)
+    month_text = ("✅ " if current_period == "month" else "") + _get("kb-stat-month", locale=locale)
+    
+    builder.button(text=day_text, callback_data="dash_period_day")
+    builder.button(text=week_text, callback_data="dash_period_week")
+    builder.button(text=month_text, callback_data="dash_period_month")
+    
+    # 1 кнопка в першому ряду (Редагувати), 3 кнопки в другому (Періоди)
+    builder.adjust(1, 3) if current_period == "day" else builder.adjust(3)
     return builder.as_markup()
 
 def get_daily_log_keyboard(items: list, _get: Callable, locale: str = settings.DEFAULT_LOCALE) -> InlineKeyboardMarkup:

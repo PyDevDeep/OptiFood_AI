@@ -183,10 +183,19 @@ daily-log-header = 🍽 Today's records:
 error-item-not-found = ❌ Record not found or already deleted.
 item-deleted = 🗑 Record deleted.
 
-history-stats = 📊 Statistics ({ $date })
+kb-stat-day = Day
+kb-stat-week = 7 Days
+kb-stat-month = 30 Days
+
+stats-title-day = 📊 Statistics ({ $date })
+stats-title-week = 📊 7-Day Average ({ $date })
+stats-title-month = 📊 30-Day Average ({ $date })
+
+history-stats =
+    { $title }
     
     🔥 Calories: { $total_cal } / { $goal } kcal
-    [{ $progress }] { $percent }%
+    📈 Progress: [{ $progress }] { $percent }%
     
     🥩 Protein: { $total_prot }g
     🧈 Fat: { $total_fat }g

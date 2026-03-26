@@ -8,7 +8,10 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, User
 from aiogram_i18n import I18nContext
 from aiogram_i18n.exceptions import KeyNotFoundError
 
-from app.bot.keyboards.inline import get_edit_item_weight_keyboard
+from app.bot.keyboards.inline import (
+    get_daily_log_keyboard,
+    get_edit_item_weight_keyboard,
+)
 from app.bot.states.food import CorrectProductState, EditWeightState, FoodLogState
 from app.core.exceptions import DomainError
 from app.core.ports.task_queue import ITaskQueue
@@ -17,7 +20,7 @@ from app.core.services.nutrition_service import MealService
 from app.schemas.food import FoodItemDTO
 from app.schemas.user import UserDTO
 from app.utils.formatter import UIBuilder
-from app.bot.keyboards.inline import get_daily_log_keyboard
+
 router = Router()
 
 # ==========================================
@@ -628,6 +631,7 @@ async def process_correct_product_name(
 # ДАШБОРД: ВИДАЛЕННЯ ПРОДУКТУ ЗІ СПИСКУ
 # ==========================================
 
+
 @router.callback_query(F.data.startswith("delete_item_"))
 async def process_delete_daily_item(
     callback: CallbackQuery,
@@ -664,5 +668,3 @@ async def process_delete_daily_item(
 
     await callback.message.edit_text(text, reply_markup=kb)
     await callback.answer(i18n.get("item-deleted"))
-
-    

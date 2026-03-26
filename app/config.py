@@ -70,8 +70,13 @@ class Settings(BaseSettings):
         """Повертає DATABASE_URL з підтримкою asyncpg драйвера."""
         url = self.DATABASE_URL.get_secret_value()
         # Supabase повертає postgres:// — нормалізуємо під asyncpg
-        return url.replace("postgresql://", "postgresql+asyncpg://", 1) \
-                   .replace("postgres://", "postgresql+asyncpg://", 1)
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1) \
+                  .replace("postgres://", "postgresql+asyncpg://", 1)
+        # Додаємо якщо ще немає
+        if "prepared_statement_cache_size" not in url:
+            sep = "&" if "?" in url else "?"
+            url += f"{sep}prepared_statement_cache_size=0"
+        return url
 
     @property
     def i18n_core(self) -> FluentRuntimeCore:

@@ -58,16 +58,6 @@ history-user-not-found = ❌ Ich konnte dich nicht in der Datenbank finden. Bitt
 history-no-meals = 🍽 <b>Du hast heute noch nichts eingetragen.</b>
     Sende mir eine Beschreibung deines Essens oder ein Foto!
 
-history-stats = 📊 <b>Deine Statistik für heute ({ $date }):</b>
-    
-    🎯 <b>Fortschritt:</b> [{ $progress }] { $percent }%
-    🔥 <b>Kalorien:</b> { $total_cal } / { $goal } kcal
-    🍽 <b>Verbleibend:</b> { $left_cal } kcal
-    
-    🥩 <b>Eiweiß:</b> { $total_prot } g
-    🧈 <b>Fett:</b> { $total_fat } g
-    🍞 <b>Kohlenhydrate:</b> { $total_carb } g
-
 ## --- Sektion: Bearbeitung & Aktionen ---
 
 weight-prompt = ✍️ <b>Gewicht in Gramm eingeben (z. B. 150):</b>
@@ -207,3 +197,6 @@ history-stats = 📊 Statistiken ({ $date })
     
     🍷 Alkohol: { $alcohol } kcal
     (separat erfasst, nicht in Makros)
+kb-stat-day = Tag
+kb-stat-week = 7 Tage
+kb-stat-month = 30 Tage

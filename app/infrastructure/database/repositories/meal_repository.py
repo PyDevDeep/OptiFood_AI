@@ -79,7 +79,7 @@ class MealRepository:
             )
         )
 
-    async def get_daily_totals(
+    async def get_period_totals(
         self, internal_user_id: int, start_utc: datetime, end_utc: datetime
     ) -> dict:
         # FIX: Розширено SELECT для підтримки клітковини та алкоголю в статистиці дня
@@ -160,6 +160,8 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein - deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat - deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs - deltas.carb),
+                total_fiber=func.greatest(0.0, getattr(Meal, "total_fiber", 0.0) - deltas.fiber),
+                total_alcohol=func.greatest(0.0, getattr(Meal, "total_alcohol", 0.0) - deltas.alcohol),
             )
         )
 
@@ -204,6 +206,8 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein + deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat + deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
+                total_fiber=func.greatest(0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber),
+                total_alcohol=func.greatest(0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol),
             )
         )
     async def get_daily_items(self, internal_user_id: int, start_utc: datetime, end_utc: datetime) -> list[MealItem]:

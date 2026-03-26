@@ -88,12 +88,10 @@ class TestQuotaMiddleware:
         self, mock_redis, mock_handler, mock_message
     ):
         """Перевіряє, що безкоштовний юзер в межах лімітів проходить далі."""
-        pipe_mock = AsyncMock()
-        pipe_mock.__aenter__.return_value = pipe_mock
-        pipe_mock.__aexit__.return_value = None
-
-        # Для test_quota_free_within_limits:
-        pipe_mock.execute.return_value = [5, True]
+        pipe_mock = MagicMock()
+        pipe_mock.__aenter__ = AsyncMock(return_value=pipe_mock)
+        pipe_mock.__aexit__ = AsyncMock(return_value=None)
+        pipe_mock.execute = AsyncMock(return_value=[5, True])
         # АБО для test_quota_free_exceeds_limits:
         # pipe_mock.execute.return_value = [limit + 1, True]
 
@@ -117,14 +115,10 @@ class TestQuotaMiddleware:
         """Перевіряє блокування безкоштовного юзера, коли він перевищив квоту."""
         limit = FREE_TIER_QUOTAS["text"]
 
-        pipe_mock = AsyncMock()
-        pipe_mock.__aenter__.return_value = pipe_mock
-        pipe_mock.__aexit__.return_value = None
-
-        # Для test_quota_free_within_limits:
-        # pipe_mock.execute.return_value = [5, True]
-        # АБО для test_quota_free_exceeds_limits:
-        pipe_mock.execute.return_value = [limit + 1, True]
+        pipe_mock = MagicMock()
+        pipe_mock.__aenter__ = AsyncMock(return_value=pipe_mock)
+        pipe_mock.__aexit__ = AsyncMock(return_value=None)
+        pipe_mock.execute = AsyncMock(return_value=[limit + 1, True])
 
         # КРИТИЧНИЙ ФІКС: pipeline - це MagicMock, а не AsyncMock
         mock_redis.pipeline = MagicMock(return_value=pipe_mock)

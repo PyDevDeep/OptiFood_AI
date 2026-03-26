@@ -138,15 +138,16 @@ class FoodTaskCoordinator:
             logger.warning(f"No items to save for user {telegram_id}")
             raise DomainError("recognition-failed")
 
-        # Резолвимо internal DB id безпосередньо перед записом.
-        # Таски оперують telegram_id — лише БД потребує internal PK.
-        db_user = await uow.users.get_by_telegram_id(telegram_id)
-        if not db_user:
-            raise DomainError("recognition-failed")
-        internal_user_id = db_user.id
+        # ВИТКИНУТО: Ручний пошук db_user та internal_user_id.
+        # Сервіс тепер сам знає, як працювати з telegram_id.
 
         meal_service = MealService(uow)
-        result = await meal_service.process_and_save_meal(internal_user_id, items)
+
+        # ПЕРЕДАЄМО НАПРЯМУ telegram_id (289982178)
+        result = await meal_service.process_and_save_meal(
+            telegram_id=telegram_id, raw_items=items
+        )
+
         await notifier.emit("meal_saved", result=result)
 
     @staticmethod

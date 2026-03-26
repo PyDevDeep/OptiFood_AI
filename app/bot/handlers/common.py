@@ -1,6 +1,5 @@
-import os
-
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
@@ -26,13 +25,10 @@ from app.core.exceptions import DomainError
 from app.core.services.analytics_service import AnalyticsService
 from app.core.services.nutrition_service import MealService
 from app.core.services.user_service import UserService
+from app.core.skills.mentor import get_mentor_verdict
 from app.schemas.user import UserDTO
 from app.utils.formatter import TelegramFormatter
 
-PREMIUM_UPSELL_PHOTO_PATH = os.path.join(
-    "app", "assets", "images", "premium_upsell.jpg"
-)
-PHOTO_EXISTS = os.path.exists(PREMIUM_UPSELL_PHOTO_PATH)
 router = Router()
 
 
@@ -128,16 +124,41 @@ async def process_settings_notifications_stub(callback: CallbackQuery):
     )
 
 
-# ── ЗАГЛУШКИ ДЛЯ РЕПЛАЙ-КНОПОК (ГОЛОВНЕ МЕНЮ) ───────────────────────────────
-
-
 @router.message(F.text.startswith("🧠"))
-async def cmd_mentor_stub(message: Message):
-    """Заглушка: Ментор / Поради."""
-    await message.answer(
-        "🚧 <b>Ментор / Поради</b>\n\n"
-        "Ця функція скоро з'явиться! AI аналізуватиме твій раціон і даватиме персональні рекомендації."
+async def cmd_mentor(
+    message: Message,
+    i18n: I18nContext,
+    user: UserDTO,
+    analytics_service: AnalyticsService,
+):
+    """Обробник: Ментор / Поради. Оркеструє отримання статистики та виклик AI-скіла."""
+    try:
+        stats = await analytics_service.get_statistics(user.telegram_id, period="day")
+    except DomainError:
+        return await message.answer(i18n.get("history-user-not-found"))
+
+    if not stats.get("has_meals"):
+        return await message.answer(i18n.get("history-no-meals"))
+
+    status_msg = await message.answer(i18n.get("mentor-analyzing"))
+
+    # Передаємо логіку формування промптів у ізольований скіл
+    advice = await get_mentor_verdict(stats_payload=stats, locale=i18n.locale)
+
+    if not advice:
+        return await status_msg.edit_text(i18n.get("mentor-error"))
+
+    await status_msg.edit_text(
+        i18n.get(
+            "mentor-result",
+            verdict=advice.get("verdict", ""),
+            cold_truth=advice.get("cold_truth", ""),
+            next_step=advice.get("next_step", ""),
+        )
     )
+
+
+# ── ЗАГЛУШКИ ДЛЯ РЕПЛАЙ-КНОПОК (ГОЛОВНЕ МЕНЮ) ───────────────────────────────
 
 
 @router.message(F.text.startswith("⚖️"))
@@ -192,31 +213,35 @@ async def process_settings_language_btn(callback: CallbackQuery):
 
 @router.callback_query(F.data == "settings_premium")
 async def process_settings_premium_btn(callback: CallbackQuery, i18n: I18nContext):
-    """Показує рекламу Premium з меню налаштувань. Не перериває ліміти користувача."""
+    """Показує рекламу Premium з меню налаштувань."""
     if not isinstance(callback.message, Message):
-        await callback.answer()
-        return
+        return await callback.answer()
 
-    # Беремо текст промоції (додай цей ключ у messages.ftl, щоб не писало "Ліміт вичерпано")
     caption_text = i18n.get("premium-promo")
     btn_text = i18n.get("kb-buy-premium")
-
     premium_kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=btn_text, url=settings.PREMIUM_URL)]
         ]
     )
 
-    if PHOTO_EXISTS:
+    photo_path = "app/assets/images/premium_upsell.jpg"
+
+    try:
+        # Намагаємось відправити з фото (викличе I/O помилку, якщо файлу немає)
         await callback.message.answer_photo(
-            photo=FSInputFile(PREMIUM_UPSELL_PHOTO_PATH),
+            photo=FSInputFile(photo_path),
             caption=caption_text,
             reply_markup=premium_kb,
         )
-    else:
+    except Exception as e:
+        # Файлу немає або помилка I/O -> Fallback на текстове повідомлення
+        import logging
+
+        logging.getLogger(__name__).warning(f"Failed to send premium photo: {e}")
         await callback.message.answer(caption_text, reply_markup=premium_kb)
 
-    await callback.answer()  # Прибирає значок завантаження з кнопки
+    await callback.answer()
 
 
 @router.message(Command("profile"))

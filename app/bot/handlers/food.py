@@ -579,7 +579,6 @@ async def process_correct_product_name(
     data = await state.get_data()
     item_id = data.get("correct_item_id")
     target_msg_id = data.get("target_msg_id")
-    prompt_msg_id = data.get("prompt_msg_id")
 
     if not isinstance(item_id, int):
         await message.reply(i18n.get("edit-not-found"))

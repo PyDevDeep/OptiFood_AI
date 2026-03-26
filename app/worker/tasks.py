@@ -4,15 +4,14 @@ import traceback
 from typing import Any, Callable
 
 import aiohttp
-
-from redis.asyncio import Redis
 import httpx
+from redis.asyncio import Redis
 from taskiq import TaskiqEvents
 
 from app.config import settings
 from app.core.exceptions import DomainError
-from app.core.ports.uow import IUnitOfWork
 from app.core.orchestrator.food_orchestrator import FoodOrchestrator
+from app.core.ports.uow import IUnitOfWork
 from app.core.services.ai_service import AIService
 from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
@@ -20,6 +19,7 @@ from app.core.services.recognition_service import (
     ImageRecognitionPipeline,
     TextRecognitionPipeline,
 )
+
 # CONSISTENCY FIX: transcribe_voice перенесено з lazy import всередині
 # process_food_voice_task на рівень модуля — уніфікація з усіма іншими
 # залежностями воркера. Lazy import не мав архітектурного обґрунтування:
@@ -60,6 +60,7 @@ _redis: Redis | None = None
 # (b) RuntimeError при зверненні до неініціалізованого ресурсу
 # замість AttributeError з незрозумілим stacktrace.
 # Паттерн узгоджений з існуючим guard clause для _orchestrator.
+
 
 def _get_orchestrator() -> FoodOrchestrator:
     if not _orchestrator:
@@ -105,7 +106,12 @@ class TaskNotifier:
     """Відповідає виключно за форматування та відправку результатів у Pub/Sub."""
 
     def __init__(
-        self, publisher, telegram_id: int, chat_id: int, message_id: int, user_language: str
+        self,
+        publisher,
+        telegram_id: int,
+        chat_id: int,
+        message_id: int,
+        user_language: str,
     ):
         self.publisher = publisher
         self.telegram_id = telegram_id
@@ -164,7 +170,13 @@ class FoodTaskCoordinator:
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state: Any) -> None:
-    global _http_client, _aiohttp_session, _orchestrator, _media_service, _uow_factory, _redis
+    global \
+        _http_client, \
+        _aiohttp_session, \
+        _orchestrator, \
+        _media_service, \
+        _uow_factory, \
+        _redis
 
     logger.info("Initializing worker resources (Composition Root)...")
 
@@ -175,6 +187,7 @@ async def worker_startup_event(state: Any) -> None:
     # Singleton усунено: створюємо інстанс MediaService з LocalMediaStorage.
     # Зберігаємо в модульній змінній — аналогічно _orchestrator.
     from app.infrastructure.storage.local_media import LocalMediaStorage
+
     _media_service = MediaService(LocalMediaStorage())
 
     # DIP FIX: UoW-фабрика зберігається в модульній змінній — аналогічно
@@ -182,6 +195,7 @@ async def worker_startup_event(state: Any) -> None:
     # замість інлайн UnitOfWork(AsyncSessionLocal), що дозволяє підмінити
     # реалізацію в тестах без зміни коду тасок.
     from functools import partial
+
     _uow_factory = partial(UnitOfWork, AsyncSessionLocal)
 
     # Redis клієнт: конструюється тут, а не при імпорті модуля.
@@ -250,12 +264,16 @@ async def worker_startup_event(state: Any) -> None:
 async def process_food_text_task(
     text: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(
+        _get_redis(), telegram_id, chat_id, message_id, user_language
+    )
     try:
         res = await _get_orchestrator().process_text_log(text, user_language)
 
         async with _get_uow_factory()() as uow:
-            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
+            await FoodTaskCoordinator.save_and_notify(
+                uow, notifier, telegram_id, res.items
+            )
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     except Exception as e:
@@ -267,7 +285,9 @@ async def process_food_text_task(
 async def process_food_voice_task(
     file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(
+        _get_redis(), telegram_id, chat_id, message_id, user_language
+    )
     try:
         voice_bytes = await _get_media_service().get_file_bytes(file_path)
 
@@ -278,10 +298,14 @@ async def process_food_voice_task(
 
         await notifier.emit("voice_transcribed", text=transcribed_text)
 
-        res = await _get_orchestrator().process_text_log(transcribed_text, user_language)
+        res = await _get_orchestrator().process_text_log(
+            transcribed_text, user_language
+        )
 
         async with _get_uow_factory()() as uow:
-            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
+            await FoodTaskCoordinator.save_and_notify(
+                uow, notifier, telegram_id, res.items
+            )
 
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -296,7 +320,9 @@ async def process_food_voice_task(
 async def process_food_image_task(
     file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(
+        _get_redis(), telegram_id, chat_id, message_id, user_language
+    )
     try:
         img_bytes = await _get_media_service().get_file_bytes(file_path)
 
@@ -315,7 +341,9 @@ async def process_food_image_task(
 
         # ФАЗА 2: запис результату з короткою write транзакцією
         async with _get_uow_factory()() as uow:
-            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
+            await FoodTaskCoordinator.save_and_notify(
+                uow, notifier, telegram_id, res.items
+            )
 
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -343,7 +371,9 @@ async def process_replace_item_task(
       Фаза 2 [No UoW]          — мережеві запити через orchestrator.
       Фаза 3 [UoW: write]      — короткий запис результату.
     """
-    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
+    notifier = TaskNotifier(
+        _get_redis(), telegram_id, chat_id, message_id, user_language
+    )
 
     # ФАЗА 1: prefetch оригінального стану (коротка read-only транзакція)
     original_meal_dto = None
@@ -352,13 +382,18 @@ async def process_replace_item_task(
             item_ctx = await uow.meals.get_item_and_product_data(item_id)
             if item_ctx:
                 meal_service = MealService(uow)
-                original_meal_dto = await meal_service.get_meal(item_ctx.meal_id)
+                # ВИПРАВЛЕНО: Додано telegram_id відповідно до нового контракту
+                original_meal_dto = await meal_service.get_meal(
+                    telegram_id, item_ctx.meal_id
+                )
     except Exception as e:
         logger.warning(f"Could not prefetch original meal for item {item_id}: {e}")
 
     # ФАЗА 2: мережеві запити — БЕЗ відкритої DB-транзакції
     try:
-        res = await _get_orchestrator().process_text_log(new_product_text, user_language)
+        res = await _get_orchestrator().process_text_log(
+            new_product_text, user_language
+        )
 
         if not res.items:
             raise DomainError("recognition-failed")
@@ -384,11 +419,9 @@ async def process_replace_item_task(
     # ФАЗА 3: запис у БД — коротка write транзакція після завершення мережі
     try:
         async with _get_uow_factory()() as uow:
-            db_user = await uow.users.get_by_telegram_id(telegram_id)
-            if not db_user:
-                raise DomainError("recognition-failed")
+            # ЗНИЩЕНО: Ручний резолвинг db_user. Сервіс тепер робить це сам.
             result = await MealService(uow).replace_item_product(
-                user_id=db_user.id,
+                telegram_id=telegram_id,  # ВИПРАВЛЕНО: передаємо правильний параметр
                 item_id=item_id,
                 new_product_dto=new_product_dto,
             )

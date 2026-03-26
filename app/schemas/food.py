@@ -1,3 +1,10 @@
+"""
+app/schemas/food.py — Оновлена версія
+
+Зміни:
+1. Додано user_id до ItemUpdateContextDTO для IDOR-перевірки без додаткового запиту
+"""
+
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -31,9 +38,6 @@ class FoodItemDTO(BaseModel):
     fat_per_100g: float = Field(default=0.0, ge=0)
     carbs_per_100g: float = Field(default=0.0, ge=0)
 
-    # Розширені нутрієнти для детермінованого розрахунку калорій
-    # fiber_per_100g: клітковина (некалорійна — знижує ефективні вуглеводи)
-    # alcohol_per_100g: етанол (7 ккал/г — окрема категорія Атватера)
     fiber_per_100g: float = Field(default=0.0, ge=0)
     alcohol_per_100g: float = Field(default=0.0, ge=0)
 
@@ -61,6 +65,7 @@ class MealItemResponseDTO(BaseModel):
     carb: float
     fiber: float = 0.0
     alcohol: float = 0.0
+
 
 class MealResponseDTO(BaseModel):
     meal_id: int
@@ -103,7 +108,15 @@ class OrchestratorResult(BaseModel):
 
 
 class ItemUpdateContextDTO(BaseModel):
+    """
+    Контекст для оновлення MealItem.
+
+    FIX: Додано user_id для IDOR-перевірки без додаткового запиту до БД.
+    Репозиторій тепер повертає user_id разом з іншими даними через JOIN.
+    """
+
     meal_id: int
+    user_id: int  # NEW: для перевірки ownership
     food_name: str
 
     # Старі значення порції

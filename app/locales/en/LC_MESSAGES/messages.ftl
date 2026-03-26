@@ -157,3 +157,18 @@ voice-transcribed = 🗣 <b>You said:</b> <i>«{ $text }»</i>
 
 weight-invalid = ❌ Enter a correct number.
 weight-prompt = ✍️ <b>Enter weight in grams (e.g., 150):</b>
+mentor-analyzing = 🧠 Analyzing your day. Waiting for the diagnosis...
+mentor-error = ❌ The mentor is temporarily unavailable or failed to analyze the data. Try again later.
+
+mentor-result = 
+    🧠 <b>VERDICT:</b> { $verdict }
+    
+    🧊 <b>THE COLD TRUTH:</b> { $cold_truth }
+    
+    ⚡ <b>NEXT STEP:</b> { $next_step }
+error-access_denied = ❌ You don't have access to this record
+error-item_not_found = ❌ Record not found
+error-meal_not_found = ❌ Meal not found
+error-user_not_found = ❌ User not found
+meal-deleted = Meal deleted successfully
+weight-updated = Weight updated successfully

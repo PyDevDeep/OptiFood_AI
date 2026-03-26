@@ -1,3 +1,11 @@
+"""
+app/infrastructure/database/repositories/meal_repository.py — Оновлена версія
+
+Зміни:
+1. get_item_and_product_data тепер повертає user_id через JOIN з Meal
+   Це дозволяє MealService перевіряти ownership без додаткового запиту
+"""
+
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, select, update
@@ -20,18 +28,29 @@ class MealRepository:
     async def get_item_and_product_data(
         self, item_id: int
     ) -> ItemUpdateContextDTO | None:
+        """
+        Завантажує контекст MealItem для оновлення/видалення.
+
+        FIX: Додано JOIN з Meal для отримання user_id.
+        Це дозволяє перевіряти ownership в сервісі без додаткового запиту.
+
+        Returns:
+            ItemUpdateContextDTO з user_id для IDOR-перевірки, або None якщо item не існує
+        """
         stmt = (
-            select(MealItem, Product)
+            select(MealItem, Product, Meal.user_id)
             .join(Product, MealItem.product_id == Product.id)
+            .join(Meal, MealItem.meal_id == Meal.id)  # NEW: JOIN для user_id
             .where(MealItem.id == item_id)
         )
         row = (await self.session.execute(stmt)).first()
         if not row:
             return None
 
-        meal_item, product = row
+        meal_item, product, user_id = row  # NEW: розпаковуємо user_id
         return ItemUpdateContextDTO(
             meal_id=meal_item.meal_id,
+            user_id=user_id,  # NEW: передаємо user_id
             food_name=meal_item.food_name,
             old_cal=meal_item.calculated_calories,
             old_prot=meal_item.calculated_protein,
@@ -64,7 +83,6 @@ class MealRepository:
             )
         )
 
-        # FIX: Додано оновлення загальної клітковини та алкоголю для Meal
         await self.session.execute(
             update(Meal)
             .where(Meal.id == meal_id)
@@ -73,7 +91,6 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein + deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat + deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
-                # Додаємо підтримку нових полів у Meal (якщо вони є в схемі)
                 total_fiber=func.greatest(
                     0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber
                 ),
@@ -86,7 +103,6 @@ class MealRepository:
     async def get_period_totals(
         self, internal_user_id: int, start_utc: datetime, end_utc: datetime
     ) -> dict:
-        # FIX: Розширено SELECT для підтримки клітковини та алкоголю в статистиці дня
         stmt = (
             select(
                 func.sum(Meal.total_calories).label("cal"),
@@ -119,7 +135,6 @@ class MealRepository:
         }
 
     async def create_meal_with_items(self, meal_dto: MealCreateDTO) -> Meal:
-        # FIX: Враховуємо сумарні показники клітковини/алкоголю при створенні Meal
         total_fiber = sum(getattr(item, "fiber", 0.0) for item in meal_dto.items)
         total_alcohol = sum(getattr(item, "alcohol", 0.0) for item in meal_dto.items)
 
@@ -152,11 +167,23 @@ class MealRepository:
             self.session.add(meal_item)
 
         await self.session.flush()
-        return await self.get_full_meal(new_meal.id)
 
-    async def get_full_meal(self, meal_id: int) -> Meal:
+        created_meal = await self.get_full_meal(new_meal.id)
+        if not created_meal:
+            # Якщо база підтвердила flush, але не може знайти запис - це інфраструктурний збій
+            raise RuntimeError("Internal DB error: Created meal not found")
+
+        return created_meal
+
+    async def get_full_meal(self, meal_id: int) -> Meal | None:
+        """
+        Завантажує Meal з усіма items.
+
+        FIX: Повертає None замість викидання NoResultFound,
+        щоб сервіс міг обробити відсутній meal gracefully.
+        """
         stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
-        return (await self.session.execute(stmt)).scalar_one()
+        return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def remove_item(
         self, item_id: int, meal_id: int, deltas: MacrosDeltaDTO

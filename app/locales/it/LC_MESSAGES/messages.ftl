@@ -157,3 +157,18 @@ voice-transcribed = 🗣 <b>Hai detto:</b> <i>«{ $text }»</i>
 
 weight-invalid = ❌ Inserisci un numero valido.
 weight-prompt = ✍️ <b>Inserisci il peso in grammi (es: 150):</b>
+mentor-analyzing = 🧠 Analizzo la tua giornata. In attesa della diagnosi...
+mentor-error = ❌ Il mentore è temporaneamente non disponibile o non è riuscito ad analizzare i dati. Riprova più tardi.
+
+mentor-result = 
+    🧠 <b>VERDETTO:</b> { $verdict }
+    
+    🧊 <b>LA CRUDA VERITÀ:</b> { $cold_truth }
+    
+    ⚡ <b>PROSSIMO PASSO:</b> { $next_step }
+meal-deleted = Pasto eliminato con successo
+weight-updated = Peso aggiornato con successo
+error-access_denied = ❌ Non hai accesso a questo record
+error-item_not_found = ❌ Record non trovato
+error-meal_not_found = ❌ Pasto non trovato
+error-user_not_found = ❌ Utente non trovato

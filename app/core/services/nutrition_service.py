@@ -1,10 +1,35 @@
+"""
+MealService — Refactored Version
+
+Зміни відносно оригіналу:
+1. SRP: Уніфікований API на telegram_id (хендлери не знають про internal ID)
+2. DRY: Витягнуто _resolve_user, _map_item_to_response, _get_user_timezone
+3. IDOR Fix: Додано _verify_item_ownership для перевірки власності
+4. Видалено мертві параметри user_id там, де вони не використовувались
+
+Міграційний шлях:
+- Хендлери замінюють user.id → user.telegram_id
+- Воркер-таски теж переходять на telegram_id
+- Backward compatibility: можна тимчасово залишити старі сигнатури з @deprecated
+"""
+
 from datetime import datetime, time, timedelta
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from app.core.exceptions import DomainError, RecognitionFailedError
+
+from app.core.exceptions import (
+    AccessDeniedError,
+    DomainError,
+    ItemNotFoundError,
+    MealNotFoundError,
+    RecognitionFailedError,
+    UserNotFoundError,
+)
 from app.core.ports.uow import IUnitOfWork
 from app.core.services.nutrition_calculator import NutritionCalculator
 from app.schemas.food import (
     FoodItemDTO,
+    ItemUpdateContextDTO,
     MacrosDeltaDTO,
     MealCreateDTO,
     MealItemDTO,
@@ -12,52 +37,143 @@ from app.schemas.food import (
     MealResponseDTO,
 )
 
+if TYPE_CHECKING:
+    from app.infrastructure.database.models import Meal, MealItem, UserModel
+
+# Примітка: ItemUpdateContextDTO тепер містить user_id для IDOR-перевірки
+
 
 class MealService:
-    """Application Service. Керує транзакціями та оркеструє домен."""
+    """
+    Application Service для управління прийомами їжі.
+
+    Принципи:
+    - Публічний API приймає лише telegram_id (інкапсуляція internal ID)
+    - Кожна операція з item перевіряє ownership (IDOR захист)
+    - Єдина відповідальність: оркестрація транзакцій, делегування до Calculator
+    """
 
     def __init__(self, uow: IUnitOfWork):
         self.uow = uow
 
+    # ==========================================
+    # PRIVATE: Резолвинг та валідація (DRY)
+    # ==========================================
+
+    async def _resolve_user(self, telegram_id: int) -> "UserModel":
+        """
+        Резолвить telegram_id → UserModel.
+
+        Єдина точка резолвингу в сервісі — DRY.
+        Викидає DomainError якщо користувач не існує.
+        """
+        user = await self.uow.users.get_by_telegram_id(telegram_id)
+        if not user:
+            raise UserNotFoundError(telegram_id)
+        return user
+
+    async def _verify_item_ownership(
+        self, user_internal_id: int, item_id: int
+    ) -> ItemUpdateContextDTO:
+        """
+        Завантажує ItemUpdateContextDTO та перевіряє ownership.
+
+        IDOR Protection: якщо item не належить користувачу — access_denied.
+
+        Оптимізація: user_id тепер повертається разом з ItemUpdateContextDTO
+        через JOIN в репозиторії, тому додатковий запит get_full_meal не потрібен.
+        """
+        item_ctx = await self.uow.meals.get_item_and_product_data(item_id)
+        if not item_ctx:
+            raise ItemNotFoundError(item_id)
+
+        if item_ctx.user_id != user_internal_id:
+            raise AccessDeniedError()
+
+        return item_ctx
+
+    def _get_user_timezone(self, user: "UserModel") -> ZoneInfo:
+        """Безпечно отримує timezone користувача з fallback на UTC."""
+        tz_str = getattr(user, "timezone", "UTC") or "UTC"
+        try:
+            return ZoneInfo(tz_str)
+        except (KeyError, ZoneInfoNotFoundError):
+            return ZoneInfo("UTC")
+
+    # ==========================================
+    # PRIVATE: Маппінг (DRY)
+    # ==========================================
+
     @staticmethod
-    def _map_meal_to_dto(meal) -> MealResponseDTO:
+    def _map_item_to_response(item: "MealItem") -> MealItemResponseDTO:
+        """Єдиний маппер MealItem ORM → DTO. Використовується скрізь."""
+        return MealItemResponseDTO(
+            id=item.id,
+            name=item.food_name,
+            weight=item.grams,
+            cal=item.calculated_calories,
+            prot=item.calculated_protein,
+            fat=item.calculated_fat,
+            carb=item.calculated_carbs,
+            fiber=round(getattr(item, "calculated_fiber", 0.0), 1),
+            alcohol=round(getattr(item, "calculated_alcohol", 0.0), 1),
+        )
+
+    @classmethod
+    def _map_meal_to_dto(cls, meal: "Meal") -> MealResponseDTO:
+        """Маппер Meal ORM → DTO з використанням _map_item_to_response."""
         return MealResponseDTO(
             meal_id=meal.id,
             total_calories=round(meal.total_calories, 1),
             total_protein=round(meal.total_protein, 1),
             total_fat=round(meal.total_fat, 1),
             total_carbs=round(meal.total_carbs, 1),
-            items=[
-                MealItemResponseDTO(
-                    id=i.id,
-                    name=i.food_name,
-                    weight=i.grams,
-                    cal=i.calculated_calories,
-                    prot=i.calculated_protein,
-                    fat=i.calculated_fat,
-                    carb=i.calculated_carbs,
-                    fiber=round(getattr(i, "calculated_fiber", 0.0), 1),
-                    alcohol=round(getattr(i, "calculated_alcohol", 0.0), 1),
-                )
-                for i in meal.items
-            ],
+            items=[cls._map_item_to_response(i) for i in meal.items],
         )
 
-    async def get_meal(self, meal_id: int) -> MealResponseDTO:
+    # ==========================================
+    # PUBLIC API: Всі методи приймають telegram_id
+    # ==========================================
+
+    async def get_meal(self, telegram_id: int, meal_id: int) -> MealResponseDTO:
         """
-        Публічний метод для отримання DTO прийому їжі за ID.
-        Інкапсулює роботу з ORM-сутностями та мапінгом.
+        Отримує прийом їжі за ID з перевіркою ownership.
+
+        Args:
+            telegram_id: Публічний ідентифікатор користувача Telegram
+            meal_id: ID прийому їжі
+
+        Raises:
+            DomainError("user_not_found"): Користувач не існує
+            DomainError("meal_not_found"): Прийом їжі не існує
+            DomainError("access_denied"): Прийом їжі належить іншому користувачу
         """
-        meal_orm = await self.uow.meals.get_full_meal(meal_id)
-        return self._map_meal_to_dto(meal_orm)
+        user = await self._resolve_user(telegram_id)
+        meal = await self.uow.meals.get_full_meal(meal_id)
+
+        if not meal:
+            raise DomainError("meal_not_found")
+        if meal.user_id != user.id:
+            raise DomainError("access_denied")
+
+        return self._map_meal_to_dto(meal)
 
     async def process_and_save_meal(
-        self, user_id: int, raw_items: list[FoodItemDTO]
+        self, telegram_id: int, raw_items: list[FoodItemDTO]
     ) -> MealResponseDTO:
+        """
+        Обробляє та зберігає новий прийом їжі.
+
+        Args:
+            telegram_id: Публічний ідентифікатор користувача
+            raw_items: Список розпізнаних продуктів
+        """
+        user = await self._resolve_user(telegram_id)
+
         products_map = await self.uow.products.get_or_create_bulk(raw_items)
 
         meal_dto = MealCreateDTO(
-            user_id=user_id,
+            user_id=user.id,  # Internal ID використовується лише тут, всередині сервісу
             total_calories=0.0,
             total_protein=0.0,
             total_fat=0.0,
@@ -99,21 +215,22 @@ class MealService:
         return self._map_meal_to_dto(meal_orm)
 
     async def update_item_weight(
-        self, user_id: int, item_id: int, new_weight: float
+        self, telegram_id: int, item_id: int, new_weight: float
     ) -> MealResponseDTO:
-        item_ctx = await self.uow.meals.get_item_and_product_data(item_id)
-        if not item_ctx:
-            raise DomainError("data_integrity_error")
+        """
+        Оновлює вагу продукту в прийомі їжі.
 
-        # FIX C: source='ai' hardcode усунено.
-        # MealItem не має поля source в схемі БД — воно зберігається лише в Product.
-        # Додати source до ItemUpdateContextDTO потребує Alembic-міграції.
-        # Поточний компроміс: calculate_deltas використовує product_* поля
-        # безпосередньо з контексту — FoodItemDTO-обгортка більше не потрібна.
-        #
-        # FIX D: замість ручного розрахунку дельт — NutritionCalculator.calculate_deltas.
-        # Це усуває дублювання логіки та додає підтримку fiber/alcohol дельт,
-        # яких попередня реалізація не рахувала (MacrosDeltaDTO.fiber/alcohol = 0).
+        Args:
+            telegram_id: Публічний ідентифікатор користувача
+            item_id: ID продукту для оновлення
+            new_weight: Нова вага в грамах
+
+        Raises:
+            DomainError("access_denied"): Продукт належить іншому користувачу
+        """
+        user = await self._resolve_user(telegram_id)
+        item_ctx = await self._verify_item_ownership(user.id, item_id)
+
         new_macros, deltas = NutritionCalculator.calculate_deltas(item_ctx, new_weight)
 
         await self.uow.meals.apply_weight_update(
@@ -124,27 +241,46 @@ class MealService:
         )
 
         meal_orm = await self.uow.meals.get_full_meal(item_ctx.meal_id)
+        if not meal_orm:
+            raise MealNotFoundError(item_ctx.meal_id)
+
         return self._map_meal_to_dto(meal_orm)
 
-    async def delete_item(self, user_id: int, item_id: int) -> MealResponseDTO | None:
-        """Видаляє продукт. Повертає оновлений DTO або None, якщо прийом їжі став порожнім."""
-        item_data = await self.uow.meals.get_item_and_product_data(item_id)
-        if not item_data:
-            raise DomainError("data_integrity_error")
+    async def delete_item(
+        self, telegram_id: int, item_id: int
+    ) -> MealResponseDTO | None:
+        """
+        Видаляє продукт з прийому їжі.
+
+        Args:
+            telegram_id: Публічний ідентифікатор користувача
+            item_id: ID продукту для видалення
+
+        Returns:
+            MealResponseDTO з оновленими даними, або None якщо прийом їжі став порожнім
+
+        Raises:
+            DomainError("access_denied"): Продукт належить іншому користувачу
+        """
+        user = await self._resolve_user(telegram_id)
+        item_ctx = await self._verify_item_ownership(user.id, item_id)
 
         deltas = MacrosDeltaDTO(
-            cal=item_data.old_cal,
-            prot=item_data.old_prot,
-            fat=item_data.old_fat,
-            carb=item_data.old_carb,
-            fiber=item_data.old_fiber,
-            alcohol=item_data.old_alcohol,
+            cal=item_ctx.old_cal,
+            prot=item_ctx.old_prot,
+            fat=item_ctx.old_fat,
+            carb=item_ctx.old_carb,
+            fiber=item_ctx.old_fiber,
+            alcohol=item_ctx.old_alcohol,
         )
-        meal_id = item_data.meal_id
+        meal_id = item_ctx.meal_id
 
         await self.uow.meals.remove_item(item_id, meal_id, deltas)
 
         meal_orm = await self.uow.meals.get_full_meal(meal_id)
+        if not meal_orm:
+            raise MealNotFoundError(meal_id)
+
         if not meal_orm.items:
             await self.uow.meals.delete_meal(meal_id)
             return None
@@ -152,8 +288,17 @@ class MealService:
         return self._map_meal_to_dto(meal_orm)
 
     async def save_custom_weight(
-        self, user_id: int, product_dto: FoodItemDTO, weight: float
+        self, telegram_id: int, product_dto: FoodItemDTO, weight: float
     ) -> MealResponseDTO:
+        """
+        Зберігає продукт з кастомною вагою (для штрихкодів).
+
+        Args:
+            telegram_id: Публічний ідентифікатор користувача
+            product_dto: DTO продукту
+            weight: Кастомна вага в грамах
+        """
+        user = await self._resolve_user(telegram_id)
 
         calc = NutritionCalculator.calculate_custom_weight(product_dto, weight)
 
@@ -167,7 +312,7 @@ class MealService:
         product_id = db_product.id if db_product else None
 
         meal_dto = MealCreateDTO(
-            user_id=user_id,
+            user_id=user.id,
             total_calories=calc["cal"],
             total_protein=calc["prot"],
             total_fat=calc["fat"],
@@ -190,21 +335,21 @@ class MealService:
         return self._map_meal_to_dto(meal_orm)
 
     async def replace_item_product(
-        self,
-        user_id: int,
-        item_id: int,
-        new_product_dto: FoodItemDTO,
+        self, telegram_id: int, item_id: int, new_product_dto: FoodItemDTO
     ) -> MealResponseDTO:
         """
-        Замінює продукт у існуючому MealItem та перераховує нутрієнти.
-        Стара вага порції зберігається — змінюється лише продукт.
+        Замінює продукт у існуючому MealItem (виправлення помилки розпізнавання).
 
-        FIX: new_product_dto.model_copy() замість прямої мутації полів DTO.
-        Вхідний об'єкт не змінюється — побічний ефект усунено.
+        Args:
+            telegram_id: Публічний ідентифікатор користувача
+            item_id: ID продукту для заміни
+            new_product_dto: DTO нового продукту
+
+        Raises:
+            DomainError("access_denied"): Продукт належить іншому користувачу
         """
-        item_ctx = await self.uow.meals.get_item_and_product_data(item_id)
-        if not item_ctx:
-            raise DomainError("data_integrity_error")
+        user = await self._resolve_user(telegram_id)
+        item_ctx = await self._verify_item_ownership(user.id, item_id)
 
         old_grams = await self.uow.meals.get_item_grams(item_id)
 
@@ -217,14 +362,9 @@ class MealService:
         db_product = products_map.get(key)
         new_product_id = db_product.id if db_product else None
 
-        # FIX: model_copy замість мутації — вхідний DTO не змінюється.
-        # Будуємо тимчасовий ItemUpdateContextDTO для calculate_deltas:
-        # він містить product_* поля нового продукту та old_* поля старого item.
-        # Це дозволяє уніфікувати розрахунок дельт через єдиний метод,
-        # включаючи fiber/alcohol яких попередня реалізація не враховувала.
-        from app.schemas.food import ItemUpdateContextDTO as _Ctx
-        replace_ctx = _Ctx(
+        replace_ctx = ItemUpdateContextDTO(
             meal_id=item_ctx.meal_id,
+            user_id=user.id,  # <--- ДОДАНО. Використовуємо internal ID резолвнутого юзера
             food_name=new_product_dto.name,
             old_cal=item_ctx.old_cal,
             old_prot=item_ctx.old_prot,
@@ -251,35 +391,29 @@ class MealService:
         )
 
         meal_orm = await self.uow.meals.get_full_meal(item_ctx.meal_id)
-        return self._map_meal_to_dto(meal_orm)
-    async def get_daily_log(self, telegram_id: int) -> list[MealItemResponseDTO]:
-        """Витягує список усіх записів за поточний локальний день користувача."""
-        user = await self.uow.users.get_by_telegram_id(telegram_id)
-        if not user:
-            raise DomainError("user_not_found")
+        if not meal_orm:
+            raise MealNotFoundError(item_ctx.meal_id)
 
-        user_tz_str = getattr(user, "timezone", "UTC") or "UTC"
-        try:
-            user_tz = ZoneInfo(user_tz_str)
-        except (KeyError, ZoneInfoNotFoundError):
-            user_tz = ZoneInfo("UTC")
+        return self._map_meal_to_dto(meal_orm)
+
+    async def get_daily_log(self, telegram_id: int) -> list[MealItemResponseDTO]:
+        """
+        Отримує всі записи за поточний день користувача.
+
+        Args:
+            telegram_id: Публічний ідентифікатор користувача
+
+        Returns:
+            Список MealItemResponseDTO за сьогодні (в timezone користувача)
+        """
+        user = await self._resolve_user(telegram_id)
+        user_tz = self._get_user_timezone(user)
 
         now_local = datetime.now(user_tz)
-        start_utc = datetime.combine(now_local.date(), time.min, tzinfo=user_tz).astimezone(ZoneInfo("UTC"))
+        start_utc = datetime.combine(
+            now_local.date(), time.min, tzinfo=user_tz
+        ).astimezone(ZoneInfo("UTC"))
         end_utc = start_utc + timedelta(days=1)
 
         items = await self.uow.meals.get_daily_items(user.id, start_utc, end_utc)
-        return [
-            MealItemResponseDTO(
-                id=i.id,
-                name=i.food_name,
-                weight=i.grams,
-                cal=i.calculated_calories,
-                prot=i.calculated_protein,
-                fat=i.calculated_fat,
-                carb=i.calculated_carbs,
-                fiber=round(getattr(i, "calculated_fiber", 0.0), 1),
-                alcohol=round(getattr(i, "calculated_alcohol", 0.0), 1),
-            )
-            for i in items
-        ]
+        return [self._map_item_to_response(i) for i in items]

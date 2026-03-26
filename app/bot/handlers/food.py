@@ -1,3 +1,15 @@
+"""
+Food Handlers — Refactored Version
+
+Зміни відносно оригіналу:
+1. Всі виклики MealService тепер використовують user.telegram_id замість user.id
+2. Хендлери більше не знають про internal DB ID — інкапсуляція дотримана
+3. Коментарі про "внутрішній ID БД" видалені — це деталь реалізації сервісу
+
+Примітка: Ці зміни потребують відповідного рефакторингу MealService
+(див. nutrition_service_refactored.py)
+"""
+
 import io
 
 from aiogram import Bot, F, Router
@@ -22,6 +34,7 @@ from app.schemas.user import UserDTO
 from app.utils.formatter import UIBuilder
 
 router = Router()
+
 
 # ==========================================
 # ОБРОБКА ВХІДНИХ ДАНИХ (PHOTO, TEXT, VOICE)
@@ -170,7 +183,10 @@ async def process_weight_selection(
 
     try:
         product_dto = FoodItemDTO.model_validate(product_info)
-        result = await meal_service.save_custom_weight(user.id, product_dto, weight)
+        # FIX: використовуємо telegram_id замість internal user.id
+        result = await meal_service.save_custom_weight(
+            user.telegram_id, product_dto, weight
+        )
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale
         )
@@ -252,19 +268,34 @@ async def process_custom_weight_input(
                 pass
         else:
             await message.answer(
-                error_text, reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale)
+                error_text,
+                reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale),
             )
         return
 
     product_info = data.get("product")
-    if not isinstance(product_info, dict):
-        await message.answer(i18n.get("data-lost"))
+
+    if not product_info:
         await state.clear()
+        if target_msg_id:
+            try:
+                await bot.edit_message_text(
+                    text=i18n.get("data-lost"),
+                    chat_id=message.chat.id,
+                    message_id=target_msg_id,
+                )
+            except Exception:
+                pass
+        else:
+            await message.answer(i18n.get("data-lost"))
         return
 
     try:
         product_dto = FoodItemDTO.model_validate(product_info)
-        result = await meal_service.save_custom_weight(user.id, product_dto, weight)
+        # FIX: використовуємо telegram_id замість internal user.id
+        result = await meal_service.save_custom_weight(
+            user.telegram_id, product_dto, weight
+        )
 
         text, keyboard = UIBuilder.build_success_meal_response(
             result, i18n.get, i18n.locale
@@ -279,6 +310,7 @@ async def process_custom_weight_input(
             )
         else:
             await message.answer(text, reply_markup=keyboard)
+
     except DomainError as e:
         try:
             error_msg = i18n.get(f"error-{str(e)}")
@@ -295,9 +327,16 @@ async def process_custom_weight_input(
         await state.clear()
 
 
+# ==========================================
+# РЕДАГУВАННЯ ВАГИ ІСНУЮЧОГО ПРОДУКТУ
+# ==========================================
+
+
 @router.callback_query(F.data.startswith("edit_weight_"))
 async def process_edit_meal_button(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+    callback: CallbackQuery,
+    state: FSMContext,
+    i18n: I18nContext,
 ):
     if not callback.data or not isinstance(callback.message, Message):
         return
@@ -313,12 +352,14 @@ async def process_edit_meal_button(
     await state.update_data(
         edit_item_id=item_id,
         target_msg_id=callback.message.message_id,
+        old_text=callback.message.html_text,
         old_markup=old_markup,
     )
     await state.set_state(EditWeightState.waiting_for_new_weight)
 
-    await callback.message.edit_reply_markup(
-        reply_markup=get_edit_item_weight_keyboard(_get=i18n.get, locale=i18n.locale)
+    await callback.message.edit_text(
+        text=i18n.get("edit-weight-prompt"),
+        reply_markup=get_edit_item_weight_keyboard(i18n.get, i18n.locale),
     )
     await callback.answer()
 
@@ -344,62 +385,87 @@ async def process_edit_weight_selection(
         await state.clear()
         return
 
-    action = callback.data.split("_")[-1]
+    action = callback.data.replace("ew_val_", "")
+
+    if action == "delete":
+        try:
+            # FIX: використовуємо telegram_id замість internal user.id
+            result = await meal_service.delete_item(user.telegram_id, item_id)
+
+            if result is None:
+                await callback.message.edit_text(i18n.get("meal-deleted"))
+            else:
+                text, keyboard = UIBuilder.build_updated_meal_response(
+                    result, i18n.get, i18n.locale
+                )
+                await callback.message.edit_text(text, reply_markup=keyboard)
+            await callback.answer(i18n.get("item-deleted"))
+
+        except DomainError as e:
+            error_key = f"error-{str(e)}"
+            try:
+                error_msg = i18n.get(error_key)
+            except KeyNotFoundError:
+                error_msg = i18n.get("save-error")
+            await callback.answer(error_msg, show_alert=True)
+        finally:
+            await state.clear()
+        return
 
     if action == "custom":
         from app.bot.keyboards.inline import get_edit_weight_back_keyboard
 
-        await state.update_data(old_text=callback.message.html_text)
-        await callback.answer()
         await callback.message.edit_text(
-            i18n.get("edit-weight-prompt"),
+            text=i18n.get("edit-weight-prompt"),
             reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
         )
+        await callback.answer()
         return
 
     try:
-        if action == "delete":
-            updated_meal = await meal_service.delete_item(user.id, item_id)
-            if not updated_meal:
-                await callback.message.edit_text(i18n.get("meal-deleted-completely"))
-                await callback.answer(i18n.get("item-deleted"))
-                await state.clear()
-                return
-            await callback.answer(i18n.get("item-deleted"))
-        else:
-            weight = float(action)
-            updated_meal = await meal_service.update_item_weight(
-                user.id, item_id, weight
-            )
-            await callback.answer()
+        new_weight = float(action)
+    except ValueError:
+        await callback.answer(i18n.get("weight-invalid"), show_alert=True)
+        return
+
+    try:
+        # FIX: використовуємо telegram_id замість internal user.id
+        updated_meal = await meal_service.update_item_weight(
+            user.telegram_id, item_id, new_weight
+        )
 
         text, keyboard = UIBuilder.build_updated_meal_response(
             updated_meal, i18n.get, i18n.locale
         )
         await callback.message.edit_text(text, reply_markup=keyboard)
+        await callback.answer(i18n.get("weight-updated"))
 
     except DomainError as e:
+        error_key = f"error-{str(e)}"
         try:
-            error_msg = i18n.get(f"error-{str(e)}")
+            error_msg = i18n.get(error_key)
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
-        await callback.message.edit_text(error_msg)
+        await callback.answer(error_msg, show_alert=True)
     finally:
-        if action != "custom":
-            await state.clear()
+        await state.clear()
 
 
 @router.callback_query(
     F.data == "ew_cancel", StateFilter(EditWeightState.waiting_for_new_weight)
 )
 async def process_edit_weight_cancel(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+    callback: CallbackQuery,
+    state: FSMContext,
+    i18n: I18nContext,
 ):
     data = await state.get_data()
-    old_markup_json = data.get("old_markup")
     old_text = data.get("old_text")
+    old_markup_json = data.get("old_markup")
 
     await state.clear()
+
+    from aiogram.types import InlineKeyboardMarkup
 
     markup = (
         InlineKeyboardMarkup.model_validate_json(old_markup_json)
@@ -411,7 +477,7 @@ async def process_edit_weight_cancel(
         if old_text:
             await callback.message.edit_text(text=old_text, reply_markup=markup)
         else:
-            await callback.message.edit_reply_markup(reply_markup=markup)
+            await callback.message.delete()
 
     await callback.answer(i18n.get("cancel-success"))
 
@@ -472,8 +538,9 @@ async def process_edit_meal_weight_text(
         return
 
     try:
+        # FIX: використовуємо telegram_id замість internal user.id
         updated_meal = await meal_service.update_item_weight(
-            user.id, item_id, new_weight
+            user.telegram_id, item_id, new_weight
         )
 
         text, keyboard = UIBuilder.build_updated_meal_response(
@@ -522,7 +589,6 @@ async def process_correct_product_button(
 
     item_id = int(callback.data.split("_")[-1])
 
-    # Зберігаємо стару розмітку та текст для відновлення при скасуванні
     old_markup = (
         callback.message.reply_markup.model_dump_json()
         if callback.message.reply_markup
@@ -545,7 +611,6 @@ async def process_correct_product_button(
         callback_data="cancel_correct_product",
     )
 
-    # Редагуємо поточне повідомлення замість відправки нового
     await callback.message.edit_text(
         text=i18n.get("correct-product-prompt"),
         reply_markup=builder.as_markup(),
@@ -568,8 +633,6 @@ async def process_correct_product_cancel(
 
     await state.clear()
 
-    from aiogram.types import InlineKeyboardMarkup
-
     markup = (
         InlineKeyboardMarkup.model_validate_json(old_markup_json)
         if old_markup_json
@@ -578,7 +641,6 @@ async def process_correct_product_cancel(
 
     if isinstance(callback.message, Message):
         if old_text:
-            # Відновлюємо оригінальний звіт про страву
             await callback.message.edit_text(text=old_text, reply_markup=markup)
         else:
             await callback.message.delete()
@@ -615,7 +677,6 @@ async def process_correct_product_name(
     except Exception:
         pass
 
-    # Редагуємо повідомлення-запит, перетворюючи його на "Аналізую..."
     if target_msg_id is not None:
         try:
             await bot.edit_message_text(
@@ -665,10 +726,16 @@ async def process_delete_daily_item(
     item_id = int(callback.data.replace("delete_item_", ""))
 
     try:
-        # user.id — це внутрішній ID БД, як того вимагає delete_item у MealService
-        await meal_service.delete_item(user.id, item_id)
-    except DomainError:
-        await callback.answer(i18n.get("error-item-not-found"), show_alert=True)
+        # FIX: використовуємо telegram_id — MealService сам перевірить ownership
+        await meal_service.delete_item(user.telegram_id, item_id)
+    except DomainError as e:
+        # Тепер можемо отримати access_denied, item_not_found, user_not_found
+        error_key = f"error-{str(e)}"
+        try:
+            error_msg = i18n.get(error_key)
+        except KeyNotFoundError:
+            error_msg = i18n.get("error-item-not-found")
+        await callback.answer(error_msg, show_alert=True)
         return
 
     from app.utils.formatter import TelegramFormatter
@@ -677,7 +744,6 @@ async def process_delete_daily_item(
     items = await meal_service.get_daily_log(user.telegram_id)
 
     if not items:
-        # Якщо користувач видалив останній продукт за день
         await callback.message.edit_text(i18n.get("history-no-meals"))
         await callback.answer(i18n.get("item-deleted"))
         return

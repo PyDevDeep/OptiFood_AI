@@ -157,3 +157,19 @@ voice-transcribed = 🗣 <b>Ти сказав:</b> <i>«{ $text }»</i>
 
 weight-invalid = ❌ Введи коректне число.
 weight-prompt = ✍️ <b>Введи вагу в грамах (наприклад, 150):</b>
+mentor-analyzing = 🧠 Аналізую твій день. Чекай на діагноз...
+mentor-error = ❌ Ментор тимчасово недоступний або не зміг проаналізувати дані. Спробуй пізніше.
+
+mentor-result = 
+    🧠 <b>ВЕРДИКТ:</b> { $verdict }
+    
+    🧊 <b>ГІРКА ПРАВДА:</b> { $cold_truth }
+    
+    ⚡ <b>ЩО РОБИТИ ДАЛІ:</b> { $next_step }
+# Помилки доступу (IDOR захист)
+error-access_denied = ❌ У вас немає доступу до цього запису
+error-item_not_found = ❌ Запис не знайдено
+error-meal_not_found = ❌ Прийом їжі не знайдено
+error-user_not_found = ❌ Користувача не знайдено
+meal-deleted = Прийом їжі успішно видалено
+weight-updated = Вагу успішно оновлено

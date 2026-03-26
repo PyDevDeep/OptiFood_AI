@@ -157,3 +157,18 @@ voice-transcribed = 🗣 <b>Du hast gesagt:</b> <i>«{ $text }»</i>
 
 weight-invalid = ❌ Gib eine gültige Zahl ein.
 weight-prompt = ✍️ <b>Gewicht in Gramm eingeben (z. B. 150):</b>
+mentor-analyzing = 🧠 Analysiere deinen Tag. Warte auf die Diagnose...
+mentor-error = ❌ Der Mentor ist vorübergehend nicht erreichbar oder konnte die Daten nicht analysieren. Versuch es später noch einmal.
+
+mentor-result = 
+    🧠 <b>URTEIL:</b> { $verdict }
+    
+    🧊 <b>DIE BITTERE WAHRHEIT:</b> { $cold_truth }
+    
+    ⚡ <b>NÄCHSTER SCHRITT:</b> { $next_step }
+meal-deleted = Mahlzeit erfolgreich gelöscht
+weight-updated = Gewicht erfolgreich aktualisiert
+error-access_denied = ❌ Sie haben keinen Zugriff auf diesen Datensatz
+error-item_not_found = ❌ Datensatz nicht gefunden
+error-meal_not_found = ❌ Mahlzeit nicht gefunden
+error-user_not_found = ❌ Benutzer nicht gefunden

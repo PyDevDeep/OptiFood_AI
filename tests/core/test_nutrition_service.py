@@ -2,8 +2,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.core.services.nutrition_service import MealService
 from app.core.services.nutrition_calculator import NutritionCalculator
+from app.core.services.nutrition_service import MealService
 from app.schemas.food import FoodItemDTO, MealItemResponseDTO, MealResponseDTO
 
 # ==========================================
@@ -96,12 +96,15 @@ async def test_process_and_save_items_integration():
     """Тестує інтеграцію сервісу з репозиторіями через переданий UnitOfWork."""
     mock_uow = AsyncMock()
 
-    # 1. Мокаємо створення/отримання продуктів
+    # 1. Мокаємо користувача
+    mock_user = MagicMock(id=1, telegram_id=123456789)
+    mock_uow.users.get_by_telegram_id.return_value = mock_user
+
+    # 2. Мокаємо створення/отримання продуктів
     mock_product = MagicMock(id=99)
-    # Метод get_or_create_bulk тепер повертає словник {ключ: об'єкт}
     mock_uow.products.get_or_create_bulk.return_value = {"nm_Тест": mock_product}
 
-    # 2. Мокаємо створення прийому їжі. Репозиторій тепер повертає ORM-об'єкт Meal
+    # 3. Мокаємо створення прийому їжі
     mock_meal_orm = MagicMock(
         id=1,
         total_calories=300.0,
@@ -111,6 +114,8 @@ async def test_process_and_save_items_integration():
         items=[],
     )
     mock_uow.meals.create_meal_with_items.return_value = mock_meal_orm
+
+    # ВИДАЛЕНО: mock_uow.meals.get_full_meal.return_value = ... (не потрібне)
 
     item = FoodItemDTO(
         name="Тест",
@@ -125,16 +130,20 @@ async def test_process_and_save_items_integration():
         source="ai",
     )
 
-    # 3. Викликаємо сервіс (тепер як інстанс)
+    # 4. Викликаємо сервіс
     meal_service = MealService(uow=mock_uow)
-    # Передаємо внутрішній user_id=1
-    result = await meal_service.process_and_save_meal(user_id=1, raw_items=[item])
+    result = await meal_service.process_and_save_meal(
+        telegram_id=123456789, raw_items=[item]
+    )
 
-    # 4. Перевіряємо атрибути повернутого DTO
+    # 5. Перевіряємо атрибути повернутого DTO
     assert isinstance(result, MealResponseDTO)
     assert result.total_calories == 300.0
     assert result.meal_id == 1
 
-    # 5. Перевіряємо виклики UoW
+    # 6. Перевіряємо виклики UoW
+    mock_uow.users.get_by_telegram_id.assert_called_once_with(123456789)
     mock_uow.products.get_or_create_bulk.assert_called_once()
     mock_uow.meals.create_meal_with_items.assert_called_once()
+
+    # ВИДАЛЕНО: mock_uow.meals.get_full_meal.assert_called_once_with(1)

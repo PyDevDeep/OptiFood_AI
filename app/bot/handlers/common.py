@@ -17,6 +17,7 @@ from app.bot.keyboards.inline import (
     get_dashboard_keyboard,
     get_language_keyboard,
     get_settings_keyboard,
+    get_start_goal_keyboard,
 )
 from app.bot.keyboards.reply import get_main_menu
 from app.bot.states.settings import SettingsState
@@ -75,8 +76,13 @@ async def process_language_selection(
     await callback.message.delete()
 
     # Надсилаємо нове повідомлення з Reply Keyboard
+    # Надсилаємо нове повідомлення з Reply Keyboard
     await callback.message.answer(
         text=i18n.get("start-welcome"), reply_markup=get_main_menu(i18n.get)
+    )
+    await callback.message.answer(
+        text=i18n.get("start-goal-suggestion"),
+        reply_markup=get_start_goal_keyboard(i18n.get, lang_code),
     )
     await callback.answer()
 
@@ -141,6 +147,22 @@ async def cmd_weight_stub(message: Message):
         "🚧 <b>Трекінг ваги</b>\n\n"
         "Функція запису та графіків ваги на етапі розробки. Слідкуйте за оновленнями!"
     )
+
+
+@router.callback_query(F.data == "start_set_goal")
+async def process_start_set_goal(
+    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
+):
+    """Обробник інлайн-кнопки встановлення цілі під час онбордингу."""
+    if not isinstance(callback.message, Message):
+        return await callback.answer()
+
+    await state.set_state(SettingsState.waiting_for_calorie_goal)
+    await callback.message.answer(i18n.get("profile-prompt"))
+
+    # Видаляємо кнопку, щоб юзер не натискав її двічі
+    await callback.message.delete_reply_markup()
+    await callback.answer()
 
 
 @router.message(F.text.startswith("🍎"))

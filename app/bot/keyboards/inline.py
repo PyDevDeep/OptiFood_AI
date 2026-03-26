@@ -1,8 +1,8 @@
 from typing import Callable
 
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from aiogram.types import InlineKeyboardButton
+
 from app.config import settings
 
 
@@ -115,6 +115,7 @@ def get_edit_weight_back_keyboard(
     builder.button(text=_get("kb-back", locale=locale), callback_data="ew_cancel")
     return builder.as_markup()
 
+
 def get_language_keyboard() -> InlineKeyboardMarkup:
     """Інтерфейс онбордингу для вибору мови."""
     builder = InlineKeyboardBuilder()
@@ -127,51 +128,82 @@ def get_language_keyboard() -> InlineKeyboardMarkup:
     builder.adjust(2)
     return builder.as_markup()
 
+
 def get_settings_keyboard(_get: Callable) -> InlineKeyboardMarkup:
     """Інлайн меню налаштувань."""
     builder = InlineKeyboardBuilder()
     builder.button(text=f"👤 {_get('kb-profile')}", callback_data="settings_profile")
     builder.button(text=f"🌐 {_get('kb-language')}", callback_data="settings_language")
-    builder.button(text=f"🔔 {_get('kb-notifications')}", callback_data="settings_notifications")
+    builder.button(
+        text=f"🔔 {_get('kb-notifications')}", callback_data="settings_notifications"
+    )
     builder.button(text=f"💎 {_get('kb-premium')}", callback_data="settings_premium")
-    builder.adjust(1) # Кожна кнопка з нового рядка, як ти просив
+    builder.adjust(1)  # Кожна кнопка з нового рядка, як ти просив
     return builder.as_markup()
 
-def get_dashboard_keyboard(_get: Callable, locale: str = settings.DEFAULT_LOCALE, current_period: str = "day") -> InlineKeyboardMarkup:
+
+def get_dashboard_keyboard(
+    _get: Callable, locale: str = settings.DEFAULT_LOCALE, current_period: str = "day"
+) -> InlineKeyboardMarkup:
     """Інтерфейс дашборду з перемикачами періодів та кнопкою редагування."""
     builder = InlineKeyboardBuilder()
-    
+
     # Кнопка редагування доступна ТІЛЬКИ для денної статистики
     if current_period == "day":
-        builder.button(text=_get("kb-edit-records", locale=locale), callback_data="dash_edit_records")
-        
+        builder.button(
+            text=_get("kb-edit-records", locale=locale),
+            callback_data="dash_edit_records",
+        )
+
     # Формування вкладок з відміткою поточної
-    day_text = ("✅ " if current_period == "day" else "") + _get("kb-stat-day", locale=locale)
-    week_text = ("✅ " if current_period == "week" else "") + _get("kb-stat-week", locale=locale)
-    month_text = ("✅ " if current_period == "month" else "") + _get("kb-stat-month", locale=locale)
-    
+    day_text = ("✅ " if current_period == "day" else "") + _get(
+        "kb-stat-day", locale=locale
+    )
+    week_text = ("✅ " if current_period == "week" else "") + _get(
+        "kb-stat-week", locale=locale
+    )
+    month_text = ("✅ " if current_period == "month" else "") + _get(
+        "kb-stat-month", locale=locale
+    )
+
     builder.button(text=day_text, callback_data="dash_period_day")
     builder.button(text=week_text, callback_data="dash_period_week")
     builder.button(text=month_text, callback_data="dash_period_month")
-    
+
     # 1 кнопка в першому ряду (Редагувати), 3 кнопки в другому (Періоди)
     builder.adjust(1, 3) if current_period == "day" else builder.adjust(3)
     return builder.as_markup()
 
-def get_daily_log_keyboard(items: list, _get: Callable, locale: str = settings.DEFAULT_LOCALE) -> InlineKeyboardMarkup:
+
+def get_daily_log_keyboard(
+    items: list, _get: Callable, locale: str = settings.DEFAULT_LOCALE
+) -> InlineKeyboardMarkup:
     """Клавіатура для списку страв за день із кнопками видалення по індексах."""
     builder = InlineKeyboardBuilder()
-    
+
     for idx, item in enumerate(items, 1):
-        builder.button(
-            text=f"🗑 {idx}", 
-            callback_data=f"delete_item_{item.id}"
-        )
-    
+        builder.button(text=f"🗑 {idx}", callback_data=f"delete_item_{item.id}")
+
     # Регулюємо вирівнювання: по 4 кнопки видалення в рядок
-    builder.adjust(4) 
-    
+    builder.adjust(4)
+
     # Кнопка повернення назад на всю ширину
-    builder.row(InlineKeyboardButton(text=_get("kb-back-to-stats", locale=locale), callback_data="dash_back_stats"))
-    
+    builder.row(
+        InlineKeyboardButton(
+            text=_get("kb-back-to-stats", locale=locale),
+            callback_data="dash_back_stats",
+        )
+    )
+
+    return builder.as_markup()
+
+
+def get_start_goal_keyboard(
+    _get: Translator, locale: str = settings.DEFAULT_LOCALE
+) -> InlineKeyboardMarkup:
+    """Кнопка для швидкого встановлення цілі під час онбордингу."""
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=_get("kb-set-goal", locale=locale), callback_data="start_set_goal"
+    )
     return builder.as_markup()

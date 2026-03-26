@@ -1,202 +1,159 @@
-## --- Section: Bienvenue et Onboarding ---
-
-start-welcome = 👋 <b>Salut ! Je suis ton assistant OptiFood AI.</b>
-    
-    🍏 Envoie-moi une photo d'étiquette ou écris simplement ce que tu as mangé.
-    📊 Appuie sur /history pour voir tes statistiques du jour.
-
-start-welcome-new = 👋 <b>Salut ! Je suis OptiFood AI.</b> Configuron tes objectifs. Utilise la commande /profile.
-
-start-welcome-back = <b>Bon retour !</b> Je suis prêt à enregistrer tes repas. Envoie-moi un texte, une photo ou un message vocal.
-
-## --- Section: Paramètres du profil ---
-
-settings-profile = 🎯 <b>Paramètres des objectifs</b>
-    
-    Saisis ton objectif calorique quotidien (ex : 2000) :
-
-settings-invalid-goal = ❌ Veuillez saisir un nombre de calories valide (entre 500 et 20000).
-
-settings-success = ✅ Ton objectif quotidien a été configuré avec succès : <b>{ $goal } kcal</b> !
-
-settings-error = ❌ Une erreur est survenue. Veuillez d'abord appuyer sur /start.
-
-## --- Section: Enregistrement des repas (Analyse et Sauvegarde) ---
-
-status-analyzing-photo = 🔍 <b>Analyse de la photo en cours...</b> (cela peut prendre jusqu'à 15 secondes)
-status-analyzing-text = 🧠 <b>Analyse de ton message en cours...</b>
-status-listening-voice = 🎧 <b>Écoute du message vocal...</b>
-
-voice-transcribed = 🗣 <b>Tu as dit :</b> <i>« { $text } »</i>
+admin-err-bot-premium = ❌ Impossible de donner le premium à un bot.
+admin-err-format-manual = ❌ Format: /give_premium [ID ou @username] [jours]
+admin-err-format-reply = ❌ Format pour réponse: /give_premium [jours]
+admin-err-invalid-days = ❌ Le nombre de jours doit être un entier.
+admin-err-invalid-id = ❌ Identifiant invalide.
+admin-err-no-user = ❌ Impossible de déterminer l'utilisateur.
+admin-err-user-not-found = ❌ Utilisateur non trouvé.
+admin-success-premium = ✅ L'utilisateur { $ident_str } a reçu le premium jusqu'au { $date }.
 
 barcode-found = 🍏 <b>{ $name }</b> ({ $brand })
-    
-    📊 <b>Pour 100g :</b>
+    📊 <b>Pour 100g:</b>
     🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
-    
-    👇 <b>Sélectionne le poids consommé :</b>
-
-meal-saved = ✅ <b>{ $prefix } enregistré dans le journal :</b>
-total-per-meal = 📊 <b>Total du repas :</b> { $cals } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
-
-save-success-detailed = ✅ <b>Enregistré !</b>
-    
-    🍏 <b>{ $name }</b> ({ $weight }g)
-    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
-
-save-success-short = ✅ Enregistré : <b>{ $name }</b> ({ $weight }g)
-
-meal-item-row = 🍽 <b>{ $name }</b> ({ $weight }g)
-    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
-
-meal-updated = 🔄 <b>Repas mis à jour :</b>
-
-## --- Section: Statistiques et Historique ---
-
-history-user-not-found = ❌ Je ne t'ai pas trouvé dans la base de données. Appuie sur /start.
-
-history-no-meals = 🍽 <b>Tu n'as encore rien enregistré aujourd'hui.</b>
-    Envoie-moi une description de ton repas ou une photo !
-
-## --- Section: Modification et Actions ---
-
-weight-prompt = ✍️ <b>Saisis le poids en grammes (ex : 150) :</b>
-weight-invalid = ❌ Veuillez saisir un nombre valide.
-
-edit-weight-prompt = ✍️ <b>Saisis le nouveau poids (grammes) :</b>
-edit-not-found = ❌ Impossible de trouver l'enregistrement à modifier.
-edit-success = ✅ Mis à jour : <b>{ $name }</b> fait maintenant { $weight }g
-edit-error = ❌ Échec de la mise à jour.
-
-correct-product-prompt = ✏️ <b>Saisis le nom correct du produit</b>
-    Je le chercherai dans la base de données ou je demanderai à l'IA. Le poids de la portion restera inchangé.
-
-correct-product-text-only = ✏️ Veuillez saisir le nom du produit sous forme de texte.
+    👇 <b>Choisis le poids consommé:</b>
 
 cancel-no-active = 🤷‍♂️ Aucun processus actif à annuler.
 cancel-success = 🚫 <b>Action annulée.</b>
 
-item-deleted = 🗑 Produit supprimé.
-meal-deleted-completely = 🚫 Tous les produits ont été supprimés. Enregistrement du repas annulé.
+correct-product-prompt = ✏️ <b>Entrez le nom correct du produit</b>
+    Je le chercherai ou demanderai à l'IA. Le poids reste inchangé.
+correct-product-text-only = ✏️ Veuillez entrer le nom du produit par écrit.
 
-## --- Section: Erreurs ---
+daily-log-header = 🍽 Entrées d'aujourd'hui:
+data-lost = ⚠️ Des données ont pu être perdues suite à un problème technique.
 
-error-recognition-failed = ❌ Impossible de reconnaître la nourriture. Essaie de la décrire différemment.
-error-vision-failed = 🤷‍♂️ L'IA n'a pas pu reconnaître la nourriture sur cette photo. Essaie une photo plus nette ou utilise le texte.
+edit-error = ❌ Échec de la mise à jour.
+edit-not-found = ❌ Entrée introuvable pour modification.
+edit-success = ✅ Mis à jour: <b>{ $name }</b> fait maintenant { $weight }g
+edit-weight-prompt = ✍️ <b>Entrez le nouveau poids (grammes):</b>
+
 error-barcode-not-found = 🔍 Code-barres <code>{ $barcode }</code> non trouvé.
-error-no-items = ❌ Aucun produit trouvé dans ta demande.
-error-timeout = ⏳ Système surchargé. Réessaie dans une minute.
-error-voice-too-long = ⚠️ Le message vocal est trop long.
-error-data-integrity = ❌ Erreur d'intégrité des données. Contacte le support.
-error-internal = ⚙️ Une erreur technique est survenue. Nous y travaillons déjà.
+error-data-integrity = ❌ Erreur d'intégrité des données.
+error-internal-error = ⚙️ Erreur technique. Nous travaillons sur un correctif.
+error-item-not-found = ❌ Entrée non trouvée ou déjà supprimée.
+error-no-items = ❌ Aucun produit trouvé dans la requête.
+error-recognition-failed = ❌ Impossible de reconnaître la nourriture.
+error-replace-failed = ❌ Échec du remplacement de l'entrée.
+error-timeout = ⏳ Système surchargé. Réessayez dans une minute.
 error-unknown = ❌ Une erreur inconnue est survenue.
-error-internal-error = ⚙️ Erreur interne.
-
-## --- Section: Claviers ---
-
-kb-weight-pack = ⚖️ { $weight }g (Emballage)
-kb-weight-custom = ✍️ Autre poids
-kb-edit-weight = ✏️ Poids : { $name }
-kb-weight-50 = ⚖️ 50g
-kb-weight-100 = ⚖️ 100g
-kb-weight-200 = ⚖️ 200g
-kb-weight-300 = ⚖️ 300g
-kb-cancel = ❌ Annuler
-kb-back = ⬅️ Retour
-kb-delete-item = 🗑 Supprimer
-kb-correct-product = ✏️ Nom incorrect : { $name }
-kb-correct-products-change = 🔄 Modifier
-
-## --- Section: Fallback ---
+error-vision-failed = 🤷‍♂️ L'IA n'a pas reconnu la nourriture sur la photo.
+error-voice-too-long = ⚠️ Le message vocal est trop long.
 
 fallback-brand-ai = 🤖 Intelligence Artificielle
 fallback-unknown-product = ❓ Produit inconnu
 
-## --- Section: Subscriptions --
-quota-exceeded = ❌ Limite atteinte ({ $limit }/{ $limit }). Passez au Premium.
+history-no-meals = 🍽 <b>Vous n'avez rien enregistré aujourd'hui.</b>
+    Envoyez-moi une description ou une photo !
+history-stats =
+    { $title }
+    
+    🔥 Calories: { $total_cal } / { $goal } kcal
+    📈 Progrès: [{ $progress }] { $percent }%
+    
+    🥩 Protéines: { $total_prot }g
+    🧈 Lipides: { $total_fat }g
+    🍞 Glucides (Net): { $net_carb }g
+       └ Fibres: { $fiber }g (inclus 🌿)
+    
+    🍷 Alcool: { $alcohol } kcal
+    (listé séparément, non inclus dans les macros)
+history-user-not-found = ❌ Utilisateur introuvable. Veuillez cliquer sur /start.
+
+item-deleted = 🗑 Produit supprimé.
+
+kb-back = ⬅️ Retour
+kb-back-to-stats = ⬅️ Retour aux stats
 kb-buy-premium = 💎 Acheter Premium
-
-## --- Section: User Profile ---
-profile-prompt = 👤 Paramètres de votre profil :
-save-error = ❌ Échec de l'enregistrement des données.
-data-lost = ⚠️ Données potentiellement perdues (erreur technique).
-
-## --- Section: Admin ---
-admin-err-no-user = ❌ Utilisateur non identifié.
-admin-err-bot-premium = ❌ Pas de premium pour les bots.
-admin-err-format-reply = ❌ Format : /give_premium [jours]
-admin-err-format-manual = ❌ Format : /give_premium [ID] [jours]
-admin-err-invalid-id = ❌ ID invalide.
-admin-err-invalid-days = ❌ Nombre de jours invalide.
-admin-err-user-not-found = ❌ Utilisateur introuvable.
-admin-success-premium = ✅ Utilisateur { $ident_str } a reçu un premium jusqu'à { $date }.
-prompt-add-food = 🍏 Envoie-moi une photo de l'étiquette ou dis-moi simplement ce que tu as mangé.
-
-settings-menu-text = ⚙️ <b>Paramètres</b>
-        Choisissez une section pour gérer votre profil et les paramètres du bot :
-
-kb-notifications = Notifications
-
+kb-cancel = ❌ Annuler
+kb-correct-product = ✏️ Nom incorrect: { $name }
+kb-correct-products = 🔄 Corriger le produit
+kb-correct-products-change = 🔄 Modifier
+kb-delete-item = 🗑 Supprimer
+kb-edit-records = Modifier les entrées
+kb-edit-weight = ✏️ Poids: { $name }
 kb-language = Changer la langue
-
-kb-profile = Mon profil
-
+kb-notifications = Notifications
 kb-premium = Premium / Abonnement
+kb-profile = Mon profil
+kb-set-goal = 🎯 Définir l'objectif
+kb-stat-day = Jour
+kb-stat-month = 30 Jours
+kb-stat-week = 7 Jours
+kb-weight-100 = ⚖️ 100g
+kb-weight-200 = ⚖️ 200g
+kb-weight-300 = ⚖️ 300g
+kb-weight-50 = ⚖️ 50g
+kb-weight-custom = ✍️ Autre poids
+kb-weight-pack = ⚖️ { $weight }g (Paquet)
 
-menu-add-food = Ajouter de la nourriture
+meal-deleted-completely = 🚫 Tous les produits supprimés. Repas annulé.
+meal-item-detailed = 🍽 <b>{ $name }</b> ({ $weight }g)
+    🔥 { $cal } kcal
+    🥩 { $prot }g | 🧈 { $fat }g
+    🥨 Glucides (Net): { $carb }g
+    🌿 Fibres: { $fiber }g{ $alcohol_str }
+meal-item-row-short = • { $name } ({ $weight }g) — { $cal } kcal
+meal-saved = ✅ <b>{ $prefix } enregistré dans le journal:</b>
+meal-saved-multi = ✅ <b>Ajouté au journal:</b>
+meal-saved-single = ✅ <b>Entrée ajoutée:</b>
+meal-updated = 🔄 <b>Repas mis à jour:</b>
+meal-updated-multi = ✏️ <b>Journal mis à jour:</b>
+meal-updated-single = ✏️ <b>Entrée mise à jour:</b>
 
+menu-add-food = Ajouter à manger
+menu-dashboard = Tableau de bord
 menu-mentor = Mentor / Conseils
-
+menu-settings = Paramètres
 menu-weight = Poids
 
-kb-edit-records = Modifier les entrées
-
-menu-dashboard = Tableau de bord du jour
-
-menu-settings = Paramètres
-
-total-per-meal-detailed = 📊 <b>Total du repas : { $cals } kcal</b>
-        
-        🥩 Protéines : { $prot }g | 🧈 Lipides : { $fat }g
-        🥨 Glucides (Nets) : { $carb }g
-        🌿 Fibres : { $fiber }g
-        { $alcohol -> [0] {""} *[other] 🍷 Alcool : { $alcohol } kcal (calories vides) }
-
-meal-item-row-short = • { $name } ({ $weight }g) — { $cal } kcal
-
-meal-saved-multi = ✅ <b>Ajouté au journal :</b>
-
-meal-item-detailed = 🍽 <b>{ $name }</b> ({ $weight }g)
-        🔥 { $cal } kcal
-        🥩 { $prot }g | 🧈 { $fat }g
-        🥨 Glucides (Nets) : { $carb }g
-        🌿 Fibres : { $fiber }g
-        { $alcohol -> [0] {""} *[other] 🍷 Alcool : { $alcohol } kcal }
-
-meal-saved-single = ✅ <b>Entrée ajoutée :</b>
-
-kb-correct-products = Corriger les produits
-
-error-replace-failed = ❌ Échec du remplacement
-kb-edit-records = Modifier les entrées
-kb-back-to-stats = ⬅️ Retour aux statistiques
-daily-log-header = 🍽 Entrées d'aujourd'hui :
-error-item-not-found = ❌ Entrée introuvable ou déjà supprimée.
-item-deleted = 🗑 Entrée supprimée.
-premium-promo = ⭐️ Passez à Premium !
-
-history-stats = 📊 Statistiques ({ $date })
+premium-promo = 💎 <b>OptiFood Premium</b>
     
-    🔥 Calories : { $total_cal } / { $goal } kcal
-    [{ $progress }] { $percent }%
-    
-    🥩 Protéines : { $total_prot }g
-    🧈 Graisses : { $total_fat }g
-    🍞 Glucides (Net) : { $net_carb }g
-       └ Fibres : { $fiber }g (déjà déduit 🌿)
-    
-    🍷 Alcool : { $alcohol } kcal
-    (suivi séparément, pas dans les macros)
-kb-stat-day = Jour
-kb-stat-week = 7 jours
-kb-stat-month = 30 jours
+    Supprimez toutes les limites:
+    • Reconnaissance photo illimitée
+    • Messages vocaux illimités
+    • Support prioritaire
+
+profile-prompt = 👤 Paramètres de profil:
+prompt-add-food = 🍏 Envoyez une photo ou dites-moi ce que vous avez mangé.
+
+quota-exceeded = ❌ Limite atteinte ({ $limit }/{ $limit }).
+    💳 Passez au Premium pour lever les limites.
+
+save-error = ❌ Échec de l'enregistrement. Réessayez.
+save-success-detailed = ✅ <b>Enregistré !</b>
+    🍏 <b>{ $name }</b> ({ $weight }g)
+    🔥 { $cal } kcal | 🥩 { $prot }g | 🧈 { $fat }g | 🍞 { $carb }g
+save-success-short = ✅ Enregistré: <b>{ $name }</b> ({ $weight }g)
+
+settings-error = ❌ Erreur. Essayez d'abord /start.
+settings-invalid-goal = ❌ Entrez un objectif réaliste (500 à 20000).
+settings-menu-text = ⚙️ <b>Paramètres</b>
+    Gérez votre profil et les options du bot:
+settings-profile = 🎯 <b>Objectif</b>
+    Entrez votre objectif calorique journalier (ex: 2000):
+settings-success = ✅ Objectif défini: <b>{ $goal } kcal</b> !
+
+start-goal-suggestion = ⚙️ Définissons votre objectif calorique journalier :
+start-welcome = 👋 <b>Bonjour ! Je suis votre assistant OptiFood IA.</b>
+    🍏 Envoyez une photo ou écrivez ce que vous avez mangé.
+    📊 Cliquez sur /history pour vos stats.
+start-welcome-back = <b>Bon retour !</b> Je suis prêt. Texte, photo ou voix.
+start-welcome-new = 👋 <b>Bonjour ! Je suis OptiFood AI.</b> Configurons vos objectifs via /profile.
+
+stats-title-day = 📊 Statistiques ({ $date })
+stats-title-month = 📊 Moyenne sur 30 jours ({ $date })
+stats-title-week = 📊 Moyenne sur 7 jours ({ $date })
+
+status-analyzing-photo = 🔍 <b>Analyse de la photo...</b> (max 15s)
+status-analyzing-text = 🧠 <b>Analyse de votre saisie...</b>
+status-listening-voice = 🎧 <b>Écoute du message...</b>
+
+total-per-meal-detailed = 📊 <b>Total du repas: { $cals } kcal</b>
+    🥩 Protéines: { $prot }g | 🧈 Lipides: { $fat }g
+    🥨 Glucides (Net): { $carb }g
+    🌿 Fibres: { $fiber }g{ $alcohol_str }
+
+voice-transcribed = 🗣 <b>Vous avez dit :</b> <i>«{ $text }»</i>
+
+weight-invalid = ❌ Entrez un nombre valide.
+weight-prompt = ✍️ <b>Entrez le poids en grammes (ex: 150):</b>

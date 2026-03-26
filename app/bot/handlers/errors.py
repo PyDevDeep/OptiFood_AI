@@ -26,12 +26,16 @@ async def global_error_handler(event: types.ErrorEvent):
         i18n = I18nContext.get_current()
 
         if i18n:
-            error_msg = i18n.get("error-internal-error")
+            try:
+                # Намагаємось перекласти
+                error_msg = i18n.get("error-internal-error")
+            except Exception as i18n_error:
+                # Якщо впав сам i18n (наприклад, KeyError: 'en') - фолбек
+                logger.error(
+                    f"КРИТИЧНА ПОМИЛКА: I18nContext впав при обробці помилки: {i18n_error}"
+                )
+                error_msg = "⚙️ Internal error. Please try again later."
         else:
-            # I18nContext відсутній — це означає що сам I18nMiddleware впав.
-            # Хардкод тут є свідомим last-resort: якщо система локалізації
-            # недоступна, ми не можемо використати її для повідомлення про це.
-            # Логуємо як ERROR щоб Sentry зафіксував цей аномальний стан.
             logger.error(
                 "КРИТИЧНА ПОМИЛКА: I18nContext відсутній у global_error_handler. "
                 "Можливо, I18nMiddleware не зареєстровано або впало при старті."

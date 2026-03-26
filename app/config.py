@@ -70,8 +70,9 @@ class Settings(BaseSettings):
         """Повертає DATABASE_URL з підтримкою asyncpg драйвера."""
         url = self.DATABASE_URL.get_secret_value()
         # Supabase повертає postgres:// — нормалізуємо під asyncpg
-        url = url.replace("postgresql://", "postgresql+asyncpg://", 1) \
-                  .replace("postgres://", "postgresql+asyncpg://", 1)
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1).replace(
+            "postgres://", "postgresql+asyncpg://", 1
+        )
         # Додаємо якщо ще немає
         if "prepared_statement_cache_size" not in url:
             sep = "&" if "?" in url else "?"
@@ -82,7 +83,10 @@ class Settings(BaseSettings):
     def i18n_core(self) -> FluentRuntimeCore:
         """Lazy-init для ядра перекладів."""
         if not hasattr(self, "_i18n_core"):
-            self._i18n_core = FluentRuntimeCore(path="app/locales/{locale}/LC_MESSAGES")
+            # КРИТИЧНИЙ ФІКС: aiogram-i18n вимагає glob-патерн файлів (*.ftl), а не просто папку
+            self._i18n_core = FluentRuntimeCore(
+                path="app/locales/{locale}/LC_MESSAGES/*.ftl"
+            )
         return self._i18n_core
 
 

@@ -116,6 +116,7 @@ _i18n_mw = I18nMiddleware(
     manager=UserLanguageManager(),
     default_locale=settings.DEFAULT_LOCALE,
 )
+_i18n_mw.setup(dp)
 # Ініціалізація інфраструктурних адаптерів
 rate_limiter = RedisRateLimiter(redis_client=redis)
 quota_tracker = RedisQuotaTracker(redis_client=redis)

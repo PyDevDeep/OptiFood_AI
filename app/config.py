@@ -83,10 +83,13 @@ class Settings(BaseSettings):
     def i18n_core(self) -> FluentRuntimeCore:
         """Lazy-init для ядра перекладів."""
         if not hasattr(self, "_i18n_core"):
-            # КРИТИЧНИЙ ФІКС: aiogram-i18n вимагає glob-патерн файлів (*.ftl), а не просто папку
-            self._i18n_core = FluentRuntimeCore(
-                path="app/locales/{locale}/LC_MESSAGES/*.ftl"
-            )
+            from pathlib import Path
+
+            base_dir = Path(__file__).resolve().parent
+            # БЕЗ *.ftl — бібліотека сама шукає .ftl файли в папці
+            locales_path = base_dir / "locales" / "{locale}" / "LC_MESSAGES"
+
+            self._i18n_core = FluentRuntimeCore(path=str(locales_path))
         return self._i18n_core
 
 

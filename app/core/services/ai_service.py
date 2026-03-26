@@ -193,3 +193,36 @@ class AIService:
         except Exception as e:
             logger.error(f"Помилка Whisper API: {e}")
             return None
+
+    @classmethod
+    async def generate_mentor_advice(
+        cls, system_prompt: str, user_data_json: str, temperature: float = 0.5
+    ) -> Optional[dict]:
+        """Відправляє запит до AI-ментора та гарантовано повертає розпарсений JSON."""
+        client = cls._get_client()
+        try:
+            response = await client.chat.completions.create(
+                model=settings.LLM_TEXT_MODEL,  # Використовуємо твою константу моделі
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": f"DATA: {user_data_json}"},
+                ],
+                temperature=temperature,
+                response_format={"type": "json_object"},
+            )
+            content = response.choices[0].message.content
+            return json.loads(content) if content else None
+        except RateLimitError as e:
+            logger.error(
+                f"🚨 OPENAI RATE LIMIT (429) MENTOR: Перевищено квоти або баланс API! {e}"
+            )
+            return None
+        except APIError as e:
+            logger.error(f"OpenAI API Error MENTOR ({e}): {e}")
+            return None
+        except json.JSONDecodeError as e:
+            logger.error(f"LLM повернув некоректний JSON для ментора: {e}")
+            return None
+        except Exception as e:
+            logger.error(f"Помилка LLM Mentor API: {e}")
+            return None

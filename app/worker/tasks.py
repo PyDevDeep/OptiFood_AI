@@ -266,6 +266,7 @@ async def process_food_text_task(
     notifier = TaskNotifier(
         _get_redis(), telegram_id, chat_id, message_id, user_language
     )
+
     try:
         res = await _get_orchestrator().process_text_log(text, user_language)
 

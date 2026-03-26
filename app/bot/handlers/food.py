@@ -522,9 +522,18 @@ async def process_correct_product_button(
 
     item_id = int(callback.data.split("_")[-1])
 
+    # Зберігаємо стару розмітку та текст для відновлення при скасуванні
+    old_markup = (
+        callback.message.reply_markup.model_dump_json()
+        if callback.message.reply_markup
+        else None
+    )
+
     await state.update_data(
         correct_item_id=item_id,
         target_msg_id=callback.message.message_id,
+        old_text=callback.message.html_text,
+        old_markup=old_markup,
     )
     await state.set_state(CorrectProductState.waiting_for_product_name)
 
@@ -536,11 +545,11 @@ async def process_correct_product_button(
         callback_data="cancel_correct_product",
     )
 
-    prompt_msg = await callback.message.answer(
-        i18n.get("correct-product-prompt"),
+    # Редагуємо поточне повідомлення замість відправки нового
+    await callback.message.edit_text(
+        text=i18n.get("correct-product-prompt"),
         reply_markup=builder.as_markup(),
     )
-    await state.update_data(prompt_msg_id=prompt_msg.message_id)
     await callback.answer()
 
 
@@ -553,16 +562,26 @@ async def process_correct_product_cancel(
     state: FSMContext,
     i18n: I18nContext,
 ):
-    if not isinstance(callback.message, Message):
-        await state.clear()
-        await callback.answer()
-        return
+    data = await state.get_data()
+    old_text = data.get("old_text")
+    old_markup_json = data.get("old_markup")
 
     await state.clear()
-    try:
-        await callback.message.delete()
-    except Exception:
-        pass
+
+    from aiogram.types import InlineKeyboardMarkup
+
+    markup = (
+        InlineKeyboardMarkup.model_validate_json(old_markup_json)
+        if old_markup_json
+        else None
+    )
+
+    if isinstance(callback.message, Message):
+        if old_text:
+            # Відновлюємо оригінальний звіт про страву
+            await callback.message.edit_text(text=old_text, reply_markup=markup)
+        else:
+            await callback.message.delete()
 
     await callback.answer(i18n.get("cancel-success"))
 
@@ -596,6 +615,7 @@ async def process_correct_product_name(
     except Exception:
         pass
 
+    # Редагуємо повідомлення-запит, перетворюючи його на "Аналізую..."
     if target_msg_id is not None:
         try:
             await bot.edit_message_text(

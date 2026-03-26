@@ -27,37 +27,49 @@ class AnalyticsService:
 
         now_local = datetime.now(user_tz)
 
-        # Розрахунок меж часу та дільника для середнього арифметичного
+        # Розрахунок меж часу
         if period == "week":
-            days = 7
-            start_local = datetime.combine((now_local - timedelta(days=6)).date(), time.min, tzinfo=user_tz)
+            start_local = datetime.combine(
+                (now_local - timedelta(days=6)).date(), time.min, tzinfo=user_tz
+            )
             date_str = f"{(now_local - timedelta(days=6)).strftime('%d.%m')} - {now_local.strftime('%d.%m')}"
             title_key = "stats-title-week"
         elif period == "month":
-            days = 30
-            start_local = datetime.combine((now_local - timedelta(days=29)).date(), time.min, tzinfo=user_tz)
+            start_local = datetime.combine(
+                (now_local - timedelta(days=29)).date(), time.min, tzinfo=user_tz
+            )
             date_str = f"{(now_local - timedelta(days=29)).strftime('%d.%m')} - {now_local.strftime('%d.%m')}"
             title_key = "stats-title-month"
         else:  # day
-            days = 1
             start_local = datetime.combine(now_local.date(), time.min, tzinfo=user_tz)
             date_str = now_local.strftime("%d.%m.%Y")
             title_key = "stats-title-day"
 
-        end_local = datetime.combine(now_local.date(), time.min, tzinfo=user_tz) + timedelta(days=1)
+        end_local = datetime.combine(
+            now_local.date(), time.min, tzinfo=user_tz
+        ) + timedelta(days=1)
 
         start_utc = start_local.astimezone(ZoneInfo("UTC"))
         end_utc = end_local.astimezone(ZoneInfo("UTC"))
 
         totals = await self.uow.meals.get_period_totals(user.id, start_utc, end_utc)
 
+        # Динамічний розрахунок дільника: ділимо тільки на дні, коли були записи
+        if period in ("week", "month"):
+            active_days = await self.uow.meals.count_active_days(
+                user.id, start_utc, end_utc
+            )
+            divisor = active_days if active_days > 0 else 1
+        else:
+            divisor = 1
+
         # Обчислення середніх значень за день у межах періоду
-        avg_cal = totals["cal"] / days
-        avg_prot = totals["prot"] / days
-        avg_fat = totals["fat"] / days
-        avg_carb = totals["carb"] / days
-        avg_fiber = totals["fiber"] / days
-        avg_alcohol = totals["alcohol"] / days
+        avg_cal = totals["cal"] / divisor
+        avg_prot = totals["prot"] / divisor
+        avg_fat = totals["fat"] / divisor
+        avg_carb = totals["carb"] / divisor
+        avg_fiber = totals["fiber"] / divisor
+        avg_alcohol = totals["alcohol"] / divisor
 
         has_meals = totals["cal"] > 0
         percent = int((avg_cal / goal) * 100) if goal > 0 else 0

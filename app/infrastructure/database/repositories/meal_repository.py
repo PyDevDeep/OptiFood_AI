@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.infrastructure.database.models import Meal, MealItem, Product
-from app.schemas.food import ItemUpdateContextDTO, MealCreateDTO, MacrosDeltaDTO
+from app.schemas.food import ItemUpdateContextDTO, MacrosDeltaDTO, MealCreateDTO
 
 
 class MealRepository:
@@ -74,8 +74,12 @@ class MealRepository:
                 total_fat=func.greatest(0.0, Meal.total_fat + deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
                 # Додаємо підтримку нових полів у Meal (якщо вони є в схемі)
-                total_fiber=func.greatest(0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber),
-                total_alcohol=func.greatest(0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol),
+                total_fiber=func.greatest(
+                    0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber
+                ),
+                total_alcohol=func.greatest(
+                    0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol
+                ),
             )
         )
 
@@ -89,8 +93,12 @@ class MealRepository:
                 func.sum(Meal.total_protein).label("prot"),
                 func.sum(Meal.total_fat).label("fat"),
                 func.sum(Meal.total_carbs).label("carb"),
-                func.sum(func.coalesce(getattr(Meal, "total_fiber", 0.0), 0.0)).label("fiber"),
-                func.sum(func.coalesce(getattr(Meal, "total_alcohol", 0.0), 0.0)).label("alcohol"),
+                func.sum(func.coalesce(getattr(Meal, "total_fiber", 0.0), 0.0)).label(
+                    "fiber"
+                ),
+                func.sum(func.coalesce(getattr(Meal, "total_alcohol", 0.0), 0.0)).label(
+                    "alcohol"
+                ),
             )
             .where(Meal.user_id == internal_user_id)
             .where(Meal.date >= start_utc)
@@ -109,6 +117,7 @@ class MealRepository:
             "fiber": round(row.fiber or 0.0, 1),
             "alcohol": round(row.alcohol or 0.0, 1),
         }
+
     async def create_meal_with_items(self, meal_dto: MealCreateDTO) -> Meal:
         # FIX: Враховуємо сумарні показники клітковини/алкоголю при створенні Meal
         total_fiber = sum(getattr(item, "fiber", 0.0) for item in meal_dto.items)
@@ -122,7 +131,7 @@ class MealRepository:
             total_fat=meal_dto.total_fat,
             total_carbs=meal_dto.total_carbs,
             total_fiber=total_fiber,
-            total_alcohol=total_alcohol
+            total_alcohol=total_alcohol,
         )
         self.session.add(new_meal)
         await self.session.flush()
@@ -149,7 +158,9 @@ class MealRepository:
         stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
         return (await self.session.execute(stmt)).scalar_one()
 
-    async def remove_item(self, item_id: int, meal_id: int, deltas: MacrosDeltaDTO) -> None:
+    async def remove_item(
+        self, item_id: int, meal_id: int, deltas: MacrosDeltaDTO
+    ) -> None:
         await self.session.execute(delete(MealItem).where(MealItem.id == item_id))
 
         await self.session.execute(
@@ -160,8 +171,12 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein - deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat - deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs - deltas.carb),
-                total_fiber=func.greatest(0.0, getattr(Meal, "total_fiber", 0.0) - deltas.fiber),
-                total_alcohol=func.greatest(0.0, getattr(Meal, "total_alcohol", 0.0) - deltas.alcohol),
+                total_fiber=func.greatest(
+                    0.0, getattr(Meal, "total_fiber", 0.0) - deltas.fiber
+                ),
+                total_alcohol=func.greatest(
+                    0.0, getattr(Meal, "total_alcohol", 0.0) - deltas.alcohol
+                ),
             )
         )
 
@@ -206,11 +221,18 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein + deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat + deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
-                total_fiber=func.greatest(0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber),
-                total_alcohol=func.greatest(0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol),
+                total_fiber=func.greatest(
+                    0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber
+                ),
+                total_alcohol=func.greatest(
+                    0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol
+                ),
             )
         )
-    async def get_daily_items(self, internal_user_id: int, start_utc: datetime, end_utc: datetime) -> list[MealItem]:
+
+    async def get_daily_items(
+        self, internal_user_id: int, start_utc: datetime, end_utc: datetime
+    ) -> list[MealItem]:
         """Витягує всі записи продуктів за вказаний проміжок часу для дашборду."""
         stmt = (
             select(MealItem)
@@ -221,3 +243,16 @@ class MealRepository:
             .order_by(Meal.date.asc(), MealItem.id.asc())
         )
         return list((await self.session.execute(stmt)).scalars().all())
+
+    async def count_active_days(
+        self, internal_user_id: int, start_utc: datetime, end_utc: datetime
+    ) -> int:
+        """Повертає кількість унікальних дат, коли користувач мав записи їжі."""
+        stmt = (
+            select(func.count(func.distinct(func.date(Meal.date))))
+            .where(Meal.user_id == internal_user_id)
+            .where(Meal.date >= start_utc)
+            .where(Meal.date < end_utc)
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one() or 0

@@ -17,15 +17,9 @@ from app.core.services.media_service import MediaService
 from app.core.services.nutrition_service import MealService
 from app.core.services.recognition_service import (
     ImageRecognitionPipeline,
+    ProductIndexer,
     TextRecognitionPipeline,
 )
-
-# CONSISTENCY FIX: transcribe_voice перенесено з lazy import всередині
-# process_food_voice_task на рівень модуля — уніфікація з усіма іншими
-# залежностями воркера. Lazy import не мав архітектурного обґрунтування:
-# voice.py є частиною core/skills і завантажується при WORKER_STARTUP
-# разом з іншими пайплайнами. CPython кешує модуль в sys.modules — повторних
-# завантажень при кожному виклику таски не відбувається в обох варіантах.
 from app.core.skills.voice import transcribe_voice
 from app.infrastructure.cache.fuzzy_index import FuzzyProductIndex
 from app.infrastructure.cache.redis_client import FoodCache, RedisEmbeddingCache
@@ -51,7 +45,6 @@ _orchestrator: FoodOrchestrator | None = None
 _media_service: MediaService | None = None
 _uow_factory: Callable[[], IUnitOfWork] | None = None
 _redis: Redis | None = None
-
 
 # ==========================================
 # GUARD GETTERS — типобезпечний доступ до глобального стану
@@ -228,6 +221,9 @@ async def worker_startup_event(state: Any) -> None:
         )
     fuzzy_index.load(raw_products)
 
+    # === ВИПРАВЛЕНО: Індексатор та пайплайни тут ===
+    indexer = ProductIndexer(cache=cache, vector_store=vector_store)
+
     # 4. Збірка доменних пайплайнів (DI)
     text_pipeline = TextRecognitionPipeline(
         cache=cache,
@@ -235,12 +231,14 @@ async def worker_startup_event(state: Any) -> None:
         vector_store=vector_store,
         rule_provider=rule_provider,
         product_provider=product_provider,
+        indexer=indexer,  # <--- ІН'ЄКЦІЯ
     )
 
     image_pipeline = ImageRecognitionPipeline(
         external_client=external_client,
         product_provider=product_provider,
         rule_provider=rule_provider,
+        indexer=indexer,  # <--- ІН'ЄКЦІЯ
     )
 
     # Ін'єкція кеш-адаптера для ембедингів у AIService

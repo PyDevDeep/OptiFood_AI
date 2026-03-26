@@ -8,16 +8,23 @@ from app.core.services.recognition_service import (
     TextRecognitionPipeline,
 )
 from app.schemas.food import FoodItemDTO
-from unittest.mock import MagicMock # Якщо раптом ще не імпортовано
 
 
-# Глобальна фікстура на рівні модуля (ПРАВИЛЬНО)
+# Глобальна фікстура на рівні модуля
 @pytest.fixture
 def mock_product_provider():
     provider = AsyncMock()
     provider.get_by_id.return_value = None
     provider.get_by_barcode.return_value = None
     return provider
+
+
+# НОВЕ: Глобальна фікстура для індексатора
+@pytest.fixture
+def mock_indexer():
+    indexer = AsyncMock()
+    indexer.index_items.return_value = None
+    return indexer
 
 
 class TestTextRecognitionPipeline:
@@ -34,14 +41,18 @@ class TestTextRecognitionPipeline:
         return AsyncMock()
 
     @pytest.fixture
-    def text_pipeline(self, mock_cache, mock_fuzzy, mock_vector, mock_product_provider):
+    def text_pipeline(
+        self, mock_cache, mock_fuzzy, mock_vector, mock_product_provider, mock_indexer
+    ):
         """Ін'єктуємо моки портів безпосередньо у пайплайн."""
+        # ВИПРАВЛЕНО: Додано передачу indexer
         return TextRecognitionPipeline(
             cache=mock_cache,
             fuzzy_index=mock_fuzzy,
             vector_store=mock_vector,
             rule_provider=MagicMock(),
             product_provider=mock_product_provider,
+            indexer=mock_indexer,
         )
 
     @pytest.mark.asyncio
@@ -76,7 +87,6 @@ class TestTextRecognitionPipeline:
     async def test_execute_found_in_fuzzy_db(
         self, mock_parser, text_pipeline, mock_fuzzy, mock_product_provider, mock_cache
     ):
-        # ФІКС: Явно кажемо кешу повернути None (немає в кеші)
         mock_cache.get_cached_food.return_value = None
 
         mock_fuzzy.search.return_value = 1
@@ -105,6 +115,7 @@ class TestTextRecognitionPipeline:
         assert len(result) == 1
         assert result[0].name == "Банан"
         mock_product_provider.get_by_id.assert_called_once()
+        # Кешування після RapidFuzz залишається всередині пайплайну
         mock_cache.set_cached_food.assert_called_once()
 
     @pytest.mark.asyncio
@@ -130,6 +141,7 @@ class TestTextRecognitionPipeline:
         mock_cache,
         mock_fuzzy,
         mock_vector,
+        mock_indexer,  # ДОДАНО для перевірки
     ):
         mock_parser.parse_simple_query.return_value = {
             "food_name": "піца",
@@ -152,7 +164,15 @@ class TestTextRecognitionPipeline:
         assert len(result) == 1
         assert result[0].source == "openai_text"
         mock_analyze_llm.assert_called_once()
-        mock_cache.set_cached_food.assert_called()
+
+        # ВИПРАВЛЕНО: Тепер ми маємо перевірити, чи був викликаний indexer,
+        # а не старий прямий виклик кешу.
+        # Оскільки indexer викликається через create_task, ми маємо дати event loop'у
+        # один такт, щоб він встиг запустити таску.
+        import asyncio
+
+        await asyncio.sleep(0)
+        mock_indexer.index_items.assert_called_once()
 
 
 class TestImageRecognitionPipeline:
@@ -161,11 +181,13 @@ class TestImageRecognitionPipeline:
         return AsyncMock()
 
     @pytest.fixture
-    def image_pipeline(self, mock_external_client, mock_product_provider):
+    def image_pipeline(self, mock_external_client, mock_product_provider, mock_indexer):
+        # ВИПРАВЛЕНО: Додано передачу indexer
         return ImageRecognitionPipeline(
             external_client=mock_external_client,
             product_provider=mock_product_provider,
-            rule_provider=MagicMock()  # ДОДАНО
+            rule_provider=MagicMock(),
+            indexer=mock_indexer,
         )
 
     @pytest.mark.asyncio
@@ -185,7 +207,6 @@ class TestImageRecognitionPipeline:
         local_product.carbs_per_100g = 10.6
         local_product.default_weight = 330.0
 
-        # ФІКС: Використовуємо IProductProvider замість UoW
         mock_product_provider.get_by_barcode.return_value = local_product
 
         result = await image_pipeline.execute(b"fake_bytes", "uk")
@@ -205,7 +226,6 @@ class TestImageRecognitionPipeline:
     ):
         mock_to_thread.return_value = "987654321"
 
-        # ФІКС: Використовуємо IProductProvider замість UoW
         mock_product_provider.get_by_barcode.return_value = None
 
         mock_external_client.fetch_product.return_value = FoodItemDTO(
@@ -228,7 +248,7 @@ class TestImageRecognitionPipeline:
     @patch("app.core.services.recognition_service.asyncio.to_thread")
     @patch("app.core.services.recognition_service.analyze_food_image")
     async def test_execute_vision_ai_fallback(
-        self, mock_analyze_image, mock_to_thread, image_pipeline
+        self, mock_analyze_image, mock_to_thread, image_pipeline, mock_indexer
     ):
         mock_to_thread.return_value = None
 
@@ -242,3 +262,9 @@ class TestImageRecognitionPipeline:
         assert result.barcode_found is False
         assert len(result.items) == 1
         assert result.items[0].name == "Салат"
+
+        # ВИПРАВЛЕНО: Перевіряємо, що фонове індексування було відстріляне
+        import asyncio
+
+        await asyncio.sleep(0)
+        mock_indexer.index_items.assert_called_once()

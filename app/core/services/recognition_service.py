@@ -1,5 +1,6 @@
 import asyncio
 
+from app.core.constants import STANDARD_METRIC_UNITS
 from app.core.exceptions import DomainError, RecognitionFailedError
 from app.core.ports.food_search import (
     IExternalFoodClient,
@@ -16,7 +17,50 @@ from app.core.skills.nutrition_calc import analyze_food_text
 from app.core.skills.ocr import analyze_food_image
 from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
-from app.schemas.food import FoodItemDTO
+from app.schemas.food import FoodItemDTO, OrchestratorResult
+
+
+class ProductIndexer:
+    """
+    Ізольований сервіс L5-рівня.
+    Відповідає за фонове кешування та векторизацію нових розпізнаних продуктів.
+    """
+
+    def __init__(self, cache: IFoodCache, vector_store: IVectorStore):
+        self.cache = cache
+        self.vector_store = vector_store
+
+    async def index_items(
+        self, items: list[FoodItemDTO], fallback_embedding: list[float] | None = None
+    ) -> None:
+        async def process_single_item(item_data: FoodItemDTO):
+            clean_name = item_data.name.lower()
+            if not clean_name:
+                return
+
+            canonical_amount = (
+                100.0 if item_data.unit.lower() in STANDARD_METRIC_UNITS else 1.0
+            )
+            base_for_cache = item_data.model_copy(update={"amount": canonical_amount})
+
+            # Redis: зберігаємо еталон
+            await self.cache.set_cached_food(clean_name, [base_for_cache])
+
+            # Embedding: генеруємо новий, якщо немає фолбеку
+            item_emb = (
+                fallback_embedding
+                if fallback_embedding and len(items) == 1
+                else await AIService.generate_embedding(clean_name)
+            )
+
+            if item_emb:
+                # Pinecone: зберігаємо еталон
+                await self.vector_store.save_food_from_dto(
+                    clean_name, item_emb, base_for_cache
+                )
+
+        # Виконуємо паралельно для всіх продуктів
+        await asyncio.gather(*(process_single_item(item) for item in items))
 
 
 class TextRecognitionPipeline:
@@ -27,12 +71,14 @@ class TextRecognitionPipeline:
         vector_store: IVectorStore,
         rule_provider: IParsingRuleProvider,
         product_provider: IProductProvider,
+        indexer: ProductIndexer,  # <--- ДОДАНО
     ):
         self.cache = cache
         self.fuzzy_index = fuzzy_index
         self.vector_store = vector_store
         self.rule_provider = rule_provider
         self.product_provider = product_provider
+        self.indexer = indexer
 
     async def execute(self, text: str, user_language: str) -> list[FoodItemDTO]:
         rules = self.rule_provider.get_rules(user_language)
@@ -104,61 +150,28 @@ class TextRecognitionPipeline:
                 await self.cache.set_cached_food(search_query, [], is_negative=True)
             raise RecognitionFailedError("recognition-failed")
 
-        await self._index_new_items(items, embedding)
+        # ВИПРАВЛЕНО: Відстрілюємо індексування у фон. Пайплайн не чекає на Pinecone.
+        asyncio.create_task(self.indexer.index_items(items, embedding))
+
         return items
 
-    async def _index_new_items(
-        self, items: list[FoodItemDTO], fallback_embedding: list[float] | None
-    ):
-        async def process_single_item(item_data: FoodItemDTO):
-            clean_name = item_data.name.lower()
-            if not clean_name:
-                return
- 
-            # Будуємо ЕТАЛОН для кешу: скидаємо лише amount до нейтрального значення.
-            # Правило:
-            #   - метричні одиниці (г, мл) → amount=100.0 (стандартна порція)
-            #   - штучні (шт, порція) → amount=1.0 (один екземпляр)
-            # unit та grams_per_unit НЕ чіпаємо — вони несуть знання про продукт
-            # (наприклад grams_per_unit=50 для яйця означає що 1 шт = 50г).
-            from app.core.constants import STANDARD_METRIC_UNITS
-            canonical_amount = 100.0 if item_data.unit.lower() in STANDARD_METRIC_UNITS else 1.0
-            base_for_cache = item_data.model_copy(update={"amount": canonical_amount})
- 
-            # Redis: зберігаємо еталон
-            await self.cache.set_cached_food(clean_name, [base_for_cache])
- 
-            # Embedding: якщо вже є (single-item fallback) — використовуємо,
-            # інакше генеруємо новий
-            item_emb = (
-                fallback_embedding
-                if fallback_embedding and len(items) == 1
-                else await AIService.generate_embedding(clean_name)
-            )
- 
-            if item_emb:
-                # Pinecone: зберігаємо еталон (base_for_cache), а не мутований item_data
-                await self.vector_store.save_food_from_dto(
-                    clean_name, item_emb, base_for_cache
-                )
- 
-        await asyncio.gather(*(process_single_item(item) for item in items))
 
 class ImageRecognitionPipeline:
     def __init__(
         self,
         external_client: IExternalFoodClient,
         product_provider: IProductProvider,
-        rule_provider: IParsingRuleProvider,  # ДОДАНО: залежність для правил
+        rule_provider: IParsingRuleProvider,
+        indexer: ProductIndexer,  # <--- ДОДАНО
     ):
         self.external_client = external_client
         self.product_provider = product_provider
         self.rule_provider = rule_provider
+        self.indexer = indexer  # <--- ДОДАНО
 
     async def execute(self, image_bytes: bytes, user_language: str):
-        from app.schemas.food import OrchestratorResult
+        # ЗНИЩЕНО: Локальний імпорт OrchestratorResult
 
-        # ДОДАНО: Витягуємо правила для фільтрації сміття від Vision моделі
         rules = self.rule_provider.get_rules(user_language)
         vowels = rules.get("vowels", "")
         min_len = rules.get("min_food_name_length", 2)
@@ -169,8 +182,9 @@ class ImageRecognitionPipeline:
         if barcode:
             local_product = await self.product_provider.get_by_barcode(barcode)
             if local_product:
+                # ВИПРАВЛЕНО: Явний source, щоб не отруювати логі з "rapidfuzz_db"
                 item_dto = FoodItemMapper.convert_db_product_to_item(
-                    local_product, None
+                    local_product, None, source="ai"
                 )
                 return OrchestratorResult(
                     barcode_found=True, barcode=barcode, product=item_dto
@@ -188,9 +202,12 @@ class ImageRecognitionPipeline:
             vowels=vowels,
             min_name_length=min_len,
         )
+
         if not items:
             if barcode:
                 raise RecognitionFailedError("barcode_not_found")
             raise RecognitionFailedError("vision-recognition-failed")
+
+        asyncio.create_task(self.indexer.index_items(items))
 
         return OrchestratorResult(barcode_found=False, barcode=barcode, items=items)

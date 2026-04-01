@@ -5,14 +5,11 @@ from app.core.constants import NUTRITION_MENTOR_PROMPT
 from app.core.services.ai_service import AIService
 
 
-async def get_mentor_verdict(stats_payload: dict, locale: str) -> Optional[dict]:
-    """
-    Скіл AI-ментора. Чиста доменна логіка: приймає сирі дані, повертає інсайт.
-    """
+async def get_mentor_verdict(stats_payload: dict[str, object], locale: str) -> Optional[dict[str, object]]:
+    """AI mentor skill — pure domain logic: accepts raw stats, returns an insight dict."""
     if not stats_payload or not stats_payload.get("has_meals"):
         return None
 
-    # Формуємо контекст для LLM
     payload = {
         "target": {"calories": stats_payload.get("goal")},
         "current": {
@@ -30,7 +27,6 @@ async def get_mentor_verdict(stats_payload: dict, locale: str) -> Optional[dict]
 
     formatted_prompt = NUTRITION_MENTOR_PROMPT.format(user_language=locale)
 
-    # Делегуємо мережевий виклик фасаду
     advice = await AIService.generate_mentor_advice(
         system_prompt=formatted_prompt, user_data_json=json.dumps(payload)
     )

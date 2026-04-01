@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 
 class OpenFoodFactsClient(IExternalFoodClient):
+    """HTTP client for the Open Food Facts barcode API."""
+
     BASE_URL = "https://world.openfoodfacts.org/api/v0/product"
 
     def __init__(self, session: aiohttp.ClientSession):
@@ -24,11 +26,9 @@ class OpenFoodFactsClient(IExternalFoodClient):
             async with self.session.get(url) as response:
                 if response.status != 200:
                     if response.status == 429:
-                        logger.error(
-                            f"🚨 OFF RATE LIMIT (429): Забагато запитів для {barcode}. Блокування IP!"
-                        )
+                        logger.error(f"OFF rate limit (429): too many requests for {barcode}.")
                     else:
-                        logger.error(f"OFF ERROR: HTTP {response.status} для {barcode}")
+                        logger.error(f"OFF HTTP {response.status} for barcode={barcode}")
                     return None
 
                 data = await response.json()
@@ -57,12 +57,8 @@ class OpenFoodFactsClient(IExternalFoodClient):
                     source="openfoodfacts",
                 )
 
-                # FIX B: антигалюцинатор застосовується до даних OFF так само,
-                # як і до відповідей LLM у text/vision pipeline.
-                # Без sanitize_dto штрихкодовий шлях не мав фізичних перевірок:
-                # некоректні калорії з OFF потрапляли у БД без Atwater-перерахунку.
-                # vowels/min_name_length не передаємо — OFF повертає реальні назви,
-                # gibberish-фільтр тут не потрібен.
+                # OFF data passes through the same physical validator as LLM responses.
+                # vowels/min_name_length are omitted: OFF returns real product names.
                 sanitized = NutritionCalculator.sanitize_dto(dto)
                 if sanitized is None:
                     logger.warning(
@@ -74,7 +70,7 @@ class OpenFoodFactsClient(IExternalFoodClient):
                 return sanitized
 
         except asyncio.TimeoutError:
-            logger.warning(f"OFF: Таймаут для {barcode}. Перемикаємось на AI Vision.")
+            logger.warning(f"OFF: timeout for barcode={barcode}, falling back to AI Vision.")
             return None
         except Exception as e:
             logger.error(f"OFF CRITICAL FALL: {type(e).__name__} - {e}")

@@ -12,34 +12,29 @@ from app.schemas.user import UserDTO
 @runtime_checkable
 class UoWFactory(Protocol):
     """
-    Protocol для фабрики UoW замість Callable[[], IUnitOfWork].
+    Protocol for the UoW factory instead of Callable[[], IUnitOfWork].
 
-    Причина: Pylance не може narrowing-ити partial[UnitOfWork] до
-    Callable[[], IUnitOfWork] навіть коли UnitOfWork(IUnitOfWork).
-    Protocol зі structural subtyping вирішує це без зміни runtime-поведінки:
-    будь-який callable що повертає IUnitOfWork — валідний UoWFactory.
+    Rationale: Pylance cannot narrow partial[UnitOfWork] to
+    Callable[[], IUnitOfWork] even when UnitOfWork implements IUnitOfWork.
+    Structural subtyping via Protocol solves this without changing runtime behavior:
+    any callable returning IUnitOfWork is a valid UoWFactory.
     """
     def __call__(self) -> IUnitOfWork: ...
 
 
-# Тип фабрики сервісу: приймає uow (IUnitOfWork), повертає екземпляр сервісу
+# Service factory type: accepts a UoW instance and returns a service instance
 ServiceFactory = Callable[[IUnitOfWork], Any]
 
 
 class UserContextMiddleware(BaseMiddleware):
     """
-    Реєструє або дістає користувача з БД та інжектує UserDTO і сервіси в data.
+    Fetch or create the user in the DB and inject UserDTO and services into data.
 
-    FIX: замість прямого імпорту конкретного UnitOfWork з Infrastructure,
-    middleware отримує uow_factory через конструктор — залежність від абстракції.
+    The middleware receives uow_factory via its constructor (dependency on an
+    abstraction), so the presentation layer has no knowledge of SQLAlchemy/asyncpg.
+    Adding a new service requires only one line in the Composition Root (main.py).
 
-    Переваги:
-      - Presentation шар більше не знає про SQLAlchemy/asyncpg.
-      - У тестах uow_factory можна підмінити мок-фабрикою без підняття БД.
-      - Додавання нового сервісу — один рядок у Composition Root (main.py).
-        Middleware не змінюється.
-
-    Composition Root (main.py) передає:
+    Composition Root passes:
       uow_factory = partial(UnitOfWork, AsyncSessionLocal)
     """
 
@@ -70,7 +65,7 @@ class UserContextMiddleware(BaseMiddleware):
                     telegram_id=tg_user.id,
                     username=tg_user.username,
                     first_name=tg_user.first_name,
-                    language_code=None,  # Примусово ігноруємо tg_user.language_code
+                    language_code=None,  # Intentionally ignore tg_user.language_code
                 )
             user_dto = UserDTO(
                 id=user.id,

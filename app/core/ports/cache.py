@@ -3,36 +3,32 @@ from typing import Optional
 
 
 class IEmbeddingCache(ABC):
-    """Абстрактний контракт для кешування векторних ембедингів."""
+    """Abstract contract for caching vector embeddings."""
 
     @abstractmethod
     async def get_embedding(self, key: str) -> Optional[str]:
+        """Return a cached embedding string, or None if not present."""
         pass
 
     @abstractmethod
     async def set_embedding(self, key: str, value: str, ttl: int) -> None:
+        """Store an embedding string with the given TTL in seconds."""
         pass
 
 
 class IRateLimiter(ABC):
-    """Ізольований порт для контролю частоти запитів."""
+    """Isolated port for request-rate control."""
 
     @abstractmethod
     async def acquire(self, key: str, limit: int, window_seconds: int) -> bool:
-        """
-        Перевіряє, чи не перевищено ліміт.
-        Повертає True, якщо запит дозволено, False - якщо заблоковано.
-        """
+        """Return True if the request is allowed, False if rate-limited."""
         pass
 
 
 class IQuotaTracker(ABC):
-    """Ізольований порт для підрахунку бізнес-квот користувачів."""
+    """Isolated port for counting per-user business quotas."""
 
     @abstractmethod
     async def increment(self, key: str, ttl_seconds: int) -> int:
-        """
-        Збільшує лічильник на 1 та встановлює TTL (якщо ключ створюється).
-        Повертає поточне значення лічильника після інкременту.
-        """
+        """Increment the counter by 1 (setting TTL on creation) and return the new value."""
         pass

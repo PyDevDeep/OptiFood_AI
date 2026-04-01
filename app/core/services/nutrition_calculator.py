@@ -5,10 +5,9 @@ from app.core.constants import (
     ATWATER_MULTIPLIERS,
     MAX_CALORIES_PER_100G,
     MAX_MACROS_SUM_PER_100G,
-    MIN_FOOD_NAME_LENGTH,
     STANDARD_METRIC_UNITS,
 )
-from app.schemas.food import (  # Додай на початку файлу
+from app.schemas.food import (
     FoodItemDTO,
     ItemUpdateContextDTO,
     MacrosDeltaDTO,
@@ -19,23 +18,22 @@ logger = logging.getLogger(__name__)
 
 class NutritionCalculator:
     """
-    Чистий доменний сервіс. Жодних залежностей від infrastructure.
+    Pure domain service with no infrastructure dependencies.
 
-    Детермінована математика калорій (повна формула Атватера):
+    Deterministic calorie formula (full Atwater):
       calories = protein×4 + fat×9 + net_carbs×4 + fiber×2 + alcohol×7
-      де net_carbs = max(0, carbs - fiber)
+      where net_carbs = max(0, carbs - fiber)
 
-    AI надає макроси — ми рахуємо калорії самі, не довіряємо LLM-арифметиці.
+    AI provides macros; we recalculate calories ourselves rather than trusting LLM arithmetic.
     """
 
     @staticmethod
     def calculate_deltas(
         context: "ItemUpdateContextDTO", new_weight: float
-    ) -> tuple[dict, "MacrosDeltaDTO"]:
-        """Розраховує нові макроси для порції та дельту для оновлення тоталів дня."""
+    ) -> tuple[dict[str, float], "MacrosDeltaDTO"]:
+        """Compute new portion macros and the delta needed to update daily totals."""
         ratio = new_weight / 100.0
 
-        # Перераховуємо всі макроси порції
         new_macros = {
             "weight": new_weight,
             "cal": round(context.product_cal * ratio, 1),
@@ -46,7 +44,6 @@ class NutritionCalculator:
             "alcohol": round(context.product_alcohol * ratio, 1),
         }
 
-        # Рахуємо дельти
         deltas = MacrosDeltaDTO(
             cal=new_macros["cal"] - context.old_cal,
             prot=new_macros["prot"] - context.old_prot,
@@ -67,9 +64,9 @@ class NutritionCalculator:
         alcohol: float = 0.0,
     ) -> float:
         """
-        Детермінований розрахунок калорій за повною формулою Атватера.
-        net_carbs = carbs - fiber (клітковина не засвоюється як вуглевод).
-        Алкоголь — окрема категорія, 7 ккал/г.
+        Deterministic calorie calculation using the full Atwater formula.
+        net_carbs = carbs - fiber (fiber is not absorbed as a carbohydrate).
+        Alcohol is a separate category at 7 kcal/g.
         """
         net_carbs = max(0.0, carbs - fiber)
         return round(
@@ -82,7 +79,8 @@ class NutritionCalculator:
         )
 
     @staticmethod
-    def calculate_macros(item: FoodItemDTO) -> dict:
+    def calculate_macros(item: FoodItemDTO) -> dict[str, float]:
+        """Calculate portion macros from a FoodItemDTO using its amount and unit."""
         amount = item.amount
         unit = item.unit.lower()
         weight = (
@@ -103,7 +101,10 @@ class NutritionCalculator:
         }
 
     @staticmethod
-    def calculate_custom_weight(product: FoodItemDTO, weight: float) -> dict:
+    def calculate_custom_weight(
+        product: FoodItemDTO, weight: float
+    ) -> dict[str, float]:
+        """Calculate macros for an arbitrary weight (grams) of the given product."""
         multiplier = weight / 100.0
         return {
             "weight": weight,
@@ -116,8 +117,8 @@ class NutritionCalculator:
         }
 
     @staticmethod
-    def validate_atwater(item: FoodItemDTO | dict) -> bool:
-        """Діагностична перевірка. sanitize_dto перераховує незалежно від результату."""
+    def validate_atwater(item: "FoodItemDTO | dict[str, float]") -> bool:
+        """Diagnostic check — sanitize_dto recalculates regardless of this result."""
         if isinstance(item, dict):
             cal = float(item.get("calories_per_100g", 0))
             prot = float(item.get("protein_per_100g", 0))
@@ -149,21 +150,19 @@ class NutritionCalculator:
     def sanitize_dto(
         dto: FoodItemDTO, vowels: str = "", min_name_length: int = 2
     ) -> Optional[FoodItemDTO]:
+        """Validate and sanitize a FoodItemDTO; return None if it fails any check."""
         name = dto.name.lower()
 
-        # 1. Перевірка мінімальної довжини
         if len(name) < min_name_length:
             return None
 
-        # 2. Рівень 5: Guard clause для сміття (динамічний)
-        # Якщо в назві довше 3 символів немає жодної голосної — це сміття (fsdfsdf)
+        # Names longer than 3 chars with no vowels are gibberish (e.g. "fsdfsdf")
         if vowels and len(name) > 3:
             has_vowels = any(v in name for v in vowels)
             if not has_vowels:
-                logger.error(f"❌ Gibberish detected: '{dto.name}'. Discarded.")
+                logger.error(f"Gibberish detected: '{dto.name}'. Discarded.")
                 return None
 
-        # Рівень 1: фізичні межі (залишаємо як було)
         total_macros = (
             dto.protein_per_100g
             + dto.fat_per_100g
@@ -176,7 +175,6 @@ class NutritionCalculator:
         ):
             return None
 
-        # Рівень 2: детермінований розрахунок (залишаємо як було)
         dto.calories_per_100g = NutritionCalculator.recalculate_calories(
             dto.protein_per_100g,
             dto.fat_per_100g,

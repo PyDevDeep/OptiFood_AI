@@ -1,29 +1,27 @@
 import logging
-import os
-from logging.handlers import RotatingFileHandler
+from typing import Any
 
 import sentry_sdk
-from taskiq import TaskiqMessage, TaskiqMiddleware, TaskiqResult
-from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
+from sentry_sdk.types import Event, Hint
+from taskiq import TaskiqMessage, TaskiqMiddleware, TaskiqResult  # type: ignore[import-untyped]
+from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend  # type: ignore[import-untyped]
 
 from app.config import settings
 from app.core.logger import configure_logging
-# --- КОНФІГУРАЦІЯ ЛОГУВАННЯ ВОРКЕРА ---
 configure_logging(process_type="worker")
 logger = logging.getLogger(__name__)
-# -----------------------------------------------
 
 
-def before_send(event, hint):
+def before_send(event: Event, hint: Hint) -> Event | None:
     if "exc_info" in hint:
-        exc_type, exc_value, tb = hint["exc_info"]
-        # Можна додати імпорт HTTPException або просто перевіряти атрибут status_code
+        _, exc_value, _ = hint["exc_info"]
+            # Check for HTTP 404 errors without importing HTTPException directly
         if hasattr(exc_value, "status_code") and exc_value.status_code == 404:
             return None
     return event
 
 
-# 1. Ініціалізація Sentry на рівні процесу воркера
+# 1. Initialize Sentry at the worker process level
 if settings.SENTRY_DSN:
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
@@ -33,27 +31,26 @@ if settings.SENTRY_DSN:
     )
 
 
-# 2. Middleware для перехоплення помилок, які TaskIQ "ховає" під капотом
+# 2. Middleware to capture errors that TaskIQ silently swallows
 class SentryMiddleware(TaskiqMiddleware):
     def on_error(
         self,
         message: TaskiqMessage,
-        result: TaskiqResult,
+        result: TaskiqResult[Any],
         exception: BaseException,
     ) -> None:
-        """Спрацьовує, коли таска падає з системною або доменною помилкою."""
+        """Triggered when a task fails with a system or domain error."""
         if settings.SENTRY_DSN:
             with sentry_sdk.push_scope() as scope:
                 scope.set_tag("task_id", message.task_id)
                 scope.set_tag("task_name", message.task_name)
-                # Відправляємо помилку в дашборд Sentry
                 sentry_sdk.capture_exception(exception)
 
 
 redis_url = f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/0"
 
-result_backend = RedisAsyncResultBackend(redis_url=redis_url)
+result_backend: RedisAsyncResultBackend[Any] = RedisAsyncResultBackend(redis_url=redis_url)
 broker = ListQueueBroker(url=redis_url).with_result_backend(result_backend)
 
-# 3. Реєструємо middleware у брокері
+# 3. Register middleware with the broker
 broker.add_middlewares(SentryMiddleware())

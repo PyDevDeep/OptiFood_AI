@@ -1,8 +1,8 @@
 class DomainError(Exception):
     """
-    Базовий клас для бізнес-помилок.
+    Base class for business-logic errors.
 
-    Хендлери перехоплюють DomainError і конвертують str(error) в i18n ключ:
+    Handlers catch DomainError and convert str(error) to an i18n key:
     error-{str(error)} → error-access_denied, error-item_not_found, etc.
     """
 
@@ -10,29 +10,22 @@ class DomainError(Exception):
 
 
 class RecognitionFailedError(DomainError):
-    """Не вдалося розпізнати продукт за текстом/фото."""
+    """Raised when product recognition from text or photo fails."""
 
     pass
 
 
 class BarcodeNotFoundError(DomainError):
-    """Штрихкод не знайдено в локальній БД або OpenFoodFacts."""
+    """Raised when a barcode is not found in the local DB or OpenFoodFacts."""
 
     pass
 
 
-# ==========================================
-# NEW: Помилки доступу та пошуку (IDOR захист)
-# ==========================================
-
-
 class AccessDeniedError(DomainError):
     """
-    Користувач намагається отримати доступ до чужого ресурсу.
+    Raised when a user attempts to access another user's resource (IDOR protection).
 
-    Використовується для IDOR-захисту:
-    - Видалення/редагування чужого MealItem
-    - Перегляд чужого Meal
+    Applies to: deleting/editing another user's MealItem, viewing another user's Meal.
     """
 
     def __init__(self, resource: str = "resource"):
@@ -41,7 +34,7 @@ class AccessDeniedError(DomainError):
 
 
 class ItemNotFoundError(DomainError):
-    """MealItem з вказаним ID не існує."""
+    """Raised when a MealItem with the given ID does not exist."""
 
     def __init__(self, item_id: int | None = None):
         super().__init__("item_not_found")
@@ -49,7 +42,7 @@ class ItemNotFoundError(DomainError):
 
 
 class MealNotFoundError(DomainError):
-    """Meal з вказаним ID не існує."""
+    """Raised when a Meal with the given ID does not exist."""
 
     def __init__(self, meal_id: int | None = None):
         super().__init__("meal_not_found")
@@ -57,7 +50,7 @@ class MealNotFoundError(DomainError):
 
 
 class UserNotFoundError(DomainError):
-    """Користувач з вказаним telegram_id не існує."""
+    """Raised when a user with the given telegram_id does not exist."""
 
     def __init__(self, telegram_id: int | None = None):
         super().__init__("user_not_found")

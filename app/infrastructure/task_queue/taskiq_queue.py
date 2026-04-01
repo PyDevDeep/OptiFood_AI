@@ -7,10 +7,10 @@ logger = logging.getLogger(__name__)
 
 class TaskIQAdapter(ITaskQueue):
     """
-    Інфраструктурний адаптер для TaskIQ.
+    TaskIQ adapter for ITaskQueue.
 
-    Lazy imports з app.worker.tasks — ізоляція api та worker процесів.
-    Параметр перейменовано з user_id на telegram_id — відповідає ITaskQueue контракту.
+    Task modules are imported lazily to keep api and worker processes isolated.
+    All methods accept telegram_id (not internal user id) per the ITaskQueue contract.
     """
 
     async def submit_text_task(

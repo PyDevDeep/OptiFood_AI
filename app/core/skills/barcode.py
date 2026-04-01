@@ -9,20 +9,16 @@ logger = logging.getLogger(__name__)
 
 
 def detect_barcode(image_bytes: bytes) -> Optional[str]:
-    """
-    Скіл: Аналізує зображення на наявність штрих-коду за допомогою zxing-cpp.
-    Використовує контекстний менеджер для запобігання витоку пам'яті.
-    """
+    """Detect a barcode in the image bytes using zxing-cpp and return its text value."""
     try:
-        # Контекстний менеджер гарантує виклик image.close()
         with Image.open(io.BytesIO(image_bytes)) as image:
-            results = zxingcpp.read_barcodes(image)
+            results = zxingcpp.read_barcodes(image)  # type: ignore[no-untyped-call]
 
             if results:
-                return results[0].text
+                return results[0].text  # type: ignore[no-any-return]
 
         return None
 
     except Exception as e:
-        logger.error(f"Помилка при зчитуванні штрих-коду: {e}")
+        logger.error(f"Barcode detection error: {e}")
         return None

@@ -9,14 +9,10 @@ from app.infrastructure.database.models import Product
 
 class AsyncProductProvider(IProductProvider):
     """
-    Інфраструктурний адаптер порту IProductProvider.
+    SQLAlchemy adapter for IProductProvider.
 
-    Відкриває ВЛАСНУ ізольовану сесію для одного SELECT-запиту.
-    TextRecognitionPipeline викликає цей метод під час fuzzy L2-fallback —
-    без будь-якого зовнішнього UoW або транзакційного контексту.
-
-    Сесія живе рівно стільки, скільки потрібно для одного read-запиту,
-    і закривається автоматично через async context manager.
+    Opens its own isolated session per read query — no external UoW or transaction context.
+    Used by TextRecognitionPipeline during the fuzzy L2 fallback step.
     """
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]):

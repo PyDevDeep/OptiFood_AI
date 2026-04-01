@@ -9,27 +9,23 @@ from app.core.ports.media import IMediaStorage
 
 logger = logging.getLogger(__name__)
 
-# Спільна папка між api та worker (Shared Docker Volume /tmp/optifood_media).
-# При переході на S3 цей рядок зникає разом із класом — core не змінюється.
+# Shared directory between api and worker processes via Docker volume /tmp/optifood_media.
+# Switching to S3 only requires replacing this class and its binding in the composition root.
 _MEDIA_DIR = Path("/tmp/optifood_media")
 _MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class LocalMediaStorage(IMediaStorage):
     """
-    Конкретна реалізація IMediaStorage на базі локальної файлової системи.
+    Local filesystem implementation of IMediaStorage using aiofiles.
 
-    Використовує aiofiles для неблокуючого I/O та Shared Docker Volume
-    для передачі файлів між api-процесом та worker-процесом.
-
-    Для заміни на AWS S3:
-      1. Створити S3MediaStorage(IMediaStorage) в цьому ж пакеті.
-      2. Змінити прив'язку в Composition Root (main.py та worker/tasks.py).
-      3. Жоден файл у core/ або bot/handlers/ не змінюється.
+    Files are written to a shared Docker volume so the api and worker processes
+    can exchange them. To migrate to S3, implement S3MediaStorage(IMediaStorage)
+    and update the composition root binding — no core or handler code changes.
     """
 
     async def save_file(self, file_bytes: bytes, extension: str) -> str:
-        """Зберігає файл і повертає абсолютний шлях."""
+        """Save bytes to a uniquely named file and return its absolute path."""
         file_name = f"{uuid.uuid4().hex}.{extension}"
         file_path = _MEDIA_DIR / file_name
 
@@ -42,7 +38,7 @@ class LocalMediaStorage(IMediaStorage):
             raise
 
     async def get_file_bytes(self, file_path: str) -> bytes:
-        """Читає байти файлу за шляхом."""
+        """Read and return the raw bytes of a file at the given path."""
         try:
             async with aiofiles.open(file_path, "rb") as f:
                 return await f.read()
@@ -51,7 +47,7 @@ class LocalMediaStorage(IMediaStorage):
             raise
 
     def delete_file(self, file_path: str) -> None:
-        """Видаляє файл після обробки (cleanup)."""
+        """Delete a media file after processing."""
         try:
             if os.path.exists(file_path):
                 os.remove(file_path)

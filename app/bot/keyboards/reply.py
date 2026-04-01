@@ -1,20 +1,14 @@
-from typing import Callable
+from typing import Any, Callable
 from aiogram.types import ReplyKeyboardMarkup
 from aiogram.utils.keyboard import ReplyKeyboardBuilder
 
-def get_main_menu(_get: Callable) -> ReplyKeyboardMarkup:
-    """
-    Головне меню. Значення тексту береться з перекладів (ftl).
-    ВАЖЛИВО: Хендлери повинні реагувати на префікс-емодзі, а не на весь текст.
-    """
+def get_main_menu(_get: Callable[..., Any]) -> ReplyKeyboardMarkup:
+    """Build the main reply keyboard. Handlers match on emoji prefix, not full text."""
     builder = ReplyKeyboardBuilder()
-    
-    # Рядок 1 (Широка)
+
     builder.button(text=f"🍎 {_get('menu-add-food')}")
-    # Рядок 2
     builder.button(text=f"📊 {_get('menu-dashboard')}")
     builder.button(text=f"⚖️ {_get('menu-weight')}")
-    # Рядок 3
     builder.button(text=f"🧠 {_get('menu-mentor')}")
     builder.button(text=f"⚙️ {_get('menu-settings')}")
     

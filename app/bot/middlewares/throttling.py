@@ -11,19 +11,19 @@ from aiogram.types import (
     TelegramObject,
 )
 from aiogram.types import (
-    User as TgUser,  # Явний імпорт типу з aiogram
+    User as TgUser,
 )
 from aiogram_i18n import I18nContext
 
 from app.config import settings
 from app.core.constants import ANTI_SPAM_RATE_LIMIT, FREE_TIER_QUOTAS
-from app.core.ports.cache import IQuotaTracker, IRateLimiter  # DIP: Тільки абстракції
+from app.core.ports.cache import IQuotaTracker, IRateLimiter
 
 logger = logging.getLogger(__name__)
 
 
 class AntiSpamMiddleware(BaseMiddleware):
-    """Жорсткий захист від флуду. Відкидає запити без відповіді."""
+    """Hard flood protection — silently drops requests that exceed the rate limit."""
 
     def __init__(self, rate_limiter: IRateLimiter):
         self.rate_limiter = rate_limiter
@@ -37,7 +37,6 @@ class AntiSpamMiddleware(BaseMiddleware):
         if not isinstance(event, Message):
             return await handler(event, data)
 
-        # ВИПРАВЛЕННЯ PYLANCE: Явна типізація Optional
         tg_user: TgUser | None = event.from_user
         if not tg_user:
             return await handler(event, data)
@@ -46,7 +45,6 @@ class AntiSpamMiddleware(BaseMiddleware):
         key = f"spam_lock:{user_id}"
         ttl = max(1, round(ANTI_SPAM_RATE_LIMIT))
 
-        # Делегація абстракції
         allowed = await self.rate_limiter.acquire(key=key, limit=1, window_seconds=ttl)
 
         if not allowed:
@@ -57,7 +55,7 @@ class AntiSpamMiddleware(BaseMiddleware):
 
 
 class QuotaMiddleware(BaseMiddleware):
-    """Бізнес-логіка підписок. Рахує споживання і блокує Free-юзерів при перевищенні."""
+    """Subscription enforcement — counts usage and blocks free-tier users at quota."""
 
     def __init__(self, quota_tracker: IQuotaTracker):
         self.quota_tracker = quota_tracker
@@ -92,7 +90,6 @@ class QuotaMiddleware(BaseMiddleware):
         limit = FREE_TIER_QUOTAS.get(content_type, 0)
         key = f"quota:{user_id}:{today}:{content_type}"
 
-        # ВИПРАВЛЕННЯ RUFF: Делегація логіки Redis абстрактному порту
         current_usage = await self.quota_tracker.increment(key=key, ttl_seconds=86400)
 
         if current_usage > limit:
@@ -100,9 +97,7 @@ class QuotaMiddleware(BaseMiddleware):
 
             i18n: I18nContext | None = data.get("i18n")
             if not i18n:
-                logger.error(
-                    "КРИТИЧНА ПОМИЛКА: I18nContext відсутній у QuotaMiddleware"
-                )
+                logger.error("CRITICAL: I18nContext missing in QuotaMiddleware")
                 return
 
             caption_text = i18n.get("quota-exceeded", limit=limit)
@@ -117,17 +112,16 @@ class QuotaMiddleware(BaseMiddleware):
             photo_path = "app/assets/images/premium_upsell.jpg"
 
             try:
-                # Динамічне читання файлу в момент виконання
                 await event.answer_photo(
                     photo=FSInputFile(photo_path),
                     caption=caption_text,
                     reply_markup=premium_kb,
                 )
             except Exception as e:
-                # Жорсткий фолбек: якщо файлу немає або I/O помилка, відправляємо текст
-                logger.warning(f"Не вдалося відправити premium_upsell.jpg: {e}")
+                # File missing or I/O error — fall back to a text message
+                logger.warning(f"Failed to send premium_upsell.jpg: {e}")
                 await event.answer(text=caption_text, reply_markup=premium_kb)
 
-            return  # Блокуємо подальше виконання хендлерів
+            return  # Block further handler execution
 
         return await handler(event, data)

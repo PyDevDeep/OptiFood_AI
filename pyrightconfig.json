@@ -1,0 +1,15 @@
+{
+  "include": ["app", "tests"],
+  "exclude": [".venv", "venv", "**/node_modules", "**/__pycache__", "**/.*"],
+  "venvPath": ".",
+  "venv": ".venv",
+  "pythonPath": ".venv/Scripts/python.exe",
+  "extraPaths": ["."],
+  "typeCheckingMode": "standard",
+  "executionEnvironments": [
+    {
+      "root": "tests",
+      "typeCheckingMode": "off"
+    }
+  ]
+}

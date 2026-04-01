@@ -1,13 +1,10 @@
 import asyncio
 import logging
-import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from functools import partial
-from logging.handlers import RotatingFileHandler
-from typing import Any
-
 import sentry_sdk
+from sentry_sdk.types import Event, Hint
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -24,7 +21,7 @@ from app.bot.handlers.food import router as food_router
 from app.bot.middlewares.i18n import UserLanguageManager
 from app.bot.middlewares.onboarding import OnboardingMiddleware
 from app.bot.middlewares.throttling import AntiSpamMiddleware, QuotaMiddleware
-from app.bot.middlewares.user_context import UserContextMiddleware
+from app.bot.middlewares.user_context import ServiceFactory, UserContextMiddleware
 from app.bot.pubsub import listen_task_results
 from app.config import settings
 from app.core.logger import configure_logging
@@ -40,14 +37,14 @@ from app.infrastructure.database.session import AsyncSessionLocal
 from app.infrastructure.database.uow import UnitOfWork
 from app.worker.broker import broker
 
-# 1. ОДРАЗУ налаштовуємо логування
+# Configure logging immediately at import time
 configure_logging(process_type="api")
 logger = logging.getLogger(__name__)
 
 
-def before_send(event, hint):
+def before_send(event: Event, hint: Hint) -> Event | None:
     if "exc_info" in hint:
-        exc_type, exc_value, tb = hint["exc_info"]
+        _, exc_value, _ = hint["exc_info"]
         if isinstance(exc_value, HTTPException) and exc_value.status_code == 404:
             return None
     return event
@@ -61,19 +58,19 @@ if settings.SENTRY_DSN:
         before_send=before_send,
     )
 
-# ── ІНІЦІАЛІЗАЦІЯ БОТА ТА FSM ──────────────────────────────────────────────
+# ── BOT AND FSM INITIALIZATION ─────────────────────────────────────────────
 bot = Bot(
     token=settings.TELEGRAM_BOT_TOKEN.get_secret_value(),
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
-# redis_fsm: окремий клієнт без decode_responses — вимога aiogram RedisStorage.
-# Байтові відповіді потрібні для внутрішньої серіалізації FSM-стану.
+# Separate Redis client without decode_responses — required by aiogram RedisStorage.
+# Byte responses are needed for internal FSM state serialization.
 redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
 
-# redis: єдиний клієнт з decode_responses=True для всього api-процесу.
-# Використовується: AntiSpamMiddleware, QuotaMiddleware, FoodCache,
+# Single Redis client with decode_responses=True for the entire API process.
+# Used by: AntiSpamMiddleware, QuotaMiddleware, FoodCache,
 # RedisEmbeddingCache, listen_task_results (Pub/Sub).
-# Конструюється тут — у Composition Root — а не при імпорті модуля.
+# Constructed here in the Composition Root, not at module import time.
 redis = Redis(
     host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True
 )
@@ -86,26 +83,26 @@ storage = RedisStorage(
 dp = Dispatcher(storage=storage)
 
 # ── COMPOSITION ROOT ────────────────────────────────────────────────────────
-# UoW-фабрика: конкретний UnitOfWork зв'язується з AsyncSessionLocal тут,
-# у єдиному місці в системі. Middleware та хендлери отримують лише IUnitOfWork.
+# UoW factory: concrete UnitOfWork is bound to AsyncSessionLocal here,
+# at the single point of assembly. Middleware and handlers receive only IUnitOfWork.
 _uow_factory = partial(UnitOfWork, AsyncSessionLocal)
 
-_service_registry = {
+_service_registry: dict[str, ServiceFactory] = {
     "meal_service": MealService,
     "user_service": UserService,
     "analytics_service": AnalyticsService,
 }
-# ── РЕЄСТРАЦІЯ МІДЛВАРІВ ────────────────────────────────────────────────────
+# ── MIDDLEWARE REGISTRATION ──────────────────────────────────────────────────
 
-# ── СТЕК ВИКОНАННЯ (outer → inner) ──────────────────────────────────────────
-# dp.update:  AntiSpam → UserContext → I18n (читає user.language_code з data)
+# ── EXECUTION STACK (outer → inner) ──────────────────────────────────────────
+# dp.update:  AntiSpam → UserContext → I18n (reads user.language_code from data)
 # dp.message: Onboarding → Quota → handler
 # dp.callback_query: Onboarding → handler
 #
-# КРИТИЧНО: I18nMiddleware реєструється через dp.update.outer_middleware ПІСЛЯ
-# UserContextMiddleware — тільки тоді data["user"] вже існує в get_locale().
-# setup(dp) робить те саме, але не гарантує порядок відносно інших dp.update
-# middleware — тому реєструємо вручну.
+# IMPORTANT: I18nMiddleware must be registered via dp.update.outer_middleware AFTER
+# UserContextMiddleware — only then data["user"] exists in get_locale().
+# setup(dp) does the same but does not guarantee order relative to other dp.update
+# middleware, so we register manually.
 
 _user_context_mw = UserContextMiddleware(
     uow_factory=_uow_factory,
@@ -117,11 +114,11 @@ _i18n_mw = I18nMiddleware(
     default_locale=settings.DEFAULT_LOCALE,
 )
 _i18n_mw.setup(dp)
-# Ініціалізація інфраструктурних адаптерів
+# Initialize infrastructure adapters
 rate_limiter = RedisRateLimiter(redis_client=redis)
 quota_tracker = RedisQuotaTracker(redis_client=redis)
-# dp.update — виконується для ВСІХ типів апдейтів (message, callback, etc.)
-# Реєстрація мідлварів з правильними залежностями
+# dp.update runs for ALL update types (message, callback, etc.)
+# Register middlewares with correct dependencies
 dp.update.outer_middleware(AntiSpamMiddleware(rate_limiter=rate_limiter))
 dp.update.outer_middleware(_user_context_mw)
 dp.update.outer_middleware(_i18n_mw)
@@ -130,31 +127,31 @@ dp.message.middleware(OnboardingMiddleware())
 dp.message.middleware(QuotaMiddleware(quota_tracker=quota_tracker))
 
 dp.callback_query.middleware(OnboardingMiddleware())
-# ── РЕЄСТРАЦІЯ РОУТЕРІВ ─────────────────────────────────────────────────────
+# ── ROUTER REGISTRATION ──────────────────────────────────────────────────────
 dp.include_router(errors_router)
 dp.include_router(admin_router)
 dp.include_router(common_router)
 dp.include_router(food_router)
 
-# ── FASTAPI LIFESPAN ТА WEBHOOK ─────────────────────────────────────────────
-listener_task: asyncio.Task | None = None
+# ── FASTAPI LIFESPAN AND WEBHOOK ────────────────────────────────────────────
+listener_task: asyncio.Task[None] | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global listener_task
 
-    # 1. Запускаємо брокер
+    # 1. Start the broker
     await broker.startup()
 
-    # 2. Ініціалізуємо інфраструктуру ТІЛЬКИ ПІСЛЯ готовності брокера
+    # 2. Initialize infrastructure ONLY AFTER the broker is ready
     from app.core.services.media_service import MediaService
     from app.infrastructure.storage.local_media import LocalMediaStorage
     from app.infrastructure.task_queue.taskiq_queue import TaskIQAdapter
 
-    # Composition Root: створюємо інстанс MediaService з конкретною реалізацією.
-    # Singleton усунено — екземпляр передається через workflow_data,
-    # а не зберігається у ClassVar. Заміна на S3 — лише LocalMediaStorage().
+    # Composition Root: create MediaService instance with concrete implementation.
+    # Singleton removed — instance is passed via workflow_data,
+    # not stored in ClassVar. To switch to S3, replace only LocalMediaStorage().
     media_service = MediaService(LocalMediaStorage())
 
     task_queue_adapter = TaskIQAdapter()
@@ -165,13 +162,13 @@ async def lifespan(app: FastAPI):
         }
     )
 
-    # 3. Запускаємо фоновий процес Pub/Sub
+    # 3. Start the Pub/Sub background listener
     pubsub_subscriber = RedisPubSubSubscriber(redis_client=redis)
     listener_task = asyncio.create_task(
         listen_task_results(bot, storage, pubsub_subscriber)
     )
 
-    def task_done_callback(t: asyncio.Task):
+    def task_done_callback(t: asyncio.Task[None]) -> None:
         try:
             t.result()
         except asyncio.CancelledError:
@@ -237,7 +234,7 @@ async def telegram_webhook(request: Request):
         update = Update(**update_data)
         await dp.feed_update(bot, update)
     except Exception as e:
-        logger.error(f"КРИТИЧНА ПОМИЛКА WEBHOOK: {e}", exc_info=True)
+        logger.error(f"CRITICAL WEBHOOK ERROR: {e}", exc_info=True)
         if settings.SENTRY_DSN:
             sentry_sdk.capture_exception(e)
     return {"ok": True}

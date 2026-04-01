@@ -1,6 +1,6 @@
 import html
 import logging
-from typing import Callable, Tuple
+from typing import Callable
 
 from aiogram.types import InlineKeyboardMarkup
 
@@ -13,6 +13,8 @@ Translator = Callable[..., str]
 
 
 class TelegramFormatter:
+    """Utility methods for building Telegram HTML-formatted meal messages."""
+
     @staticmethod
     def _build_meal_text(
         result: MealResponseDTO, 
@@ -21,16 +23,15 @@ class TelegramFormatter:
         single_header_key: str, 
         multi_header_key: str
     ) -> str:
-        """Базовий метод для генерації тексту прийому їжі (DRY)."""
+        """Build the meal message text, dispatching to single-item or multi-item layout."""
         is_single = len(result.items) == 1
         
         if is_single:
             item = result.items[0]
             header = _get(single_header_key, locale=locale)
             
-            # Логіка алкоголю
             alc = getattr(item, "alcohol", 0.0)
-            alc_str = f"\n    🍷 Алкоголь: {alc} ккал" if alc > 0 else ""
+            alc_str = f"\n    🍷 Alcohol: {alc} kcal" if alc > 0 else ""
             
             body = _get(
                 "meal-item-detailed",
@@ -46,7 +47,6 @@ class TelegramFormatter:
             )
             return f"{header}\n\n{body}"
 
-        # Логіка для 2+ продуктів
         header = _get(multi_header_key, locale=locale)
         response_lines = [header, ""]
         
@@ -66,7 +66,7 @@ class TelegramFormatter:
             total_fiber += getattr(item, "fiber", 0.0)
             total_alcohol += getattr(item, "alcohol", 0.0)
 
-        alc_str = f"\n    🍷 Алкоголь: {total_alcohol} ккал (порожні калорії)" if total_alcohol > 0 else ""
+        alc_str = f"\n    🍷 Alcohol: {total_alcohol} kcal (empty calories)" if total_alcohol > 0 else ""
 
         footer = _get(
             "total-per-meal-detailed",
@@ -117,10 +117,12 @@ class TelegramFormatter:
 
 
 class UIBuilder:
+    """Factory for building (text, keyboard) response pairs for meal messages."""
+
     @staticmethod
     def build_success_meal_response(
         result: MealResponseDTO, _get: Translator, locale: str
-    ) -> Tuple[str, InlineKeyboardMarkup]:
+    ) -> tuple[str, InlineKeyboardMarkup]:
         text = TelegramFormatter.format_meal_response(result, _get, locale)
         items_list = [item.model_dump() for item in result.items]
         keyboard = get_edit_meal_keyboard(items_list, _get, locale)
@@ -130,7 +132,7 @@ class UIBuilder:
     @staticmethod
     def build_updated_meal_response(
         updated_meal: MealResponseDTO, _get: Translator, locale: str
-    ) -> Tuple[str, InlineKeyboardMarkup]:
+    ) -> tuple[str, InlineKeyboardMarkup]:
         text = TelegramFormatter.format_updated_meal_response(updated_meal, _get, locale)
         keyboard = get_edit_meal_keyboard(
             [item.model_dump() for item in updated_meal.items],

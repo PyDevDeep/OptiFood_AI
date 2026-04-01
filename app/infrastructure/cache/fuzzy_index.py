@@ -8,32 +8,16 @@ logger = logging.getLogger(__name__)
 
 
 class FuzzyProductIndex(IFuzzyIndex):
-    """
-    In-memory індекс для fuzzy-пошуку продуктів.
-
-    ФІКС: видалено залежність від UnitOfWork.
-    Інфраструктурний клас (кеш) не повинен залежати від іншого
-    інфраструктурного класу (БД). Тепер приймає вже готові дані —
-    витягування з БД виконує Composition Root (worker/tasks.py).
-    """
+    """In-memory fuzzy search index for products backed by rapidfuzz."""
 
     def __init__(self, threshold: float = 85.0):
         self._index: dict[int, str] = {}
         self.threshold = threshold
 
     def load(self, items: list[tuple[int, str]]) -> None:
-        """
-        Завантажує індекс із підготовлених даних.
-
-        Args:
-            items: список пар (product_id, product_name) —
-                   саме той формат, що повертає
-                   ProductRepository.get_top_products_for_cache()
-        """
+        """Populate the index from a list of (product_id, product_name) pairs."""
         self._index = {product_id: name.lower() for product_id, name in items}
-        logger.info(
-            f"Fuzzy Index ініціалізовано. Завантажено {len(self._index)} продуктів."
-        )
+        logger.info(f"Fuzzy index loaded: {len(self._index)} products.")
 
     def search(self, query: str) -> int | None:
         if not self._index:
@@ -43,7 +27,7 @@ class FuzzyProductIndex(IFuzzyIndex):
         match = process.extractOne(clean_query, self._index, scorer=fuzz.WRatio)
 
         if match:
-            matched_string, score, product_id = match
+            _, score, product_id = match
             if score >= self.threshold:
                 return product_id
         return None

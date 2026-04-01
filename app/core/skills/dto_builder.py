@@ -4,13 +4,13 @@ from app.schemas.food import FoodItemDTO, FoodSourceType
 
 
 class FoodItemMapper:
-    """Мапер для трансформації зовнішніх даних у типізований DTO."""
+    """Mapper for transforming external data into typed FoodItemDTO objects."""
 
     @staticmethod
     def apply_parsed_amounts(
-        items: list[FoodItemDTO], parsed_data: dict | None
+        items: list[FoodItemDTO], parsed_data: dict[str, Any] | None
     ) -> None:
-        """Оновлює кількість та одиниці виміру IN-PLACE для DTO об'єктів."""
+        """Update amount and unit fields in-place on each DTO."""
         if not parsed_data:
             return
 
@@ -18,23 +18,17 @@ class FoodItemMapper:
             item.amount = parsed_data["amount"]
             item.unit = parsed_data["unit"]
 
-            if parsed_data["unit"] in ["шт", "штук"] and item.grams_per_unit <= 1.0:
-                item.grams_per_unit = 100.0
-
     @classmethod
     def convert_db_product_to_item(
         cls,
         db_product: Any,
-        parsed_data: Optional[dict] = None,
-        source: FoodSourceType = "rapidfuzz_db",  # <-- Використовуємо правильний тип
+        parsed_data: Optional[dict[str, Any]] = None,
+        source: FoodSourceType = "rapidfuzz_db",
     ) -> FoodItemDTO:
-        """Універсальна трансформація моделі БД у DTO."""
+        """Convert a DB product model to a FoodItemDTO, optionally applying parsed amounts."""
         grams_per_unit = db_product.default_weight or 100.0
         amount = parsed_data.get("amount", 100.0) if parsed_data else 100.0
         unit = parsed_data.get("unit", "г") if parsed_data else "г"
-
-        if unit in ["шт", "штук"] and grams_per_unit <= 1.0:
-            grams_per_unit = 100.0
 
         return FoodItemDTO(
             name=db_product.name,

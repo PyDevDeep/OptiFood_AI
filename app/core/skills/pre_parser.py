@@ -1,19 +1,16 @@
 import re
-from typing import Optional
+from typing import Any, Optional
 
 from app.core.exceptions import DomainError
 from app.core.skills.text_normalizer import normalizer
 
 
 class FoodParserPipeline:
-    """
-    Level 1 AI Pipeline: Багаторівневий конвеєр парсингу тексту.
-    Цілком ізольований від мовного хардкоду.
-    """
+    """Multi-level text parsing pipeline for food input. Locale-agnostic."""
 
     @classmethod
     def preprocess(cls, text: str) -> Optional[str]:
-        if not text or not isinstance(text, str):
+        if not text:
             return None
 
         text = text.lower().strip()
@@ -24,7 +21,7 @@ class FoodParserPipeline:
         return text
 
     @classmethod
-    def regex_parse(cls, text: str, locale: str, rules: dict) -> Optional[dict]:
+    def regex_parse(cls, text: str, locale: str, rules: dict[str, Any]) -> Optional[dict[str, Any]]:
         if len(re.findall(r"\b\d+(?:\.\d+)?\b", text)) > 1 or any(
             w in text for w in rules["complex_words"]
         ):
@@ -82,7 +79,7 @@ class FoodParserPipeline:
 
     @classmethod
     def unit_inference(
-        cls, amount: float, raw_unit: Optional[str], locale: str, rules: dict
+        cls, amount: float, raw_unit: Optional[str], locale: str, rules: dict[str, Any]
     ) -> str:
         if not raw_unit:
             return "шт" if amount <= 15 else "г"
@@ -101,7 +98,7 @@ class FoodParserPipeline:
         return "г"
 
     @classmethod
-    def parse_simple_query(cls, text: str, locale: str, rules: dict) -> Optional[dict]:
+    def parse_simple_query(cls, text: str, locale: str, rules: dict[str, Any]) -> Optional[dict[str, Any]]:
         from app.core.constants import (
             FRACTION_EDGE_CASE_PATTERN,
             SMART_DEFAULT_PIECES_LIMIT,
@@ -124,7 +121,6 @@ class FoodParserPipeline:
         if re.search(FRACTION_EDGE_CASE_PATTERN, clean_text):
             return None
 
-        # ВИКОРИСТОВУЄМО ПАТЕРН З JSON
         if re.search(rules["typo_double_letters_pattern"], clean_text.lower()):
             return None
 
@@ -177,8 +173,7 @@ class FoodParserPipeline:
         }
 
     @classmethod
-    def is_complex_query(cls, text: str, locale: str, rules: dict) -> bool:
-        # Видалено: rules = ParsingRuleLoader.get_rules(locale)
+    def is_complex_query(cls, text: str, locale: str, rules: dict[str, Any]) -> bool:
         return len(re.findall(r"\d+(?:[.,]\d+)?", text)) > 1 or any(
             w in text for w in rules["complex_words"]
         )

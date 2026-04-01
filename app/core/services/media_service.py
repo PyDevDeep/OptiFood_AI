@@ -3,21 +3,11 @@ from app.core.ports.media import IMediaStorage
 
 class MediaService:
     """
-    Тонкий фасад над IMediaStorage.
+    Thin facade over IMediaStorage.
 
-    SINGLETON REMOVED: клас більше не використовує ClassVar/_storage глобальний стан.
-    Замість цього — звичайний інстанс з ін'єкцією через конструктор.
-
-    API-процес: екземпляр створюється у lifespan та передається через
-    dp.workflow_data["media_service"]. Хендлери отримують його як параметр.
-
-    Worker-процес: екземпляр створюється у WORKER_STARTUP та зберігається
-    в модульній змінній _media_service (аналогічно _orchestrator).
-
-    Паралельне тестування: кожен тест створює власний MediaService(MockStorage())
-    без глобального стану — ізоляція повна.
-
-    Не містить жодної інфраструктурної логіки — лише делегування до IMediaStorage.
+    Instance is created in the api lifespan (passed via dp.workflow_data) and in
+    WORKER_STARTUP (stored in module-level _media_service). No global class state —
+    each test can construct MediaService(MockStorage()) in full isolation.
     """
 
     def __init__(self, storage: IMediaStorage) -> None:

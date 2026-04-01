@@ -1,5 +1,5 @@
 import json
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator, cast
 
 from redis.asyncio import Redis
 
@@ -11,28 +11,21 @@ from app.schemas.food import FoodItemDTO
 
 
 class FoodCache(IFoodCache):
-    """Реалізація кешу на базі Redis."""
+    """Redis-backed implementation of the food recognition cache."""
 
-    def __init__(self, redis_client: Redis):
+    def __init__(self, redis_client: Redis) -> None:
         self.redis = redis_client
 
     @staticmethod
     def _build_key(text: str) -> str:
-        # DRY FIX: побудова ключа винесена в єдиний приватний метод.
-        # Раніше ідентична нормалізація `" ".join(text.lower().split())`
-        # дублювалась у get_cached_food та set_cached_food.
-        #
-        # ВАЖЛИВО: TextRecognitionPipeline передає в cache вже нормалізований
-        # search_query (результат normalizer.normalize()). FoodCache не повторює
-        # нормалізацію — він лише будує ключ. Відповідальність за нормалізацію
-        # тексту перед кешуванням залишається на стороні pipeline.
+        """Build a Redis key for the given (already-normalized) query text."""
         return f"food_cache:{text}"
 
     async def get_cached_food(self, text: str) -> list[FoodItemDTO] | None:
         key = self._build_key(text)
         cached_data = await self.redis.get(key)
         if cached_data:
-            raw_items = json.loads(cached_data)
+            raw_items: list[dict[str, Any]] = json.loads(cached_data)
             return [FoodItemDTO(**item) for item in raw_items]
         return None
 
@@ -45,16 +38,14 @@ class FoodCache(IFoodCache):
             if is_negative or not items
             else CACHE_TTL_SUCCESS_SEC
         )
-        serialized_items = [
-            item.model_dump() if hasattr(item, "model_dump") else item for item in items
-        ]
+        serialized_items = [item.model_dump() for item in items]
         await self.redis.setex(key, ttl, json.dumps(serialized_items))
 
 
 class RedisEmbeddingCache(IEmbeddingCache):
-    """Реалізація кешу ембедингів на базі Redis."""
+    """Redis-backed implementation of the embedding cache."""
 
-    def __init__(self, redis_client: Redis):
+    def __init__(self, redis_client: Redis) -> None:
         self.redis = redis_client
 
     async def get_embedding(self, key: str) -> str | None:
@@ -65,58 +56,51 @@ class RedisEmbeddingCache(IEmbeddingCache):
 
 
 class RedisRateLimiter(IRateLimiter):
-    """
-    Інфраструктурна реалізація лімітера.
-    Алгоритм Fixed Window з оптимізацією через pipeline.
-    """
+    """Fixed-window rate limiter backed by a Redis pipeline."""
 
-    def __init__(self, redis_client: Redis):
+    def __init__(self, redis_client: Redis) -> None:
         self.redis = redis_client
 
     async def acquire(self, key: str, limit: int, window_seconds: int) -> bool:
-        async with self.redis.pipeline(transaction=True) as pipe:
+        async with self.redis.pipeline(transaction=True) as pipe:  # type: ignore[misc]
             pipe.incr(key)
-            # nx=True гарантує, що вікно блокування не продовжується при кожній спробі спаму
+            # nx=True ensures the window TTL is anchored to the first request, not extended on each hit
             pipe.expire(key, window_seconds, nx=True)
-            results = await pipe.execute()
-            current_count = results[0]
+            results: list[Any] = await pipe.execute()
+            current_count: int = results[0]
 
         return current_count <= limit
 
 
 class RedisQuotaTracker(IQuotaTracker):
-    """
-    Інфраструктурна реалізація підрахунку бізнес-квот.
-    """
+    """Redis-backed business quota counter."""
 
-    def __init__(self, redis_client: Redis):
+    def __init__(self, redis_client: Redis) -> None:
         self.redis = redis_client
 
     async def increment(self, key: str, ttl_seconds: int) -> int:
-        async with self.redis.pipeline(transaction=True) as pipe:
+        async with self.redis.pipeline(transaction=True) as pipe:  # type: ignore[misc]
             pipe.incr(key)
-            # ВИПРАВЛЕНИЙ БАГ: nx=True фіксує TTL прив'язаним до першого повідомлення за добу,
-            # а не до останнього. Без цього квоти могли ніколи не скидатись.
+            # nx=True anchors TTL to the first request of the day; without it quotas would never reset
             pipe.expire(key, ttl_seconds, nx=True)
-            results = await pipe.execute()
-            return results[0]
+            results: list[Any] = await pipe.execute()
+            return int(results[0])
 
 
 class RedisPubSubSubscriber(IPubSubSubscriber):
-    """Інфраструктурна реалізація підписника через Redis Pub/Sub."""
+    """Redis Pub/Sub implementation of the task-result subscriber."""
 
-    def __init__(self, redis_client: Redis):
+    def __init__(self, redis_client: Redis) -> None:
         self.redis = redis_client
 
-    async def subscribe(self, channel: str) -> AsyncGenerator[dict, None]:
-        pubsub = self.redis.pubsub()
-        await pubsub.subscribe(channel)
+    async def subscribe(self, channel: str) -> AsyncGenerator[dict[str, Any], None]:
+        pubsub = self.redis.pubsub()  # type: ignore[no-untyped-call]
+        await pubsub.subscribe(channel)  # type: ignore[misc]
         try:
-            async for message in pubsub.listen():
-                if message["type"] == "message":
-                    # Парсимо JSON на рівні інфраструктури
-                    yield json.loads(message["data"])
+            async for message in pubsub.listen():  # type: ignore[misc]
+                msg: dict[str, Any] = message  # type: ignore[assignment]
+                if msg["type"] == "message":
+                    yield json.loads(cast(str, msg["data"]))
         finally:
-            # Гарантоване очищення ресурсів
-            await pubsub.unsubscribe(channel)
+            await pubsub.unsubscribe(channel)  # type: ignore[misc]
             await pubsub.close()

@@ -13,9 +13,9 @@ router = Router()
 
 @router.errors()
 async def global_error_handler(event: types.ErrorEvent):
-    """Логує помилки, які сталися під час обробки хендлерів."""
+    """Log errors that occurred during handler processing."""
     logger.error(
-        f"Помилка при обробці апдейту {event.update.update_id}: {event.exception}"
+        f"Error processing update {event.update.update_id}: {event.exception}"
     )
     logger.error(traceback.format_exc())
 
@@ -27,18 +27,17 @@ async def global_error_handler(event: types.ErrorEvent):
 
         if i18n:
             try:
-                # Намагаємось перекласти
                 error_msg = i18n.get("error-internal-error")
             except Exception as i18n_error:
-                # Якщо впав сам i18n (наприклад, KeyError: 'en') - фолбек
+                # i18n itself failed (e.g. KeyError: 'en') — use a plain fallback
                 logger.error(
-                    f"КРИТИЧНА ПОМИЛКА: I18nContext впав при обробці помилки: {i18n_error}"
+                    f"CRITICAL: I18nContext failed while handling error: {i18n_error}"
                 )
                 error_msg = "⚙️ Internal error. Please try again later."
         else:
             logger.error(
-                "КРИТИЧНА ПОМИЛКА: I18nContext відсутній у global_error_handler. "
-                "Можливо, I18nMiddleware не зареєстровано або впало при старті."
+                "CRITICAL: I18nContext missing in global_error_handler. "
+                "I18nMiddleware may not be registered or failed at startup."
             )
             error_msg = "⚙️ Internal error. Please try again later."
 

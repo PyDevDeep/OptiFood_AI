@@ -4,23 +4,19 @@ from logging.handlers import RotatingFileHandler
 from app.config import settings 
 
 def configure_logging(process_type: str = "api"):
-    """
-    process_type: 'api' для FastAPI/Uvicorn, 'worker' для Taskiq
-    """
+    """Configure root logger for the given process type ('api' or 'worker')."""
     log_dir = "/app/logs"
-    
-    # Це лише створює папку, якщо її немає. Від кривих Docker-прав це НЕ ВРЯТУЄ.
+
+    # Creates the directory only if absent; does not fix Docker permission issues.
     os.makedirs(log_dir, exist_ok=True)
 
     log_filename = f"{log_dir}/optifood.log" if process_type == "api" else f"{log_dir}/worker.log"
     log_level = getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO)
 
-    # Базове налаштування формату
     log_formatter = logging.Formatter(
         "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
 
-    # Хендлери
     file_handler = RotatingFileHandler(
         log_filename,
         maxBytes=5 * 1024 * 1024,
@@ -32,14 +28,13 @@ def configure_logging(process_type: str = "api"):
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(log_formatter)
 
-    # Очищення root логера та додавання наших хендлерів
     root_logger = logging.getLogger()
     root_logger.setLevel(log_level)
     root_logger.handlers.clear()
     root_logger.addHandler(file_handler)
     root_logger.addHandler(console_handler)
 
-    # ПРИМУСОВЕ ПЕРЕХОПЛЕННЯ ВНУТРІШНІХ ЛОГЕРІВ
+    # Force-intercept internal framework loggers
     loggers_to_intercept = []
     if process_type == "api":
         loggers_to_intercept = ["uvicorn", "uvicorn.error", "uvicorn.access", "fastapi"]
@@ -49,9 +44,9 @@ def configure_logging(process_type: str = "api"):
     for logger_name in loggers_to_intercept:
         target_logger = logging.getLogger(logger_name)
         target_logger.handlers = [file_handler, console_handler]
-        target_logger.propagate = False # Блокуємо передачу в root, щоб не двоїло логи
+        target_logger.propagate = False  # Prevent double-logging via root
 
-    # Приглушення стороннього шуму
+    # Suppress noisy third-party loggers
     noisy_loggers = {
         "urllib3": logging.WARNING,
         "httpcore": logging.INFO,
@@ -59,7 +54,7 @@ def configure_logging(process_type: str = "api"):
         "openai": logging.INFO,
         "aiogram": logging.INFO,
         "sentry_sdk": logging.WARNING,
-        "taskiq.worker": logging.INFO # Прибираємо спам від самого воркера, якщо треба
+        "taskiq.worker": logging.INFO,
     }
 
     for logger_name, level in noisy_loggers.items():

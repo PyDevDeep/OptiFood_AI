@@ -1,11 +1,3 @@
-"""
-app/infrastructure/database/repositories/meal_repository.py — Оновлена версія
-
-Зміни:
-1. get_item_and_product_data тепер повертає user_id через JOIN з Meal
-   Це дозволяє MealService перевіряти ownership без додаткового запиту
-"""
-
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, select, update
@@ -17,10 +9,7 @@ from app.schemas.food import ItemUpdateContextDTO, MacrosDeltaDTO, MealCreateDTO
 
 
 class MealRepository:
-    """
-    Ізольований шар доступу до даних (Data Access Layer).
-    Ініціалізується через UnitOfWork. Жодних комітів.
-    """
+    """Data access layer for meals and meal items. Initialized via UnitOfWork; never commits."""
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -28,46 +17,38 @@ class MealRepository:
     async def get_item_and_product_data(
         self, item_id: int
     ) -> ItemUpdateContextDTO | None:
-        """
-        Завантажує контекст MealItem для оновлення/видалення.
-
-        FIX: Додано JOIN з Meal для отримання user_id.
-        Це дозволяє перевіряти ownership в сервісі без додаткового запиту.
-
-        Returns:
-            ItemUpdateContextDTO з user_id для IDOR-перевірки, або None якщо item не існує
-        """
+        """Load MealItem context including user_id (via Meal JOIN) for ownership checks."""
         stmt = (
             select(MealItem, Product, Meal.user_id)
             .join(Product, MealItem.product_id == Product.id)
-            .join(Meal, MealItem.meal_id == Meal.id)  # NEW: JOIN для user_id
+            .join(Meal, MealItem.meal_id == Meal.id)
             .where(MealItem.id == item_id)
         )
         row = (await self.session.execute(stmt)).first()
         if not row:
             return None
 
-        meal_item, product, user_id = row  # NEW: розпаковуємо user_id
+        meal_item, product, user_id = row
         return ItemUpdateContextDTO(
             meal_id=meal_item.meal_id,
-            user_id=user_id,  # NEW: передаємо user_id
+            user_id=user_id,
             food_name=meal_item.food_name,
             old_cal=meal_item.calculated_calories,
             old_prot=meal_item.calculated_protein,
             old_fat=meal_item.calculated_fat,
             old_carb=meal_item.calculated_carbs,
-            old_fiber=getattr(meal_item, "calculated_fiber", 0.0),
-            old_alcohol=getattr(meal_item, "calculated_alcohol", 0.0),
+            old_fiber=meal_item.calculated_fiber,
+            old_alcohol=meal_item.calculated_alcohol,
             product_cal=product.calories_per_100g,
             product_prot=product.protein_per_100g,
             product_fat=product.fat_per_100g,
             product_carb=product.carbs_per_100g,
-            product_fiber=getattr(product, "fiber_per_100g", 0.0),
-            product_alcohol=getattr(product, "alcohol_per_100g", 0.0),
+            product_fiber=product.fiber_per_100g,
+            product_alcohol=product.alcohol_per_100g,
         )
 
     async def apply_weight_update(
-        self, item_id: int, meal_id: int, new_item_macros: dict, deltas: MacrosDeltaDTO
+        self, item_id: int, meal_id: int, new_item_macros: dict[str, float], deltas: MacrosDeltaDTO
     ) -> None:
         await self.session.execute(
             update(MealItem)
@@ -91,30 +72,22 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein + deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat + deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
-                total_fiber=func.greatest(
-                    0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber
-                ),
-                total_alcohol=func.greatest(
-                    0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol
-                ),
+                total_fiber=func.greatest(0.0, Meal.total_fiber + deltas.fiber),
+                total_alcohol=func.greatest(0.0, Meal.total_alcohol + deltas.alcohol),
             )
         )
 
     async def get_period_totals(
         self, internal_user_id: int, start_utc: datetime, end_utc: datetime
-    ) -> dict:
+    ) -> dict[str, float]:
         stmt = (
             select(
                 func.sum(Meal.total_calories).label("cal"),
                 func.sum(Meal.total_protein).label("prot"),
                 func.sum(Meal.total_fat).label("fat"),
                 func.sum(Meal.total_carbs).label("carb"),
-                func.sum(func.coalesce(getattr(Meal, "total_fiber", 0.0), 0.0)).label(
-                    "fiber"
-                ),
-                func.sum(func.coalesce(getattr(Meal, "total_alcohol", 0.0), 0.0)).label(
-                    "alcohol"
-                ),
+                func.sum(func.coalesce(Meal.total_fiber, 0.0)).label("fiber"),
+                func.sum(func.coalesce(Meal.total_alcohol, 0.0)).label("alcohol"),
             )
             .where(Meal.user_id == internal_user_id)
             .where(Meal.date >= start_utc)
@@ -123,15 +96,15 @@ class MealRepository:
         row = (await self.session.execute(stmt)).first()
 
         if not row or row.cal is None:
-            return {"cal": 0, "prot": 0, "fat": 0, "carb": 0, "fiber": 0, "alcohol": 0}
+            return {"cal": 0.0, "prot": 0.0, "fat": 0.0, "carb": 0.0, "fiber": 0.0, "alcohol": 0.0}
 
         return {
-            "cal": round(row.cal, 1),
-            "prot": round(row.prot, 1),
-            "fat": round(row.fat, 1),
-            "carb": round(row.carb, 1),
-            "fiber": round(row.fiber or 0.0, 1),
-            "alcohol": round(row.alcohol or 0.0, 1),
+            "cal": round(float(row.cal), 1),
+            "prot": round(float(row.prot), 1),
+            "fat": round(float(row.fat), 1),
+            "carb": round(float(row.carb), 1),
+            "fiber": round(float(row.fiber or 0.0), 1),
+            "alcohol": round(float(row.alcohol or 0.0), 1),
         }
 
     async def create_meal_with_items(self, meal_dto: MealCreateDTO) -> Meal:
@@ -170,18 +143,12 @@ class MealRepository:
 
         created_meal = await self.get_full_meal(new_meal.id)
         if not created_meal:
-            # Якщо база підтвердила flush, але не може знайти запис - це інфраструктурний збій
             raise RuntimeError("Internal DB error: Created meal not found")
 
         return created_meal
 
     async def get_full_meal(self, meal_id: int) -> Meal | None:
-        """
-        Завантажує Meal з усіма items.
-
-        FIX: Повертає None замість викидання NoResultFound,
-        щоб сервіс міг обробити відсутній meal gracefully.
-        """
+        """Load a Meal with all its items eagerly, or return None if not found."""
         stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
@@ -198,12 +165,8 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein - deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat - deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs - deltas.carb),
-                total_fiber=func.greatest(
-                    0.0, getattr(Meal, "total_fiber", 0.0) - deltas.fiber
-                ),
-                total_alcohol=func.greatest(
-                    0.0, getattr(Meal, "total_alcohol", 0.0) - deltas.alcohol
-                ),
+                total_fiber=func.greatest(0.0, Meal.total_fiber - deltas.fiber),
+                total_alcohol=func.greatest(0.0, Meal.total_alcohol - deltas.alcohol),
             )
         )
 
@@ -220,7 +183,7 @@ class MealRepository:
         item_id: int,
         new_product_id: int | None,
         new_food_name: str,
-        new_macros: dict,
+        new_macros: dict[str, float],
         deltas: MacrosDeltaDTO,
         meal_id: int,
     ) -> None:
@@ -248,19 +211,15 @@ class MealRepository:
                 total_protein=func.greatest(0.0, Meal.total_protein + deltas.prot),
                 total_fat=func.greatest(0.0, Meal.total_fat + deltas.fat),
                 total_carbs=func.greatest(0.0, Meal.total_carbs + deltas.carb),
-                total_fiber=func.greatest(
-                    0.0, getattr(Meal, "total_fiber", 0.0) + deltas.fiber
-                ),
-                total_alcohol=func.greatest(
-                    0.0, getattr(Meal, "total_alcohol", 0.0) + deltas.alcohol
-                ),
+                total_fiber=func.greatest(0.0, Meal.total_fiber + deltas.fiber),
+                total_alcohol=func.greatest(0.0, Meal.total_alcohol + deltas.alcohol),
             )
         )
 
     async def get_daily_items(
         self, internal_user_id: int, start_utc: datetime, end_utc: datetime
     ) -> list[MealItem]:
-        """Витягує всі записи продуктів за вказаний проміжок часу для дашборду."""
+        """Fetch all meal items for the given time range, ordered by meal date."""
         stmt = (
             select(MealItem)
             .join(Meal, MealItem.meal_id == Meal.id)
@@ -274,7 +233,7 @@ class MealRepository:
     async def count_active_days(
         self, internal_user_id: int, start_utc: datetime, end_utc: datetime
     ) -> int:
-        """Повертає кількість унікальних дат, коли користувач мав записи їжі."""
+        """Return the number of distinct dates on which the user logged meals."""
         stmt = (
             select(func.count(func.distinct(func.date(Meal.date))))
             .where(Meal.user_id == internal_user_id)

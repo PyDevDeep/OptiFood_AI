@@ -1,28 +1,25 @@
 from abc import ABC, abstractmethod
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator
 
 
 class ITaskQueue(ABC):
     """
-    Абстрактний контракт для роботи з фоновими чергами.
-    Ядро не знає, чи це TaskIQ, чи Celery, чи AWS SQS.
+    Abstract contract for background task queues (TaskIQ, Celery, SQS, etc.).
 
-    SEMANTIC FIX: параметр перейменовано з user_id на telegram_id.
+    All methods accept telegram_id rather than an internal DB PK:
+    tasks are a transport layer between the API and worker processes and carry
+    only Telegram identifiers. The worker resolves the internal user ID itself
+    via uow.users.get_by_telegram_id() before writing to the DB.
 
-    Причина: таски є транспортним шаром між api-процесом та worker-процесом.
-    Вони не знають про внутрішні PK БД — лише про Telegram-ідентифікатори.
-    Worker сам резолвить internal_user_id через uow.users.get_by_telegram_id()
-    безпосередньо перед записом у БД.
-
-    Це усуває баг: StorageKey для FSM вимагає telegram_id, але раніше
-    отримував internal DB id (наприклад 1 замість 289982178), через що
-    натискання кнопки після штрихкоду не оброблялося (Update is not handled).
+    This fixes the FSM StorageKey bug where passing internal_id (e.g. 1) instead
+    of telegram_id (e.g. 289982178) caused barcode callbacks to go unhandled.
     """
 
     @abstractmethod
     async def submit_text_task(
         self, text: str, telegram_id: int, language: str, chat_id: int, message_id: int
     ) -> None:
+        """Enqueue a text-based food recognition task."""
         pass
 
     @abstractmethod
@@ -34,6 +31,7 @@ class ITaskQueue(ABC):
         chat_id: int,
         message_id: int,
     ) -> None:
+        """Enqueue an image-based food recognition task."""
         pass
 
     @abstractmethod
@@ -45,6 +43,7 @@ class ITaskQueue(ABC):
         chat_id: int,
         message_id: int,
     ) -> None:
+        """Enqueue a voice transcription + food recognition task."""
         pass
 
     @abstractmethod
@@ -57,13 +56,14 @@ class ITaskQueue(ABC):
         chat_id: int,
         message_id: int,
     ) -> None:
+        """Enqueue a task to replace a meal item with re-recognized product data."""
         pass
 
 
 class IPubSubSubscriber(ABC):
-    """Абстрактний порт для прослуховування доменних подій від воркера."""
+    """Abstract port for listening to domain events published by the worker."""
 
     @abstractmethod
-    async def subscribe(self, channel: str) -> AsyncGenerator[dict, None]:
-        """Підписується на канал та асинхронно генерує розпарсені payload-словники."""
-        yield {}  # КРИТИЧНО: замість pass, щоб Pylance розпізнав це як генератор
+    async def subscribe(self, channel: str) -> AsyncGenerator[dict[str, Any], None]:
+        """Subscribe to a channel and yield parsed payload dicts asynchronously."""
+        yield {}  # yield instead of pass so Pylance recognises this as a generator

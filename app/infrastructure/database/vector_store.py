@@ -10,6 +10,8 @@ logger = logging.getLogger(__name__)
 
 
 class PineconeVectorStore(IVectorStore):
+    """Pinecone-backed vector store for food embedding search and upsert."""
+
     def __init__(self, http_client: httpx.AsyncClient, api_key: str, index_host: str):
         self.client = http_client
         self.api_key = api_key
@@ -21,15 +23,15 @@ class PineconeVectorStore(IVectorStore):
         clean_query = search_query.strip().lower()
         vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
 
-        metadata = {
+        metadata: dict[str, object] = {
             "name": item.name or clean_query,
             "brand": item.brand or "AI_Generated",
             "calories_per_100g": float(item.calories_per_100g),
             "protein_per_100g": float(item.protein_per_100g),
             "fat_per_100g": float(item.fat_per_100g),
             "carbs_per_100g": float(item.carbs_per_100g),
-            "fiber_per_100g": float(item.fiber_per_100g),    # <--- ДОДАНО
-            "alcohol_per_100g": float(item.alcohol_per_100g), # <--- ДОДАНО
+            "fiber_per_100g": float(item.fiber_per_100g),
+            "alcohol_per_100g": float(item.alcohol_per_100g),
             "default_weight": float(item.grams_per_unit),
             "source": item.source,
         }
@@ -43,7 +45,7 @@ class PineconeVectorStore(IVectorStore):
 
         url = f"https://{self.index_host}/query"
         headers = {"Api-Key": self.api_key}
-        payload = {"vector": query_embedding, "topK": top_k, "includeMetadata": True}
+        payload: dict[str, object] = {"vector": query_embedding, "topK": top_k, "includeMetadata": True}
 
         try:
             response = await self.client.post(url, headers=headers, json=payload)
@@ -69,9 +71,7 @@ class PineconeVectorStore(IVectorStore):
 
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 429:
-                logger.error(
-                    "🚨 PINECONE RATE LIMIT (429): Перевищено квоту пошуку! Зменш навантаження."
-                )
+                logger.error("Pinecone rate limit (429): search quota exceeded.")
             else:
                 logger.error(
                     f"Pinecone HTTP Status Error: {e.response.status_code} - {e}"
@@ -82,7 +82,7 @@ class PineconeVectorStore(IVectorStore):
         return None
 
     async def _upsert_food(
-        self, vector_id: str, embedding: list[float], metadata: dict
+        self, vector_id: str, embedding: list[float], metadata: dict[str, object]
     ) -> bool:
         if not self.api_key:
             return False
@@ -90,12 +90,12 @@ class PineconeVectorStore(IVectorStore):
         url = f"https://{self.index_host}/vectors/upsert"
         headers = {"Api-Key": self.api_key}
 
-        clean_metadata = {
+        clean_metadata: dict[str, float | str] = {
             k: float(v) if isinstance(v, (int, float)) else str(v)
             for k, v in metadata.items()
             if v is not None
         }
-        payload = {
+        payload: dict[str, object] = {
             "vectors": [
                 {"id": vector_id, "values": embedding, "metadata": clean_metadata}
             ]
@@ -105,9 +105,6 @@ class PineconeVectorStore(IVectorStore):
             response = await self.client.post(url, headers=headers, json=payload)
             response.raise_for_status()
 
-            # ФІКС: Pinecone Upsert повертає {"upsertedCount": N}, а не {"matches": [...]}.
-            # Оригінал намагався читати matches[0]["score"] — поле якого не існує,
-            # через що метод завжди повертав False і нові продукти не зберігались у Pinecone.
             upserted_count = response.json().get("upsertedCount", 0)
             if upserted_count > 0:
                 logger.debug(f"Pinecone upsert success: id={vector_id}")
@@ -120,9 +117,7 @@ class PineconeVectorStore(IVectorStore):
 
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 429:
-                logger.error(
-                    "🚨 PINECONE RATE LIMIT (429): Перевищено квоту запису! Зменш навантаження."
-                )
+                logger.error("Pinecone rate limit (429): upsert quota exceeded.")
             else:
                 logger.error(
                     f"Pinecone Upsert HTTP Status Error: {e.response.status_code} - {e}"

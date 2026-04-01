@@ -11,17 +11,11 @@ from app.infrastructure.database.repositories.user_repository import UserReposit
 
 class UnitOfWork(IUnitOfWork):
     """
-    Конкретна реалізація порту IUnitOfWork на базі SQLAlchemy AsyncSession.
+    SQLAlchemy AsyncSession implementation of IUnitOfWork.
 
-    Керує транзакціями та інкапсулює доступ до бази даних.
-    Репозиторії ініціалізуються при вході в контекстний менеджер та
-    прив'язуються до єдиної сесії — це гарантує атомарність всіх операцій
-    в рамках одного UoW-блоку.
-
-    Правила:
-      - Репозиторії виконують лише flush, ніколи commit.
-      - Commit/rollback — виключна відповідальність UoW.
-      - session.close() викликається гарантовано у finally-блоці.
+    Repositories are bound to a single session on context entry, guaranteeing
+    atomicity. Only UnitOfWork commits or rolls back; repositories only flush.
+    session.close() is always called in the finally block.
     """
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]):
@@ -50,7 +44,6 @@ class UnitOfWork(IUnitOfWork):
                     await self.rollback()
                     raise
         finally:
-            # Виконується гарантовано за будь-яких умов
             await self.session.close()
 
     async def commit(self) -> None:

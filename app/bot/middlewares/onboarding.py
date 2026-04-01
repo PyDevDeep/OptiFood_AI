@@ -8,19 +8,18 @@ from app.schemas.user import UserDTO
 
 
 class OnboardingMiddleware(BaseMiddleware):
-    """
-    Глобальний Gatekeeper. Блокує будь-яку взаємодію з ботом, 
-    поки користувач не обере мову в системі.
-    """
+    """Global gatekeeper — blocks all interactions until the user selects a language."""
+
     async def __call__(
         self,
         handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
         event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
+        """Pass through if language is set; otherwise prompt the user to select one."""
         user: UserDTO | None = data.get("user")
 
-        # Якщо юзера немає або мова вже обрана — Gatekeeper пропускає запит
+        # No user or language already chosen — let the request through
         if not user or user.language_code:
             return await handler(event, data)
 
@@ -30,7 +29,7 @@ class OnboardingMiddleware(BaseMiddleware):
         if is_start_cmd or is_lang_cb:
             return await handler(event, data)
 
-        # Блокуємо будь-які інші дії
+        # Block any other actions
         prompt = "🌍 Please select your language / Будь ласка, оберіть мову:"
         markup = get_language_keyboard()
 

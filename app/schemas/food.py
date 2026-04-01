@@ -1,10 +1,3 @@
-"""
-app/schemas/food.py — Оновлена версія
-
-Зміни:
-1. Додано user_id до ItemUpdateContextDTO для IDOR-перевірки без додаткового запиту
-"""
-
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -47,9 +40,14 @@ class FoodItemDTO(BaseModel):
 
     source: FoodSourceType
 
-    @field_validator("name", "brand")
+    @field_validator("name")
     @classmethod
-    def sanitize_strings(cls, v: Optional[str]) -> Optional[str]:
+    def sanitize_name(cls, v: str) -> str:
+        return v.strip() or v
+
+    @field_validator("brand")
+    @classmethod
+    def sanitize_brand(cls, v: Optional[str]) -> Optional[str]:
         if v is not None:
             return v.strip() or None
         return v
@@ -102,24 +100,19 @@ class OrchestratorResult(BaseModel):
     barcode_found: bool = False
     barcode: Optional[str] = None
     product: Optional[FoodItemDTO] = None
-    items: list[FoodItemDTO] = Field(default_factory=list)
+    items: list[FoodItemDTO] = Field(default_factory=lambda: [])
 
     model_config = {"frozen": True}
 
 
 class ItemUpdateContextDTO(BaseModel):
-    """
-    Контекст для оновлення MealItem.
-
-    FIX: Додано user_id для IDOR-перевірки без додаткового запиту до БД.
-    Репозиторій тепер повертає user_id разом з іншими даними через JOIN.
-    """
+    """Context for updating or deleting a MealItem, including ownership data for IDOR checks."""
 
     meal_id: int
-    user_id: int  # NEW: для перевірки ownership
+    user_id: int
     food_name: str
 
-    # Старі значення порції
+    # Previous portion values
     old_cal: float
     old_prot: float
     old_fat: float
@@ -127,7 +120,7 @@ class ItemUpdateContextDTO(BaseModel):
     old_fiber: float = 0.0
     old_alcohol: float = 0.0
 
-    # Еталонні значення продукту на 100г
+    # Reference product values per 100 g
     product_cal: float
     product_prot: float
     product_fat: float

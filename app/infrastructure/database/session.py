@@ -6,10 +6,8 @@ engine = create_async_engine(
     settings.database_url,
     echo=False,
     pool_pre_ping=True,
-    # ФІКС: явні параметри пулу замість дефолтних (pool_size=5 без overflow).
-    # Значення керуються через .env — різні для api та worker процесів.
-    # pool_recycle запобігає накопиченню "мертвих" з'єднань, які Postgres
-    # або PgBouncer скидають після idle timeout (зазвичай 10–30 хв).
+    # Explicit pool params controlled via .env (different values for api vs worker).
+    # pool_recycle prevents stale connections dropped by Postgres/PgBouncer after idle timeout.
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_recycle=settings.DB_POOL_RECYCLE,

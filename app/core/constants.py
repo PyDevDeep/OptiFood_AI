@@ -1,6 +1,5 @@
 import inspect
 
-# Системний промпт для розпізнавання тексту
 NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
     Analyze food text and return ONLY a JSON object with "items".
     
@@ -16,6 +15,10 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
     7. Language (CRITICAL): The `name` field MUST be in the language for locale '{user_language}'.
     8. Gibberish Guard (CRITICAL): If the input is random characters, gibberish, or clearly not food-related,
        return EXACTLY: {{"items": []}}. DO NOT hallucinate food items from non-food text
+    9. grams_per_unit (CRITICAL for 'шт'/'pcs' unit): When unit is piece-based ('шт', 'pcs', 'штук'),
+       `grams_per_unit` MUST be the realistic weight of ONE piece in grams.
+       Examples: candy ≈ 10g, cookie ≈ 15g, egg ≈ 60g, apple ≈ 180g.
+       NEVER set grams_per_unit=1.0 for real food items with piece-based units.
     
     Structure:
     {{
@@ -39,7 +42,6 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
     Input: "{text}"
 """)
 
-# Системний промпт для розпізнавання зображень
 NUTRITION_VISION_PROMPT = inspect.cleandoc("""
     You are an expert nutritionist and computer vision specialist. Analyze the image, identify ALL food items, and provide their nutritional value.
     
@@ -159,12 +161,8 @@ OUTPUT: {{
 }}
 """
 
-# Example of integration in your Python project:
-# formatted_prompt = NUTRITION_MENTOR_PROMPT.format(user_language="uk-UA")
-# response = llm.invoke(formatted_prompt + f"\n\nDATA: {user_data_json}")
-
 # ==========================================
-# 1. RATE LIMITS ТА КВОТИ (User Management)
+# 1. RATE LIMITS AND QUOTAS (User Management)
 # ==========================================
 ANTI_SPAM_RATE_LIMIT = 2.0
 
@@ -175,7 +173,7 @@ FREE_TIER_QUOTAS = {
 }
 
 # ==========================================
-# 2. ТАСКИ ТА КЕШУВАННЯ (Infrastructure)
+# 2. TASKS AND CACHING (Infrastructure)
 # ==========================================
 CACHE_TTL_SUCCESS_SEC = 86400
 CACHE_TTL_NEGATIVE_SEC = 950
@@ -185,7 +183,7 @@ TASK_TIMEOUT_PHOTO = 60
 TASK_TIMEOUT_VOICE = 60
 
 # ==========================================
-# 3. БАЗА ДАНИХ ТА ВАЛІДАЦІЯ (DB Constraints)
+# 3. DATABASE AND VALIDATION (DB Constraints)
 # ==========================================
 MAX_FOOD_NAME_LENGTH = 250
 MAX_BRAND_NAME_LENGTH = 95
@@ -193,39 +191,39 @@ MAX_BRAND_NAME_LENGTH = 95
 MIN_CALORIE_GOAL = 500
 MAX_CALORIE_GOAL = 20000
 
-# Рівень 5: мінімальна довжина назви продукту для guard clause у sanitize_dto
-# Назви коротші за 2 символи — майже завжди сміття або помилка LLM
+# Minimum product name length for the guard clause in sanitize_dto.
+# Names shorter than 2 characters are almost always garbage or an LLM error.
 MIN_FOOD_NAME_LENGTH = 2
 
 # ==========================================
-# 4. ПАРСИНГ ТА NLP (Logic & Patterns)
+# 4. PARSING AND NLP (Logic & Patterns)
 # ==========================================
 SMART_DEFAULT_PIECES_LIMIT = 15.0
 FRACTION_EDGE_CASE_PATTERN = r"(?<!\d)[.,]\d+"
 
 # ==========================================
-# 5. ОДИНИЦІ ВИМІРУ ТА ПОРЦІЇ (Localization)
+# 5. UNITS AND PORTIONS (Localization)
 # ==========================================
 STANDARD_METRIC_UNITS = {"г", "гр", "грам", "g", "мл", "ml"}
 
 # ==========================================
-# 6. БІОФІЗИЧНІ ЛІМІТИ (Anti-Hallucination)
+# 6. BIOPHYSICAL LIMITS (Anti-Hallucination)
 # ==========================================
-# Фізична межа: сума всіх макронутрієнтів (включаючи клітковину та алкоголь)
-# не може перевищувати 100г на 100г продукту (з допуском 5г на воду/мінерали)
+# Physical ceiling: sum of all macronutrients (incl. fiber and alcohol)
+# cannot exceed 100g per 100g of product (5g margin for water/minerals).
 MAX_MACROS_SUM_PER_100G = 105.0
 MAX_CALORIES_PER_100G = 950.0
 
-# Коефіцієнти Атватера — повна таблиця для детермінованого розрахунку
-# protein: 4 ккал/г
-# fat: 9 ккал/г
-# carbs (net, без клітковини): 4 ккал/г
-# fiber: 2 ккал/г (частково ферментується мікробіотою, загальноприйнятий коефіцієнт)
-# alcohol: 7 ккал/г (етанол, стандарт USDA/WHO)
+# Atwater factors — full table for deterministic calorie recalculation.
+# protein: 4 kcal/g
+# fat: 9 kcal/g
+# carbs (net, excl. fiber): 4 kcal/g
+# fiber: 2 kcal/g (partially fermented by gut microbiota; accepted coefficient)
+# alcohol: 7 kcal/g (ethanol, USDA/WHO standard)
 ATWATER_MULTIPLIERS = {
     "protein": 4.0,
     "fat": 9.0,
-    "carbs": 4.0,  # застосовується до net carbs (carbs - fiber)
+    "carbs": 4.0,  # applied to net carbs (carbs - fiber)
     "fiber": 2.0,
     "alcohol": 7.0,
 }

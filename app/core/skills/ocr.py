@@ -1,5 +1,4 @@
 import logging
-from typing import Optional
 
 from pydantic import ValidationError
 
@@ -18,39 +17,26 @@ async def analyze_food_image(
     vowels: str = "",
     min_name_length: int = 2,
 ) -> list[FoodItemDTO] | None:
-    """
-    Аналіз фото через єдиний AIService із захистом від галюцинацій.
-
-    ФІКС 1: source="openai_vision" (було "openai_text" — copy-paste bug).
-    ФІКС 2: замість hard-drop при провалі Atwater — делегуємо до
-             NutritionCalculator.sanitize_dto, який застосовує soft fix
-             (перераховує calories_per_100g) і відкидає лише фізично
-             неможливі продукти. Поведінка тепер ідентична text pipeline.
-    """
+    """Send an image to the vision LLM, validate each item, and return sanitized FoodItemDTOs."""
     prompt = NUTRITION_VISION_PROMPT.format(user_language=user_language)
 
     data = await AIService.analyze_image(prompt=prompt, image_bytes=image_bytes)
     if not data or not data.get("items"):
         return None
 
-    valid_items = []
+    valid_items: list[FoodItemDTO] = []
     for item in data["items"]:
         try:
-            # 1. Жорстка типізація
-            dto = FoodItemDTO(
-                **item, source="openai_vision"
-            )  # ФІКС: було "openai_text"
-
-            # 2. Антигалюцинатор — ідентична поведінка з text pipeline
+            dto = FoodItemDTO(**item, source="openai_vision")
             sanitized = NutritionCalculator.sanitize_dto(dto, vowels, min_name_length)
             if sanitized is None:
-                continue  # фізичні межі порушено — відкидаємо
+                continue  # physical limits violated — discard
 
             valid_items.append(sanitized)
 
         except ValidationError:
             logger.error(
-                f"❌ Pydantic Validation Error in Vision item '{item.get('name', 'Unknown')}'"
+                f"Pydantic validation error in Vision item '{item.get('name', 'Unknown')}'"
             )
             continue
 

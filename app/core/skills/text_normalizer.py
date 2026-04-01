@@ -1,16 +1,16 @@
 import re
 
-import nltk
-import pymorphy3
-from nltk.stem import WordNetLemmatizer
+import nltk  # type: ignore[import-untyped]
+import pymorphy3  # type: ignore[import-untyped]
+from nltk.stem import WordNetLemmatizer  # type: ignore[import-untyped]
 
 from app.config import settings
 
 
 class TextNormalizer:
     """
-    Відповідає за лематизацію (зведення слів до початкової форми).
-    Використовує ліниве завантаження (Lazy Loading) словників, щоб не блокувати Event Loop при старті.
+    Lemmatizer (word normalization to base form).
+    Uses lazy loading so dictionaries don't block the event loop at startup.
     """
 
     def __init__(self):
@@ -19,41 +19,39 @@ class TextNormalizer:
         self._nltk_downloaded = False
 
     def _get_morph_uk(self) -> pymorphy3.MorphAnalyzer:
-        """Лінива ініціалізація українського аналізатора."""
+        """Lazily initialize the Ukrainian morphological analyzer."""
         if self._morph_uk is None:
             self._morph_uk = pymorphy3.MorphAnalyzer(lang="uk")
         return self._morph_uk
 
     def _get_lemmatizer_en(self) -> WordNetLemmatizer:
-        """Лінива ініціалізація англійського лематизатора та завантаження NLTK."""
-        """Лінива ініціалізація без завантаження в рантаймі."""
+        """Lazily initialize the English lemmatizer without downloading at runtime."""
         if self._lemmatizer_en is None:
             self._lemmatizer_en = WordNetLemmatizer()
         return self._lemmatizer_en
 
     def normalize(self, text: str, locale: str = settings.DEFAULT_LOCALE) -> str:
-        """Нормалізує текст відповідно до вказаної мови (locale)."""
+        """Normalize text according to the given locale."""
         words = text.lower().split()
-        normalized_words = []
+        normalized_words: list[str] = []
 
         for word in words:
-            # Очищаємо від пунктуації перед лематизацією
+            # Strip punctuation before lemmatization
             clean_word = re.sub(r"[^\w\s]", "", word)
             if not clean_word:
                 continue
 
-            # Логіка нормалізації залежить від переданої локалі
             if locale == "uk":
                 parsed = self._get_morph_uk().parse(clean_word)[0]
                 normalized_words.append(parsed.normal_form)
             elif locale == "en":
                 normalized_words.append(self._get_lemmatizer_en().lemmatize(clean_word))
             else:
-                # Fallback для інших мов: просто залишаємо очищене слово
+                # Fallback for other locales: use the cleaned word as-is
                 normalized_words.append(clean_word)
 
         return " ".join(normalized_words)
 
 
-# Створюємо єдиний (синглтон) екземпляр нормалізатора
+# Module-level singleton
 normalizer = TextNormalizer()

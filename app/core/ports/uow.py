@@ -13,25 +13,27 @@ if TYPE_CHECKING:
 
 class IUnitOfWork(ABC):
     """
-    Абстрактний порт для патерну Unit of Work.
+    Abstract port for the Unit of Work pattern.
 
-    Визначає контракт транзакційного контексту для Application шару.
-    Конкретна реалізація (UnitOfWork) знаходиться в infrastructure/database/uow.py.
+    Defines the transactional context contract for the Application layer.
+    Concrete implementation (UnitOfWork) lives in infrastructure/database/uow.py.
 
-    Завдяки цьому порту:
-      - Application Services залежать від абстракції, а не від SQLAlchemy/asyncpg.
-      - UoW можна замінити мок-об'єктом у юніт-тестах без підняття БД.
-      - Заміна SQLAlchemy на будь-який інший ORM не зачіпає жодного рядка в core/.
+    Benefits:
+      - Application services depend on this abstraction, not on SQLAlchemy/asyncpg.
+      - Can be replaced with a mock in unit tests without starting a real DB.
+      - Swapping SQLAlchemy for another ORM requires no changes in core/.
     """
 
-    # Репозиторії оголошені як атрибути для підтримки автодоповнення в IDE.
-    # Конкретний тип вказано через TYPE_CHECKING — немає circular import у runtime.
+    # Repositories declared as attributes for IDE autocomplete support.
+    # Concrete types are specified under TYPE_CHECKING to avoid circular imports at runtime.
     meals: "MealRepository"
     users: "UserRepository"
     products: "ProductRepository"
 
     @abstractmethod
-    async def __aenter__(self) -> Self: ...
+    async def __aenter__(self) -> Self:
+        """Enter the transactional context."""
+        ...
 
     @abstractmethod
     async def __aexit__(
@@ -39,10 +41,16 @@ class IUnitOfWork(ABC):
         exc_type: type[BaseException] | None,
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
-    ) -> None: ...
+    ) -> None:
+        """Exit the transactional context, rolling back on exception."""
+        ...
 
     @abstractmethod
-    async def commit(self) -> None: ...
+    async def commit(self) -> None:
+        """Commit the current transaction."""
+        ...
 
     @abstractmethod
-    async def rollback(self) -> None: ...
+    async def rollback(self) -> None:
+        """Roll back the current transaction."""
+        ...

@@ -1,13 +1,5 @@
 """
-Food Handlers — Refactored Version
-
-Зміни відносно оригіналу:
-1. Всі виклики MealService тепер використовують user.telegram_id замість user.id
-2. Хендлери більше не знають про internal DB ID — інкапсуляція дотримана
-3. Коментарі про "внутрішній ID БД" видалені — це деталь реалізації сервісу
-
-Примітка: Ці зміни потребують відповідного рефакторингу MealService
-(див. nutrition_service_refactored.py)
+Food handlers — all MealService calls use user.telegram_id (not internal DB id).
 """
 
 import io
@@ -36,9 +28,7 @@ from app.utils.formatter import UIBuilder
 router = Router()
 
 
-# ==========================================
-# ОБРОБКА ВХІДНИХ ДАНИХ (PHOTO, TEXT, VOICE)
-# ==========================================
+# ── INPUT HANDLERS (PHOTO, TEXT, VOICE) ──────────────────────────────────────
 
 
 @router.message(F.photo, StateFilter(default_state))
@@ -51,6 +41,7 @@ async def handle_food_photo(
     task_queue: ITaskQueue,
     media_service: MediaService,
 ):
+    """Save the photo to disk and enqueue an image recognition task."""
     if not message.photo or not isinstance(message.from_user, User):
         return
 
@@ -80,6 +71,7 @@ async def handle_food_text(
     user: UserDTO,
     task_queue: ITaskQueue,
 ):
+    """Enqueue a text-based food recognition task."""
     if not message.text or not isinstance(message.from_user, User):
         return
 
@@ -105,6 +97,7 @@ async def handle_food_voice(
     task_queue: ITaskQueue,
     media_service: MediaService,
 ):
+    """Save the voice message and enqueue a transcription + food recognition task."""
     if not message.voice or not isinstance(message.from_user, User):
         return
 
@@ -131,9 +124,7 @@ async def handle_food_voice(
     )
 
 
-# ==========================================
-# ОБРОБКА КНОПОК ТА СТАНІВ (FSM) — ВАГА
-# ==========================================
+# ── BUTTON / FSM HANDLERS — WEIGHT ───────────────────────────────────────────
 
 
 @router.callback_query(F.data.startswith("weight_"), FoodLogState.waiting_for_weight)
@@ -183,7 +174,6 @@ async def process_weight_selection(
 
     try:
         product_dto = FoodItemDTO.model_validate(product_info)
-        # FIX: використовуємо telegram_id замість internal user.id
         result = await meal_service.save_custom_weight(
             user.telegram_id, product_dto, weight
         )
@@ -213,7 +203,7 @@ async def process_weight_back(
     old_text = data.get("old_text")
     old_markup_json = data.get("old_markup")
 
-    if old_text and old_markup_json and isinstance(callback.message, Message):
+    if old_text and old_markup_json:
         from aiogram.types import InlineKeyboardMarkup
 
         markup = InlineKeyboardMarkup.model_validate_json(old_markup_json)
@@ -292,7 +282,6 @@ async def process_custom_weight_input(
 
     try:
         product_dto = FoodItemDTO.model_validate(product_info)
-        # FIX: використовуємо telegram_id замість internal user.id
         result = await meal_service.save_custom_weight(
             user.telegram_id, product_dto, weight
         )
@@ -328,7 +317,7 @@ async def process_custom_weight_input(
 
 
 # ==========================================
-# РЕДАГУВАННЯ ВАГИ ІСНУЮЧОГО ПРОДУКТУ
+# EDIT WEIGHT OF AN EXISTING PRODUCT
 # ==========================================
 
 
@@ -389,7 +378,6 @@ async def process_edit_weight_selection(
 
     if action == "delete":
         try:
-            # FIX: використовуємо telegram_id замість internal user.id
             result = await meal_service.delete_item(user.telegram_id, item_id)
 
             if result is None:
@@ -429,7 +417,6 @@ async def process_edit_weight_selection(
         return
 
     try:
-        # FIX: використовуємо telegram_id замість internal user.id
         updated_meal = await meal_service.update_item_weight(
             user.telegram_id, item_id, new_weight
         )
@@ -538,7 +525,6 @@ async def process_edit_meal_weight_text(
         return
 
     try:
-        # FIX: використовуємо telegram_id замість internal user.id
         updated_meal = await meal_service.update_item_weight(
             user.telegram_id, item_id, new_weight
         )
@@ -574,7 +560,7 @@ async def process_edit_meal_weight_text(
 
 
 # ==========================================
-# ВИПРАВЛЕННЯ НАЗВИ ПРОДУКТУ (CorrectProductState)
+# CORRECT PRODUCT NAME (CorrectProductState)
 # ==========================================
 
 
@@ -708,7 +694,7 @@ async def process_correct_product_name(
 
 
 # ==========================================
-# ДАШБОРД: ВИДАЛЕННЯ ПРОДУКТУ ЗІ СПИСКУ
+# DASHBOARD: DELETE PRODUCT FROM THE LOG
 # ==========================================
 
 
@@ -719,17 +705,15 @@ async def process_delete_daily_item(
     user: UserDTO,
     meal_service: MealService,
 ):
-    """Видаляє продукт зі списку 'Журнал їжі' і миттєво оновлює UI."""
+    """Remove a product from the food log and immediately refresh the UI."""
     if not callback.data or not isinstance(callback.message, Message):
         return
 
     item_id = int(callback.data.replace("delete_item_", ""))
 
     try:
-        # FIX: використовуємо telegram_id — MealService сам перевірить ownership
         await meal_service.delete_item(user.telegram_id, item_id)
     except DomainError as e:
-        # Тепер можемо отримати access_denied, item_not_found, user_not_found
         error_key = f"error-{str(e)}"
         try:
             error_msg = i18n.get(error_key)
@@ -740,7 +724,6 @@ async def process_delete_daily_item(
 
     from app.utils.formatter import TelegramFormatter
 
-    # Витягуємо оновлений список після видалення
     items = await meal_service.get_daily_log(user.telegram_id)
 
     if not items:

@@ -11,12 +11,12 @@ class EditWeightState(StatesGroup):
 
 class CorrectProductState(StatesGroup):
     """
-    Стан для ручного виправлення назви продукту після невдалого розпізнавання.
+    State for manually correcting a product name after a failed recognition.
 
-    FSM зберігає:
-      correct_item_id  — ID рядка MealItem у БД, який треба замінити
-      target_msg_id    — ID картки прийому їжі в чаті (для edit_message_text)
-      prompt_msg_id    — ID нашого промпт-повідомлення (видалимо після введення)
+    FSM stores:
+      correct_item_id  — MealItem DB row to replace
+      target_msg_id    — meal card message ID in chat (for edit_message_text)
+      prompt_msg_id    — our prompt message ID (deleted after user input)
     """
 
     waiting_for_product_name = State()

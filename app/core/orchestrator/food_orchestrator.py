@@ -8,13 +8,10 @@ from app.schemas.food import OrchestratorResult
 
 class FoodOrchestrator:
     """
-    Чистий фасад з ін'єкцією залежностей.
+    Thin DI facade over the text and image recognition pipelines.
 
-    process_text_log більше не приймає uow — TextRecognitionPipeline
-    самостійно керує DB-доступом через IProductProvider.
-
-    process_image_log зберігає uow — ImageRecognitionPipeline потребує
-    його для barcode-lookup у локальній БД в рамках основного flow.
+    process_text_log does not receive a uow — TextRecognitionPipeline manages
+    its own DB access via IProductProvider.
     """
 
     def __init__(

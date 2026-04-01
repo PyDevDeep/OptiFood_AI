@@ -1,5 +1,4 @@
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
@@ -36,10 +35,10 @@ router = Router()
 async def cmd_start(
     message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO
 ):
-    """Обробка команди /start. Юзер вже гарантовано створений у Middleware."""
+    """Handle /start command. User is guaranteed to exist, created by middleware."""
     await state.clear()
 
-    # Використовуємо наш DTO для перевірки статусу онбордингу
+    # Use the DTO to check onboarding status
     if not user.language_code:
         await message.answer(
             text="🌍 Please select your language / Будь ласка, оберіть мову:",
@@ -59,7 +58,7 @@ async def process_language_selection(
     user: UserDTO,
     user_service: UserService,
 ):
-    """Обробляє вибір мови та видає головне меню."""
+    """Handle language selection and show the main menu."""
     if not callback.data or not isinstance(callback.message, Message):
         await callback.answer()
         return
@@ -68,11 +67,7 @@ async def process_language_selection(
     await user_service.update_language(user.telegram_id, lang_code)
     await i18n.set_locale(lang_code)
 
-    # Видаляємо інлайн-клавіатуру вибору мови
     await callback.message.delete()
-
-    # Надсилаємо нове повідомлення з Reply Keyboard
-    # Надсилаємо нове повідомлення з Reply Keyboard
     await callback.message.answer(
         text=i18n.get("start-welcome"), reply_markup=get_main_menu(i18n.get)
     )
@@ -85,7 +80,7 @@ async def process_language_selection(
 
 @router.message(F.text.startswith("⚙️"))
 async def cmd_settings(message: Message, i18n: I18nContext):
-    """Обробник кнопки Налаштування з головного меню."""
+    """Handle the Settings button from the main menu."""
     await message.answer(
         text=i18n.get("settings-menu-text"),
         reply_markup=get_settings_keyboard(i18n.get),
@@ -94,7 +89,7 @@ async def cmd_settings(message: Message, i18n: I18nContext):
 
 @router.message(Command("cancel"))
 async def cmd_cancel(message: Message, state: FSMContext, i18n: I18nContext):
-    """Глобальне скасування будь-якого активного стану FSM."""
+    """Cancel any active FSM state globally."""
     current_state = await state.get_state()
     if current_state is None:
         await message.answer(i18n.get("cancel-no-active"))
@@ -103,12 +98,12 @@ async def cmd_cancel(message: Message, state: FSMContext, i18n: I18nContext):
     await message.answer(i18n.get("cancel-success"), reply_markup=None)
 
 
-# ── ЗАГЛУШКИ ДЛЯ ІНЛАЙН-КНОПОК (НАЛАШТУВАННЯ) ───────────────────────────────
+# ── INLINE BUTTON STUBS (SETTINGS) ──────────────────────────────────────────
 
 
 @router.callback_query(F.data == "settings_profile")
 async def process_settings_profile_stub(callback: CallbackQuery):
-    """Заглушка: Мій профіль."""
+    """Stub: My Profile — not yet implemented."""
     await callback.answer(
         "🚧 Розділ 'Мій профіль' знаходиться в розробці. Незабаром тут можна буде змінити цілі.",
         show_alert=True,
@@ -117,7 +112,7 @@ async def process_settings_profile_stub(callback: CallbackQuery):
 
 @router.callback_query(F.data == "settings_notifications")
 async def process_settings_notifications_stub(callback: CallbackQuery):
-    """Заглушка: Сповіщення."""
+    """Stub: Notifications — not yet implemented."""
     await callback.answer(
         "🚧 Розділ 'Сповіщення' в розробці. Ви зможете налаштувати нагадування про прийоми їжі.",
         show_alert=True,
@@ -131,7 +126,7 @@ async def cmd_mentor(
     user: UserDTO,
     analytics_service: AnalyticsService,
 ):
-    """Обробник: Ментор / Поради. Оркеструє отримання статистики та виклик AI-скіла."""
+    """Handle the Mentor/Advice button — fetch daily stats and invoke the AI skill."""
     try:
         stats = await analytics_service.get_statistics(user.telegram_id, period="day")
     except DomainError:
@@ -142,7 +137,7 @@ async def cmd_mentor(
 
     status_msg = await message.answer(i18n.get("mentor-analyzing"))
 
-    # Передаємо логіку формування промптів у ізольований скіл
+    # Delegate prompt building to the isolated skill
     advice = await get_mentor_verdict(stats_payload=stats, locale=i18n.locale)
 
     if not advice:
@@ -158,12 +153,12 @@ async def cmd_mentor(
     )
 
 
-# ── ЗАГЛУШКИ ДЛЯ РЕПЛАЙ-КНОПОК (ГОЛОВНЕ МЕНЮ) ───────────────────────────────
+# ── REPLY BUTTON STUBS (MAIN MENU) ───────────────────────────────────────────
 
 
 @router.message(F.text.startswith("⚖️"))
 async def cmd_weight_stub(message: Message):
-    """Заглушка: Вага."""
+    """Stub: Weight tracking — not yet implemented."""
     await message.answer(
         "🚧 <b>Трекінг ваги</b>\n\n"
         "Функція запису та графіків ваги на етапі розробки. Слідкуйте за оновленнями!"
@@ -174,32 +169,27 @@ async def cmd_weight_stub(message: Message):
 async def process_start_set_goal(
     callback: CallbackQuery, state: FSMContext, i18n: I18nContext
 ):
-    """Обробник інлайн-кнопки встановлення цілі під час онбордингу."""
+    """Handle the set-goal inline button during onboarding."""
     if not isinstance(callback.message, Message):
         return await callback.answer()
 
     await state.set_state(SettingsState.waiting_for_calorie_goal)
     await callback.message.answer(i18n.get("profile-prompt"))
 
-    # Видаляємо кнопку, щоб юзер не натискав її двічі
+    # Remove the button so the user cannot tap it twice
     await callback.message.delete_reply_markup()
     await callback.answer()
 
 
 @router.message(F.text.startswith("🍎"))
 async def cmd_add_food_btn(message: Message, i18n: I18nContext):
-    """
-    Перехоплює кнопку меню, щоб вона не потрапила в парсер продуктів.
-    Видає інструкцію, що саме бот очікує від юзера.
-    """
-    # Текст 'prompt-add-food' має бути у твоєму .ftl файлі
-    # (напр: "Надішли мені фото страви, голосове повідомлення або просто напиши текстом, що ти з'їв.")
+    """Intercept the menu button so it doesn't reach the food parser; show instructions."""
     await message.answer(i18n.get("prompt-add-food"))
 
 
 @router.callback_query(F.data == "settings_language")
 async def process_settings_language_btn(callback: CallbackQuery):
-    """Відкриває меню вибору мови поверх поточного повідомлення налаштувань."""
+    """Open the language selection menu over the current settings message."""
     if not isinstance(callback.message, Message):
         await callback.answer()
         return
@@ -213,7 +203,7 @@ async def process_settings_language_btn(callback: CallbackQuery):
 
 @router.callback_query(F.data == "settings_premium")
 async def process_settings_premium_btn(callback: CallbackQuery, i18n: I18nContext):
-    """Показує рекламу Premium з меню налаштувань."""
+    """Show the Premium upsell from the settings menu."""
     if not isinstance(callback.message, Message):
         return await callback.answer()
 
@@ -228,14 +218,13 @@ async def process_settings_premium_btn(callback: CallbackQuery, i18n: I18nContex
     photo_path = "app/assets/images/premium_upsell.jpg"
 
     try:
-        # Намагаємось відправити з фото (викличе I/O помилку, якщо файлу немає)
         await callback.message.answer_photo(
             photo=FSInputFile(photo_path),
             caption=caption_text,
             reply_markup=premium_kb,
         )
     except Exception as e:
-        # Файлу немає або помилка I/O -> Fallback на текстове повідомлення
+        # File missing or I/O error — fall back to a text message
         import logging
 
         logging.getLogger(__name__).warning(f"Failed to send premium photo: {e}")
@@ -246,7 +235,7 @@ async def process_settings_premium_btn(callback: CallbackQuery, i18n: I18nContex
 
 @router.message(Command("profile"))
 async def cmd_profile(message: Message, state: FSMContext, i18n: I18nContext):
-    """Запускає процес налаштування цілей користувача."""
+    """Start the calorie goal setup flow."""
     await state.set_state(SettingsState.waiting_for_calorie_goal)
     await message.answer(i18n.get("profile-prompt"))
 
@@ -291,14 +280,14 @@ async def _render_dashboard(
     period: str = "day",
     edit_msg: bool = False,
 ):
-    """Спільний контролер для рендерингу дашборду без дублювання коду."""
+    """Shared controller for rendering the dashboard, avoiding code duplication."""
     try:
         stats = await analytics_service.get_statistics(user.telegram_id, period)
     except DomainError:
         text = i18n.get("history-user-not-found")
         return await message.edit_text(text) if edit_msg else await message.answer(text)
 
-    # Якщо їжі немає, виводимо текст, але залишаємо кнопки періодів для навігації!
+    # Show "no meals" text but keep period tabs for navigation
     if not stats.get("has_meals"):
         text = i18n.get("history-no-meals")
         kb = get_dashboard_keyboard(i18n.get, i18n.locale, current_period=period)
@@ -341,7 +330,7 @@ async def cmd_history(
     user: UserDTO,
     analytics_service: AnalyticsService,
 ):
-    """Обробник виклику дашборду з головного меню (по замовчуванню 'День')."""
+    """Handle dashboard invocation from the main menu (defaults to 'Day' period)."""
     await _render_dashboard(
         message, i18n, user, analytics_service, period="day", edit_msg=False
     )
@@ -354,8 +343,7 @@ async def process_dash_period(
     user: UserDTO,
     analytics_service: AnalyticsService,
 ):
-    """Обробник перемикання вкладок (День / Тиждень / Місяць)."""
-    # Жорстка перевірка типів: повідомлення доступне і data не є None
+    """Handle period tab switching (Day / Week / Month)."""
     if not callback.data or not isinstance(callback.message, Message):
         return await callback.answer()
 
@@ -370,7 +358,7 @@ async def process_dash_period(
 async def process_dash_edit_records(
     callback: CallbackQuery, i18n: I18nContext, user: UserDTO, meal_service: MealService
 ):
-    """Змінює звіт на список страв за поточний день."""
+    """Switch the dashboard to the editable daily food log."""
     if not isinstance(callback.message, Message):
         await callback.answer()
         return
@@ -390,7 +378,7 @@ async def process_dash_back_stats(
     user: UserDTO,
     analytics_service: AnalyticsService,
 ):
-    """Повертає вікно редагування страв назад у режим статичного звіту (за День)."""
+    """Return from the edit view back to the static day-period stats report."""
     if not isinstance(callback.message, Message):
         return await callback.answer()
 
@@ -402,6 +390,6 @@ async def process_dash_back_stats(
 
 @router.message(Command("dev_reset"))
 async def cmd_dev_reset(message: Message, user: UserDTO, user_service: UserService):
-    """Бекдор для тестування онбордингу. Скидає мову поточного юзера."""
+    """Dev backdoor: reset the current user's language to re-test onboarding."""
     await user_service.update_language(user.telegram_id, None)
     await message.answer("✅ Стан скинуто. Тепер ти 'новий' користувач. Тисни /start")

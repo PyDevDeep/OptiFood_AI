@@ -1,32 +1,30 @@
 import asyncio
-import json
 import logging
 from typing import Any, cast
 
 from aiogram import Bot
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.redis import RedisStorage
-from aiogram_i18n import I18nContext
-from aiogram_i18n.exceptions import KeyNotFoundError
-from redis.asyncio import Redis
+from aiogram_i18n import I18nContext  # type: ignore[import-untyped]
+from aiogram_i18n.exceptions import KeyNotFoundError  # type: ignore[import-untyped]
 
 from app.bot.keyboards.inline import get_weight_keyboard
 from app.bot.states.food import FoodLogState
 from app.config import settings
-from app.core.ports.task_queue import IPubSubSubscriber  # <-- Тільки абстракція
+from app.core.ports.task_queue import IPubSubSubscriber
 from app.utils.formatter import UIBuilder
 
 logger = logging.getLogger(__name__)
 
-_RECONNECT_CAP_SEC = 60  # максимальна затримка між спробами реконекту
+_RECONNECT_CAP_SEC = 60  # maximum delay between reconnection attempts
 
 
 async def listen_task_results(
     bot: Bot, storage: RedisStorage, subscriber: IPubSubSubscriber
 ) -> None:
     """
-    Фоновий процес для прослуховування Pub/Sub подій.
-    Не знає про Redis — працює через абстракцію IPubSubSubscriber.
+    Background coroutine that listens for Pub/Sub task-result events.
+    Works through the IPubSubSubscriber abstraction — has no Redis knowledge.
     """
     backoff = 1
 
@@ -34,9 +32,8 @@ async def listen_task_results(
         try:
             logger.info("Pub/Sub listener connecting to 'task_results'...")
 
-            # Делегуємо інфраструктурі роботу з мережею та парсинг
             async for payload in subscriber.subscribe("task_results"):
-                backoff = 1  # скидаємо після успішного отримання повідомлення
+                backoff = 1  # reset after a successful message
                 try:
                     await _process_payload(payload, bot, storage)
                 except Exception as e:
@@ -57,12 +54,15 @@ async def listen_task_results(
             backoff = min(backoff * 2, _RECONNECT_CAP_SEC)
 
 
-async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> None:
-    event = payload.get("event")
-    chat_id = payload["chat_id"]
-    message_id = payload.get("message_id")
-    user_id = payload["user_id"]
-    locale = payload.get("user_language") or settings.DEFAULT_LOCALE
+async def _process_payload(
+    payload: dict[str, Any], bot: Bot, storage: RedisStorage
+) -> None:
+    """Route a single Pub/Sub payload to the appropriate bot action."""
+    event: str | None = payload.get("event")
+    chat_id: int = payload["chat_id"]
+    message_id: int | None = payload.get("message_id")
+    user_id: int = payload["user_id"]
+    locale: str = payload.get("user_language") or settings.DEFAULT_LOCALE
 
     i18n_ctx = I18nContext(
         locale=locale, core=settings.i18n_core, manager=cast(Any, None), data={}
@@ -84,15 +84,14 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
             )
 
         elif event == "error":
-            error_code = payload.get("error_code", "internal_error")
+            error_code: str = payload.get("error_code", "internal_error")
 
             logger.error(
                 f"WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
             )
 
-            # SoC FIX: замінено implicit перевірку рядка (якщо Fluent повертає ключ
-            # як fallback — це implementation detail бібліотеки, на який не можна
-            # покладатися) на explicit KeyNotFoundError — публічний контракт aiogram-i18n.
+            # Use explicit KeyNotFoundError (public aiogram-i18n contract) rather than
+            # checking whether Fluent returned the key as a fallback string.
             try:
                 error_msg = _get(f"error-{error_code}", locale=locale)
             except KeyNotFoundError:
@@ -115,9 +114,8 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
         elif event == "barcode_found":
             product_info = payload["product"]
 
-            # BUG FIX: було user_id=chat_id — для групових чатів chat_id ≠ user_id,
-            # що встановлювало FSM-стан на хибний ключ і ламало barcode-flow.
-            # Виправлено на user_id=user_id з payload.
+            # user_id must come from payload, not chat_id; in group chats they differ
+            # and using chat_id would set FSM state on the wrong key.
             state_key = StorageKey(
                 bot_id=bot.id,
                 chat_id=chat_id,
@@ -180,7 +178,7 @@ async def _process_payload(payload: dict, bot: Bot, storage: RedisStorage) -> No
         elif event == "item_replace_failed":
             from app.schemas.food import MealResponseDTO
 
-            error_code = payload.get("error_code", "internal_error")
+            error_code: str = payload.get("error_code", "internal_error")
 
             logger.error(
                 f"❌ ITEM REPLACE ERROR: code='{error_code}' | user={user_id} | payload={payload}"

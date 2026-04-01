@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.exceptions import DomainError
@@ -6,13 +7,13 @@ from app.core.ports.uow import IUnitOfWork
 
 
 class AnalyticsService:
-    """Бізнес-логіка аналітики. Жодного ORM."""
+    """Analytics business logic — no ORM exposure outside this class."""
 
     def __init__(self, uow: IUnitOfWork):
         self.uow = uow
 
-    async def get_statistics(self, telegram_id: int, period: str = "day") -> dict:
-        """Отримує статистику за вказаний період (day, week, month). Для week/month повертає середньоденні значення."""
+    async def get_statistics(self, telegram_id: int, period: str = "day") -> dict[str, Any]:
+        """Return statistics for the given period (day/week/month). Week/month values are daily averages."""
         user = await self.uow.users.get_by_telegram_id(telegram_id)
         if not user:
             raise DomainError("user_not_found")
@@ -27,7 +28,6 @@ class AnalyticsService:
 
         now_local = datetime.now(user_tz)
 
-        # Розрахунок меж часу
         if period == "week":
             start_local = datetime.combine(
                 (now_local - timedelta(days=6)).date(), time.min, tzinfo=user_tz
@@ -54,7 +54,7 @@ class AnalyticsService:
 
         totals = await self.uow.meals.get_period_totals(user.id, start_utc, end_utc)
 
-        # Динамічний розрахунок дільника: ділимо тільки на дні, коли були записи
+        # Divide only by days that have records, not the full period length
         if period in ("week", "month"):
             active_days = await self.uow.meals.count_active_days(
                 user.id, start_utc, end_utc
@@ -63,7 +63,6 @@ class AnalyticsService:
         else:
             divisor = 1
 
-        # Обчислення середніх значень за день у межах періоду
         avg_cal = totals["cal"] / divisor
         avg_prot = totals["prot"] / divisor
         avg_fat = totals["fat"] / divisor

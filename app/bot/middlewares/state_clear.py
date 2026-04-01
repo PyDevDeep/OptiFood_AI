@@ -11,7 +11,7 @@ async def command_state_clear_middleware(
     event: TelegramObject,
     data: Dict[str, Any],
 ) -> Any:
-    """Якщо прийшла команда, примусово скидаємо стан FSM."""
+    """Clear the FSM state whenever a bot command is received."""
     if isinstance(event, Message) and event.text and event.text.startswith("/"):
         state = data.get("state")
         if state:

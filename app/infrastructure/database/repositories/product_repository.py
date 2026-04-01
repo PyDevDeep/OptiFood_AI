@@ -1,12 +1,13 @@
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.infrastructure.database.models import MealItem, Product
 from app.schemas.food import FoodItemDTO
 
 
 class ProductRepository:
-    """Ізольований доступ до таблиці products. Ініціалізується через UoW."""
+    """Data access layer for the products table. Initialized via UnitOfWork; never commits."""
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -38,15 +39,15 @@ class ProductRepository:
     async def get_or_create_bulk(
         self, items_data: list[FoodItemDTO]
     ) -> dict[str, Product]:
-        """Знаходить існуючі продукти або створює нові на основі DTO."""
+        """Find existing products or create new ones from the given DTOs."""
         if not items_data:
             return {}
 
         barcodes = {item.barcode for item in items_data if item.barcode}
         names = {item.name for item in items_data if item.name}
 
-        existing_products = {}
-        conditions = []
+        existing_products: dict[str, Product] = {}
+        conditions: list[ColumnElement[bool]] = []
         if barcodes:
             conditions.append(Product.barcode.in_(barcodes))
         if names:
@@ -70,8 +71,8 @@ class ProductRepository:
                     protein_per_100g=item.protein_per_100g,
                     fat_per_100g=item.fat_per_100g,
                     carbs_per_100g=item.carbs_per_100g,
-                    fiber_per_100g=item.fiber_per_100g,  # нове поле
-                    alcohol_per_100g=item.alcohol_per_100g,  # нове поле
+                    fiber_per_100g=item.fiber_per_100g,
+                    alcohol_per_100g=item.alcohol_per_100g,
                     source=item.source or "ai",
                     default_weight=item.grams_per_unit or 100.0,
                     confidence_score=1.0,

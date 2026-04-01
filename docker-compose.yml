@@ -1,11 +1,3 @@
-# docker-compose.yml — ЛОКАЛЬНА РОЗРОБКА
-# Для production використовуй docker-compose.prod.yml
-#
-# ФІКС: taskiq worker запускається з --workers 1.
-# Без явного ліміту Taskiq створює воркери за кількістю CPU-ядер,
-# що миттєво вичерпує DB_POOL_SIZE при кількох одночасних тасках.
-# В dev 1 воркер достатній і спрощує дебаг логів.
-
 services:
   redis:
     image: redis:7-alpine
@@ -37,24 +29,20 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - .:/app                          # bind mount для hot-reload (dev only)
+      - .:/app                          # bind mount for hot-reload (dev only)
       - media_data:/tmp/optifood_media
       - ./logs:/app/logs
 
   worker:
     build: .
     container_name: optifood_worker
-    # ФІКС: --workers 1 запобігає вичерпанню DB connection pool.
-    # Формула: workers * DB_POOL_SIZE має бути <= max_connections Postgres.
-    # Для production розраховуй: якщо DB_POOL_SIZE=3, max safe workers=4
-    # (при max_connections=20 і з урахуванням api-процесу).
     command: taskiq worker app.worker.broker:broker app.worker.tasks --workers 1
     restart: always
     env_file: .env
     environment:
       - REDIS_HOST=redis
     volumes:
-      - .:/app                          # bind mount для hot-reload (dev only)
+      - .:/app                          # bind mount for hot-reload (dev only)
       - media_data:/tmp/optifood_media
       - ./logs:/app/logs
     depends_on:

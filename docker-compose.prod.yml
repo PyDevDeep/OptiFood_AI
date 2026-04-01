@@ -1,17 +1,5 @@
-# docker-compose.prod.yml — PRODUCTION OVERRIDE
-#
-# Запуск: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-#
-# Що відрізняється від dev:
-#   1. Bind mounts (.:/app) замінені на іменовані volumes — код з образу
-#   2. Міграції винесені в окремий одноразовий сервіс `migrate`
-#      щоб уникнути deadlock при горизонтальному масштабуванні api
-#   3. --reload прибрано з uvicorn
-#   4. --workers явно обмежено відповідно до DB_POOL_SIZE
-
 services:
   api:
-    # Перевизначаємо command: без alembic та без --reload
     command: >
       uvicorn app.main:app --host 0.0.0.0 --port 8000
       --proxy-headers --forwarded-allow-ips='*'
@@ -19,23 +7,15 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      # Прибираємо bind mount .:/app — код зафіксований в образі
       - media_data:/tmp/optifood_media
       - ./logs:/app/logs
 
   worker:
-    # ФІКС: явний ліміт воркерів.
-    # Формула безпечного ліміту:
-    #   max_workers = floor((PG_MAX_CONNECTIONS - api_pool) / worker_pool_size)
-    #   При DB_POOL_SIZE=3, MAX_OVERFLOW=5, api використовує до 15 конектів:
-    #   (100 - 15) / 8 ≈ 10 воркерів максимум для одного worker-контейнера.
-    #   Починай з --workers 2 і збільшуй під навантаженням.
     command: taskiq worker app.worker.broker:broker app.worker.tasks --workers 2
     depends_on:
       redis:
         condition: service_healthy
     volumes:
-      # Прибираємо bind mount .:/app — код зафіксований в образі
       - media_data:/tmp/optifood_media
       - ./logs:/app/logs
 

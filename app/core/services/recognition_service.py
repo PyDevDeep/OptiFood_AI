@@ -130,9 +130,9 @@ class TextRecognitionPipeline:
                     await self.cache.set_cached_food(search_query, [base_item])
                     return items
 
-            # L3 — Vector DB / Pinecone
+            # L3 — Vector DB / Pinecone (skip for multi-word queries — likely brand names)
             embedding = await AIService.generate_embedding(search_query)
-            if embedding:
+            if embedding and len(search_query.split()) == 1:
                 clean_vector_dto = await self.vector_store.search_food(embedding)
                 if clean_vector_dto:
                     # Cache the canonical form (Pinecone DTO already has correct amount/unit/grams_per_unit)
@@ -150,6 +150,8 @@ class TextRecognitionPipeline:
             if not is_complex:
                 await self.cache.set_cached_food(search_query, [], is_negative=True)
             raise RecognitionFailedError("recognition-failed")
+
+        FoodItemMapper.apply_parsed_amounts(items, parsed_data)
 
         # Fire-and-forget: pipeline does not wait for Pinecone indexing
         asyncio.create_task(self.indexer.index_items(items, embedding))

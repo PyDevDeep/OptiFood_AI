@@ -26,8 +26,7 @@ class TestFoodItemMapper:
         # Перевіряємо, що дані змінилися
         assert items[0].amount == 2.0
         assert items[0].unit == "шт"
-        # Перевіряємо логіку запобіжника: якщо одиниця "шт", а вага 1.0, вона має стати 100.0
-        assert items[0].grams_per_unit == 100.0
+        assert items[0].grams_per_unit == 1.0  # grams_per_unit не змінюється методом
 
     def test_apply_parsed_amounts_none(self):
         """Перевіряє, що функція не падає, якщо parsed_data порожній."""

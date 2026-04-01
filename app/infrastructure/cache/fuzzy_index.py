@@ -27,7 +27,11 @@ class FuzzyProductIndex(IFuzzyIndex):
         match = process.extractOne(clean_query, self._index, scorer=fuzz.WRatio)
 
         if match:
-            _, score, product_id = match
+            matched_name, score, product_id = match
             if score >= self.threshold:
-                return product_id
+                # Reject if the matched name is much shorter than the query —
+                # e.g. "лимон" should not match "живчик лимон" (branded drink)
+                len_ratio = len(matched_name) / max(len(clean_query), 1)
+                if len_ratio >= 0.6:
+                    return product_id
         return None

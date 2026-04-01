@@ -99,3 +99,81 @@ class TestAnalyticsService:
         with pytest.raises(DomainError) as exc:
             await analytics_service.get_statistics(999, period="day")
         assert str(exc.value) == "user_not_found"
+
+    @pytest.mark.asyncio
+    @patch("app.core.services.analytics_service.ZoneInfo")
+    async def test_invalid_timezone_falls_back_to_utc(self, mock_zoneinfo):
+        from zoneinfo import ZoneInfoNotFoundError
+        # Перший виклик (для tz юзера) кидає помилку, другий (UTC fallback) повертає utc
+        mock_zoneinfo.side_effect = [ZoneInfoNotFoundError("bad/tz")] + [timezone.utc] * 10
+        mock_uow = AsyncMock()
+        mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="bad/tz")
+        mock_uow.users.get_by_telegram_id.return_value = mock_user
+        mock_uow.meals.get_period_totals.return_value = {
+            "cal": 0.0, "prot": 0.0, "fat": 0.0,
+            "carb": 0.0, "fiber": 0.0, "alcohol": 0.0,
+        }
+
+        analytics_service = AnalyticsService(mock_uow)
+        stats = await analytics_service.get_statistics(12345, period="day")
+        assert stats["title_key"] == "stats-title-day"
+
+    @pytest.mark.asyncio
+    @patch("app.core.services.analytics_service.ZoneInfo")
+    async def test_get_statistics_week(self, mock_zoneinfo):
+        mock_zoneinfo.return_value = timezone.utc
+        mock_uow = AsyncMock()
+        mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
+        mock_uow.users.get_by_telegram_id.return_value = mock_user
+        mock_uow.meals.get_period_totals.return_value = {
+            "cal": 14000.0, "prot": 700.0, "fat": 350.0,
+            "carb": 1050.0, "fiber": 140.0, "alcohol": 0.0,
+        }
+        mock_uow.meals.count_active_days.return_value = 7
+
+        analytics_service = AnalyticsService(mock_uow)
+        stats = await analytics_service.get_statistics(12345, period="week")
+
+        assert stats["title_key"] == "stats-title-week"
+        assert stats["period"] == "week"
+        assert stats["total_cal"] == round(14000.0 / 7, 1)
+
+    @pytest.mark.asyncio
+    @patch("app.core.services.analytics_service.ZoneInfo")
+    async def test_get_statistics_month(self, mock_zoneinfo):
+        mock_zoneinfo.return_value = timezone.utc
+        mock_uow = AsyncMock()
+        mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
+        mock_uow.users.get_by_telegram_id.return_value = mock_user
+        mock_uow.meals.get_period_totals.return_value = {
+            "cal": 60000.0, "prot": 3000.0, "fat": 1500.0,
+            "carb": 4500.0, "fiber": 600.0, "alcohol": 0.0,
+        }
+        mock_uow.meals.count_active_days.return_value = 30
+
+        analytics_service = AnalyticsService(mock_uow)
+        stats = await analytics_service.get_statistics(12345, period="month")
+
+        assert stats["title_key"] == "stats-title-month"
+        assert stats["period"] == "month"
+        assert stats["total_cal"] == round(60000.0 / 30, 1)
+
+    @pytest.mark.asyncio
+    @patch("app.core.services.analytics_service.ZoneInfo")
+    async def test_week_with_zero_active_days_uses_divisor_one(self, mock_zoneinfo):
+        """Якщо активних днів 0 — ділимо на 1, щоб уникнути ZeroDivisionError."""
+        mock_zoneinfo.return_value = timezone.utc
+        mock_uow = AsyncMock()
+        mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
+        mock_uow.users.get_by_telegram_id.return_value = mock_user
+        mock_uow.meals.get_period_totals.return_value = {
+            "cal": 0.0, "prot": 0.0, "fat": 0.0,
+            "carb": 0.0, "fiber": 0.0, "alcohol": 0.0,
+        }
+        mock_uow.meals.count_active_days.return_value = 0
+
+        analytics_service = AnalyticsService(mock_uow)
+        stats = await analytics_service.get_statistics(12345, period="week")
+
+        assert stats["has_meals"] is False
+        assert stats["total_cal"] == 0.0

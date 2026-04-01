@@ -112,3 +112,33 @@ class TestNutritionCalc:
         assert result[0].calories_per_100g < 200, (
             "Формула Етвотера не застосована для виправлення галюцинації!"
         )
+
+    @pytest.mark.asyncio
+    @patch(
+        "app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock
+    )
+    async def test_analyze_food_text_discards_invalid_pydantic_item(self, mock_analyze_text):
+        """Pydantic ValidationError у LLM-відповіді — item відкидається, решта повертається."""
+        mock_analyze_text.return_value = {
+            "items": [
+                # невалідний item: від'ємна кількість
+                {"name": "Сміття", "amount": -5.0, "unit": "г"},
+                # валідний item
+                {
+                    "name": "Яблуко",
+                    "amount": 150.0,
+                    "unit": "г",
+                    "calories_per_100g": 52.0,
+                    "protein_per_100g": 0.3,
+                    "fat_per_100g": 0.2,
+                    "carbs_per_100g": 14.0,
+                },
+            ]
+        }
+
+        from app.core.skills.nutrition_calc import analyze_food_text
+        result = await analyze_food_text("яблуко", "uk")
+
+        assert result is not None
+        assert len(result) == 1
+        assert result[0].name == "Яблуко"

@@ -3,11 +3,19 @@ from typing import Any
 
 import sentry_sdk
 from sentry_sdk.types import Event, Hint
-from taskiq import TaskiqMessage, TaskiqMiddleware, TaskiqResult  # type: ignore[import-untyped]
-from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend  # type: ignore[import-untyped]
+from taskiq import (  # type: ignore[import-untyped]
+    TaskiqMessage,
+    TaskiqMiddleware,
+    TaskiqResult,
+)
+from taskiq_redis import (  # type: ignore[import-untyped]
+    ListQueueBroker,
+    RedisAsyncResultBackend,
+)
 
 from app.config import settings
 from app.core.logger import configure_logging
+
 configure_logging(process_type="worker")
 logger = logging.getLogger(__name__)
 
@@ -15,7 +23,7 @@ logger = logging.getLogger(__name__)
 def before_send(event: Event, hint: Hint) -> Event | None:
     if "exc_info" in hint:
         _, exc_value, _ = hint["exc_info"]
-            # Check for HTTP 404 errors without importing HTTPException directly
+        # Check for HTTP 404 errors without importing HTTPException directly
         if hasattr(exc_value, "status_code") and exc_value.status_code == 404:
             return None
     return event
@@ -49,8 +57,12 @@ class SentryMiddleware(TaskiqMiddleware):
 
 redis_url = f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/0"
 
-result_backend: RedisAsyncResultBackend[Any] = RedisAsyncResultBackend(redis_url=redis_url)
-broker = ListQueueBroker(url=redis_url).with_result_backend(result_backend)
+result_backend: RedisAsyncResultBackend[Any] = RedisAsyncResultBackend(
+    redis_url=redis_url
+)
+broker = ListQueueBroker(url=redis_url, queue_name="optiAItask").with_result_backend(
+    result_backend
+)
 
 # 3. Register middleware with the broker
 broker.add_middlewares(SentryMiddleware())

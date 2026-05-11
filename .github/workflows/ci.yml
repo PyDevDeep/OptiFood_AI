@@ -9,10 +9,6 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    
-    # Деконструкція: Ми не використовуємо SQLite для тестів. 
-    # Наш MealRepository жорстко зав'язаний на PostgreSQL (pg_trgm).
-    # Тому ми піднімаємо реальні контейнери бази та кешу прямо в GitHub Actions.
     services:
       postgres:
         image: postgres:15-alpine
@@ -52,13 +48,10 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
         pip install pytest pytest-asyncio
-    # ДОДАНО: Ініціалізація ресурсів NLTK
     - name: Download NLTK Data
       run: |
-        python -m nltk.downloader wordnet omw-1.4    
+        python -m nltk.downloader wordnet omw-1.4
     - name: Run Tests
-      # Деконструкція: Pydantic Settings впаде при старті, якщо не знайде обов'язкових змінних.
-      # Ми підкидаємо йому фейкові токени та реальні доступи до піднятих вище сервісів.
       env:
         TELEGRAM_BOT_TOKEN: "fake_token"
         WEBHOOK_URL: "https://fake.url"
@@ -71,7 +64,6 @@ jobs:
         REDIS_PORT: 6379
         OPENAI_API_KEY: "fake_openai_key"
         ENVIRONMENT: development
-        # Виправлення: Pydantic вимагає НЕ порожні значення для обов'язкових полів
         PINECONE_API_KEY: "fake_pinecone_key"
         PINECONE_INDEX_HOST: "https://fake-index.pinecone.io"
         DATABASE_URL: "postgresql+asyncpg://postgres:postgres@localhost:5432/optifood_test"

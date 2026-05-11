@@ -1,5 +1,6 @@
 import logging
-from typing import Any, Awaitable, Callable, Dict
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from aiogram.types import Message, TelegramObject
 
@@ -7,9 +8,9 @@ logger = logging.getLogger(__name__)
 
 
 async def command_state_clear_middleware(
-    handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+    handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
     event: TelegramObject,
-    data: Dict[str, Any],
+    data: dict[str, Any],
 ) -> Any:
     """Clear the FSM state whenever a bot command is received."""
     if isinstance(event, Message) and event.text and event.text.startswith("/"):

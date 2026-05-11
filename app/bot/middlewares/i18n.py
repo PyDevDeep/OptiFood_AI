@@ -1,8 +1,11 @@
 from typing import Any
+
 from aiogram.types import TelegramObject
 from aiogram_i18n.managers import BaseManager
+
 from app.config import settings
 from app.schemas.user import UserDTO
+
 
 class UserLanguageManager(BaseManager):
     """Resolve the active locale from the injected UserDTO."""

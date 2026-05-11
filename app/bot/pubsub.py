@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 from typing import Any, cast
 
@@ -37,9 +38,7 @@ async def listen_task_results(
                 try:
                     await _process_payload(payload, bot, storage)
                 except Exception as e:
-                    logger.error(
-                        f"Failed to process pubsub message: {e}", exc_info=True
-                    )
+                    logger.error(f"Failed to process pubsub message: {e}", exc_info=True)
 
         except asyncio.CancelledError:
             logger.info("Pub/Sub listener cancelled and shutting down.")
@@ -54,9 +53,7 @@ async def listen_task_results(
             backoff = min(backoff * 2, _RECONNECT_CAP_SEC)
 
 
-async def _process_payload(
-    payload: dict[str, Any], bot: Bot, storage: RedisStorage
-) -> None:
+async def _process_payload(payload: dict[str, Any], bot: Bot, storage: RedisStorage) -> None:
     """Route a single Pub/Sub payload to the appropriate bot action."""
     event: str | None = payload.get("event")
     chat_id: int = payload["chat_id"]
@@ -64,19 +61,15 @@ async def _process_payload(
     user_id: int = payload["user_id"]
     locale: str = payload.get("user_language") or settings.DEFAULT_LOCALE
 
-    i18n_ctx = I18nContext(
-        locale=locale, core=settings.i18n_core, manager=cast(Any, None), data={}
-    )
+    i18n_ctx = I18nContext(locale=locale, core=settings.i18n_core, manager=cast(Any, None), data={})
     token = I18nContext.set_current(i18n_ctx)
 
     try:
         _get = i18n_ctx.get
 
         if event in ("barcode_found", "meal_saved") and message_id:
-            try:
+            with contextlib.suppress(Exception):
                 await bot.delete_message(chat_id, message_id)
-            except Exception:
-                pass
 
         if event == "voice_transcribed":
             await bot.send_message(
@@ -86,9 +79,7 @@ async def _process_payload(
         elif event == "error":
             error_code: str = payload.get("error_code", "internal_error")
 
-            logger.error(
-                f"WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}"
-            )
+            logger.error(f"WORKER ERROR: code='{error_code}' | user={user_id} | payload={payload}")
 
             # Use explicit KeyNotFoundError (public aiogram-i18n contract) rather than
             # checking whether Fluent returned the key as a fallback string.
@@ -123,9 +114,7 @@ async def _process_payload(
                 destiny="default",
             )
 
-            await storage.set_state(
-                key=state_key, state=FoodLogState.waiting_for_weight
-            )
+            await storage.set_state(key=state_key, state=FoodLogState.waiting_for_weight)
             await storage.set_data(
                 key=state_key,
                 data={"product": product_info, "target_msg_id": message_id},
@@ -153,18 +142,14 @@ async def _process_payload(
             from app.schemas.food import MealResponseDTO
 
             meal_dto = MealResponseDTO.model_validate(payload["result"])
-            text, keyboard = UIBuilder.build_success_meal_response(
-                meal_dto, _get, locale
-            )
+            text, keyboard = UIBuilder.build_success_meal_response(meal_dto, _get, locale)
             await bot.send_message(chat_id, text, reply_markup=keyboard)
 
         elif event == "item_replaced":
             from app.schemas.food import MealResponseDTO
 
             meal_dto = MealResponseDTO.model_validate(payload["result"])
-            text, keyboard = UIBuilder.build_updated_meal_response(
-                meal_dto, _get, locale
-            )
+            text, keyboard = UIBuilder.build_updated_meal_response(meal_dto, _get, locale)
             if message_id:
                 await bot.edit_message_text(
                     text=text,
@@ -197,8 +182,8 @@ async def _process_payload(
 
             if message_id and original_meal:
                 meal_dto = MealResponseDTO.model_validate(original_meal)
-                original_text, original_keyboard = (
-                    UIBuilder.build_updated_meal_response(meal_dto, _get, locale)
+                original_text, original_keyboard = UIBuilder.build_updated_meal_response(
+                    meal_dto, _get, locale
                 )
                 await bot.edit_message_text(
                     text=f"{error_msg}\n\n{original_text}",
@@ -207,9 +192,7 @@ async def _process_payload(
                     reply_markup=original_keyboard,
                 )
             elif message_id:
-                await bot.edit_message_text(
-                    text=error_msg, chat_id=chat_id, message_id=message_id
-                )
+                await bot.edit_message_text(text=error_msg, chat_id=chat_id, message_id=message_id)
             else:
                 await bot.send_message(chat_id, error_msg)
 

@@ -1,5 +1,5 @@
-from typing import Any, Awaitable, Callable, Dict
-from typing import Protocol, runtime_checkable
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol, runtime_checkable
 
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject
@@ -19,6 +19,7 @@ class UoWFactory(Protocol):
     Structural subtyping via Protocol solves this without changing runtime behavior:
     any callable returning IUnitOfWork is a valid UoWFactory.
     """
+
     def __call__(self) -> IUnitOfWork: ...
 
 
@@ -41,16 +42,16 @@ class UserContextMiddleware(BaseMiddleware):
     def __init__(
         self,
         uow_factory: UoWFactory,
-        service_registry: Dict[str, ServiceFactory],
+        service_registry: dict[str, ServiceFactory],
     ):
         self.uow_factory = uow_factory
         self.service_registry = service_registry
 
     async def __call__(
         self,
-        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
         event: TelegramObject,
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> Any:
         tg_user: TgUser | None = data.get("event_from_user")
 

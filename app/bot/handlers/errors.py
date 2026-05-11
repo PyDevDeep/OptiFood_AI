@@ -14,9 +14,7 @@ router = Router()
 @router.errors()
 async def global_error_handler(event: types.ErrorEvent):
     """Log errors that occurred during handler processing."""
-    logger.error(
-        f"Error processing update {event.update.update_id}: {event.exception}"
-    )
+    logger.error(f"Error processing update {event.update.update_id}: {event.exception}")
     logger.error(traceback.format_exc())
 
     if settings.SENTRY_DSN:
@@ -30,9 +28,7 @@ async def global_error_handler(event: types.ErrorEvent):
                 error_msg = i18n.get("error-internal-error")
             except Exception as i18n_error:
                 # i18n itself failed (e.g. KeyError: 'en') — use a plain fallback
-                logger.error(
-                    f"CRITICAL: I18nContext failed while handling error: {i18n_error}"
-                )
+                logger.error(f"CRITICAL: I18nContext failed while handling error: {i18n_error}")
                 error_msg = "⚙️ Internal error. Please try again later."
         else:
             logger.error(

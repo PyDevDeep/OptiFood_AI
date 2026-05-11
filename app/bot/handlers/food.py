@@ -2,6 +2,7 @@
 Food handlers — all MealService calls use user.telegram_id (not internal DB id).
 """
 
+import contextlib
 import io
 
 from aiogram import Bot, F, Router
@@ -15,6 +16,8 @@ from aiogram_i18n.exceptions import KeyNotFoundError
 from app.bot.keyboards.inline import (
     get_daily_log_keyboard,
     get_edit_item_weight_keyboard,
+    get_edit_weight_back_keyboard,
+    get_weight_back_keyboard,
 )
 from app.bot.states.food import CorrectProductState, EditWeightState, FoodLogState
 from app.core.exceptions import DomainError
@@ -174,17 +177,13 @@ async def process_weight_selection(
 
     try:
         product_dto = FoodItemDTO.model_validate(product_info)
-        result = await meal_service.save_custom_weight(
-            user.telegram_id, product_dto, weight
-        )
-        text, keyboard = UIBuilder.build_success_meal_response(
-            result, i18n.get, i18n.locale
-        )
+        result = await meal_service.save_custom_weight(user.telegram_id, product_dto, weight)
+        text, keyboard = UIBuilder.build_success_meal_response(result, i18n.get, i18n.locale)
         await callback.message.edit_text(text, reply_markup=keyboard)
 
     except DomainError as e:
         try:
-            error_msg = i18n.get(f"error-{str(e)}")
+            error_msg = i18n.get(f"error-{e!s}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
         await callback.message.edit_text(error_msg)
@@ -194,9 +193,7 @@ async def process_weight_selection(
 @router.callback_query(
     F.data == "cancel_barcode_weight", StateFilter(FoodLogState.waiting_for_weight)
 )
-async def process_weight_back(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
-):
+async def process_weight_back(callback: CallbackQuery, state: FSMContext, i18n: I18nContext):
     if not isinstance(callback.message, Message):
         return
     data = await state.get_data()
@@ -227,10 +224,8 @@ async def process_custom_weight_input(
     data = await state.get_data()
     target_msg_id = data.get("target_msg_id")
 
-    try:
+    with contextlib.suppress(Exception):
         await message.delete()
-    except Exception:
-        pass
 
     weight = None
     if message.text:
@@ -242,20 +237,16 @@ async def process_custom_weight_input(
             pass
 
     if weight is None:
-        from app.bot.keyboards.inline import get_weight_back_keyboard
-
         error_text = f"{i18n.get('weight-invalid')}\n\n{i18n.get('weight-prompt')}"
 
         if target_msg_id:
-            try:
+            with contextlib.suppress(Exception):
                 await bot.edit_message_text(
                     text=error_text,
                     chat_id=message.chat.id,
                     message_id=target_msg_id,
                     reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale),
                 )
-            except Exception:
-                pass
         else:
             await message.answer(
                 error_text,
@@ -268,27 +259,21 @@ async def process_custom_weight_input(
     if not product_info:
         await state.clear()
         if target_msg_id:
-            try:
+            with contextlib.suppress(Exception):
                 await bot.edit_message_text(
                     text=i18n.get("data-lost"),
                     chat_id=message.chat.id,
                     message_id=target_msg_id,
+                    reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale),
                 )
-            except Exception:
-                pass
         else:
             await message.answer(i18n.get("data-lost"))
         return
-
     try:
         product_dto = FoodItemDTO.model_validate(product_info)
-        result = await meal_service.save_custom_weight(
-            user.telegram_id, product_dto, weight
-        )
+        result = await meal_service.save_custom_weight(user.telegram_id, product_dto, weight)
 
-        text, keyboard = UIBuilder.build_success_meal_response(
-            result, i18n.get, i18n.locale
-        )
+        text, keyboard = UIBuilder.build_success_meal_response(result, i18n.get, i18n.locale)
 
         if target_msg_id:
             await bot.edit_message_text(
@@ -302,7 +287,7 @@ async def process_custom_weight_input(
 
     except DomainError as e:
         try:
-            error_msg = i18n.get(f"error-{str(e)}")
+            error_msg = i18n.get(f"error-{e!s}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
 
@@ -333,9 +318,7 @@ async def process_edit_meal_button(
     item_id = int(callback.data.split("_")[-1])
 
     old_markup = (
-        callback.message.reply_markup.model_dump_json()
-        if callback.message.reply_markup
-        else None
+        callback.message.reply_markup.model_dump_json() if callback.message.reply_markup else None
     )
 
     await state.update_data(
@@ -390,7 +373,7 @@ async def process_edit_weight_selection(
             await callback.answer(i18n.get("item-deleted"))
 
         except DomainError as e:
-            error_key = f"error-{str(e)}"
+            error_key = f"error-{e!s}"
             try:
                 error_msg = i18n.get(error_key)
             except KeyNotFoundError:
@@ -401,8 +384,6 @@ async def process_edit_weight_selection(
         return
 
     if action == "custom":
-        from app.bot.keyboards.inline import get_edit_weight_back_keyboard
-
         await callback.message.edit_text(
             text=i18n.get("edit-weight-prompt"),
             reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
@@ -417,18 +398,14 @@ async def process_edit_weight_selection(
         return
 
     try:
-        updated_meal = await meal_service.update_item_weight(
-            user.telegram_id, item_id, new_weight
-        )
+        updated_meal = await meal_service.update_item_weight(user.telegram_id, item_id, new_weight)
 
-        text, keyboard = UIBuilder.build_updated_meal_response(
-            updated_meal, i18n.get, i18n.locale
-        )
+        text, keyboard = UIBuilder.build_updated_meal_response(updated_meal, i18n.get, i18n.locale)
         await callback.message.edit_text(text, reply_markup=keyboard)
         await callback.answer(i18n.get("weight-updated"))
 
     except DomainError as e:
-        error_key = f"error-{str(e)}"
+        error_key = f"error-{e!s}"
         try:
             error_msg = i18n.get(error_key)
         except KeyNotFoundError:
@@ -438,9 +415,7 @@ async def process_edit_weight_selection(
         await state.clear()
 
 
-@router.callback_query(
-    F.data == "ew_cancel", StateFilter(EditWeightState.waiting_for_new_weight)
-)
+@router.callback_query(F.data == "ew_cancel", StateFilter(EditWeightState.waiting_for_new_weight))
 async def process_edit_weight_cancel(
     callback: CallbackQuery,
     state: FSMContext,
@@ -454,11 +429,7 @@ async def process_edit_weight_cancel(
 
     from aiogram.types import InlineKeyboardMarkup
 
-    markup = (
-        InlineKeyboardMarkup.model_validate_json(old_markup_json)
-        if old_markup_json
-        else None
-    )
+    markup = InlineKeyboardMarkup.model_validate_json(old_markup_json) if old_markup_json else None
 
     if isinstance(callback.message, Message):
         if old_text:
@@ -481,10 +452,8 @@ async def process_edit_meal_weight_text(
     data = await state.get_data()
     target_msg_id = data.get("target_msg_id")
 
-    try:
+    with contextlib.suppress(Exception):
         await message.delete()
-    except Exception:
-        pass
 
     new_weight = None
     if message.text:
@@ -496,20 +465,16 @@ async def process_edit_meal_weight_text(
             pass
 
     if new_weight is None:
-        from app.bot.keyboards.inline import get_edit_weight_back_keyboard
-
         error_text = f"{i18n.get('weight-invalid')}\n\n{i18n.get('edit-weight-prompt')}"
 
         if target_msg_id:
-            try:
+            with contextlib.suppress(Exception):
                 await bot.edit_message_text(
                     text=error_text,
                     chat_id=message.chat.id,
                     message_id=target_msg_id,
-                    reply_markup=get_edit_weight_back_keyboard(i18n.get, i18n.locale),
+                    reply_markup=get_weight_back_keyboard(i18n.get, i18n.locale),
                 )
-            except Exception:
-                pass
         else:
             await message.answer(
                 error_text,
@@ -525,13 +490,9 @@ async def process_edit_meal_weight_text(
         return
 
     try:
-        updated_meal = await meal_service.update_item_weight(
-            user.telegram_id, item_id, new_weight
-        )
+        updated_meal = await meal_service.update_item_weight(user.telegram_id, item_id, new_weight)
 
-        text, keyboard = UIBuilder.build_updated_meal_response(
-            updated_meal, i18n.get, i18n.locale
-        )
+        text, keyboard = UIBuilder.build_updated_meal_response(updated_meal, i18n.get, i18n.locale)
 
         if target_msg_id:
             await bot.edit_message_text(
@@ -545,7 +506,7 @@ async def process_edit_meal_weight_text(
 
     except DomainError as e:
         try:
-            error_msg = i18n.get(f"error-{str(e)}")
+            error_msg = i18n.get(f"error-{e!s}")
         except KeyNotFoundError:
             error_msg = i18n.get("save-error")
 
@@ -576,9 +537,7 @@ async def process_correct_product_button(
     item_id = int(callback.data.split("_")[-1])
 
     old_markup = (
-        callback.message.reply_markup.model_dump_json()
-        if callback.message.reply_markup
-        else None
+        callback.message.reply_markup.model_dump_json() if callback.message.reply_markup else None
     )
 
     await state.update_data(
@@ -619,11 +578,7 @@ async def process_correct_product_cancel(
 
     await state.clear()
 
-    markup = (
-        InlineKeyboardMarkup.model_validate_json(old_markup_json)
-        if old_markup_json
-        else None
-    )
+    markup = InlineKeyboardMarkup.model_validate_json(old_markup_json) if old_markup_json else None
 
     if isinstance(callback.message, Message):
         if old_text:
@@ -658,10 +613,8 @@ async def process_correct_product_name(
 
     await state.clear()
 
-    try:
+    with contextlib.suppress(Exception):
         await message.delete()
-    except Exception:
-        pass
 
     if target_msg_id is not None:
         try:
@@ -673,14 +626,10 @@ async def process_correct_product_name(
             )
             effective_message_id: int = target_msg_id
         except Exception:
-            status_msg = await bot.send_message(
-                message.chat.id, i18n.get("status-analyzing-text")
-            )
+            status_msg = await bot.send_message(message.chat.id, i18n.get("status-analyzing-text"))
             effective_message_id = status_msg.message_id
     else:
-        status_msg = await bot.send_message(
-            message.chat.id, i18n.get("status-analyzing-text")
-        )
+        status_msg = await bot.send_message(message.chat.id, i18n.get("status-analyzing-text"))
         effective_message_id = status_msg.message_id
 
     await task_queue.submit_replace_item_task(
@@ -714,7 +663,7 @@ async def process_delete_daily_item(
     try:
         await meal_service.delete_item(user.telegram_id, item_id)
     except DomainError as e:
-        error_key = f"error-{str(e)}"
+        error_key = f"error-{e!s}"
         try:
             error_msg = i18n.get(error_key)
         except KeyNotFoundError:

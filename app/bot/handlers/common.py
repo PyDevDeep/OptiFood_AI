@@ -32,9 +32,7 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def cmd_start(
-    message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO
-):
+async def cmd_start(message: Message, state: FSMContext, i18n: I18nContext, user: UserDTO):
     """Handle /start command. User is guaranteed to exist, created by middleware."""
     await state.clear()
 
@@ -46,9 +44,7 @@ async def cmd_start(
         )
         return
 
-    await message.answer(
-        text=i18n.get("start-welcome"), reply_markup=get_main_menu(i18n.get)
-    )
+    await message.answer(text=i18n.get("start-welcome"), reply_markup=get_main_menu(i18n.get))
 
 
 @router.callback_query(F.data.startswith("set_lang_"))
@@ -166,9 +162,7 @@ async def cmd_weight_stub(message: Message):
 
 
 @router.callback_query(F.data == "start_set_goal")
-async def process_start_set_goal(
-    callback: CallbackQuery, state: FSMContext, i18n: I18nContext
-):
+async def process_start_set_goal(callback: CallbackQuery, state: FSMContext, i18n: I18nContext):
     """Handle the set-goal inline button during onboarding."""
     if not isinstance(callback.message, Message):
         return await callback.answer()
@@ -210,9 +204,7 @@ async def process_settings_premium_btn(callback: CallbackQuery, i18n: I18nContex
     caption_text = i18n.get("premium-promo")
     btn_text = i18n.get("kb-buy-premium")
     premium_kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=btn_text, url=settings.PREMIUM_URL)]
-        ]
+        inline_keyboard=[[InlineKeyboardButton(text=btn_text, url=settings.PREMIUM_URL)]]
     )
 
     photo_path = "app/assets/images/premium_upsell.jpg"
@@ -331,9 +323,7 @@ async def cmd_history(
     analytics_service: AnalyticsService,
 ):
     """Handle dashboard invocation from the main menu (defaults to 'Day' period)."""
-    await _render_dashboard(
-        message, i18n, user, analytics_service, period="day", edit_msg=False
-    )
+    await _render_dashboard(message, i18n, user, analytics_service, period="day", edit_msg=False)
 
 
 @router.callback_query(F.data.startswith("dash_period_"))

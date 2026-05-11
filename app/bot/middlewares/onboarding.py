@@ -1,4 +1,5 @@
-from typing import Any, Awaitable, Callable, Dict
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery, Message, TelegramObject
@@ -12,9 +13,9 @@ class OnboardingMiddleware(BaseMiddleware):
 
     async def __call__(
         self,
-        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
         event: TelegramObject,
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> Any:
         """Pass through if language is set; otherwise prompt the user to select one."""
         user: UserDTO | None = data.get("user")
@@ -24,7 +25,9 @@ class OnboardingMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         is_start_cmd = isinstance(event, Message) and event.text and event.text.startswith("/start")
-        is_lang_cb = isinstance(event, CallbackQuery) and event.data and event.data.startswith("set_lang_")
+        is_lang_cb = (
+            isinstance(event, CallbackQuery) and event.data and event.data.startswith("set_lang_")
+        )
 
         if is_start_cmd or is_lang_cb:
             return await handler(event, data)

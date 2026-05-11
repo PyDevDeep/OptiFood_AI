@@ -1,4 +1,5 @@
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -31,20 +32,12 @@ def get_weight_keyboard(
         sizes.append(1)
 
     builder.button(text=_get("kb-weight-50", locale=locale), callback_data="weight_50")
-    builder.button(
-        text=_get("kb-weight-100", locale=locale), callback_data="weight_100"
-    )
-    builder.button(
-        text=_get("kb-weight-200", locale=locale), callback_data="weight_200"
-    )
-    builder.button(
-        text=_get("kb-weight-300", locale=locale), callback_data="weight_300"
-    )
+    builder.button(text=_get("kb-weight-100", locale=locale), callback_data="weight_100")
+    builder.button(text=_get("kb-weight-200", locale=locale), callback_data="weight_200")
+    builder.button(text=_get("kb-weight-300", locale=locale), callback_data="weight_300")
     sizes.extend([2, 2])
 
-    builder.button(
-        text=_get("kb-weight-custom", locale=locale), callback_data="weight_custom"
-    )
+    builder.button(text=_get("kb-weight-custom", locale=locale), callback_data="weight_custom")
     sizes.append(1)
 
     builder.adjust(*sizes)
@@ -76,9 +69,7 @@ def get_weight_back_keyboard(
 ) -> InlineKeyboardMarkup:
     """Build a Back button to return to the barcode weight selection menu."""
     builder = InlineKeyboardBuilder()
-    builder.button(
-        text=_get("kb-back", locale=locale), callback_data="cancel_barcode_weight"
-    )
+    builder.button(text=_get("kb-back", locale=locale), callback_data="cancel_barcode_weight")
     return builder.as_markup()
 
 
@@ -89,22 +80,12 @@ def get_edit_item_weight_keyboard(
     builder = InlineKeyboardBuilder()
 
     builder.button(text=_get("kb-weight-50", locale=locale), callback_data="ew_val_50")
-    builder.button(
-        text=_get("kb-weight-100", locale=locale), callback_data="ew_val_100"
-    )
-    builder.button(
-        text=_get("kb-weight-200", locale=locale), callback_data="ew_val_200"
-    )
-    builder.button(
-        text=_get("kb-weight-300", locale=locale), callback_data="ew_val_300"
-    )
+    builder.button(text=_get("kb-weight-100", locale=locale), callback_data="ew_val_100")
+    builder.button(text=_get("kb-weight-200", locale=locale), callback_data="ew_val_200")
+    builder.button(text=_get("kb-weight-300", locale=locale), callback_data="ew_val_300")
 
-    builder.button(
-        text=_get("kb-weight-custom", locale=locale), callback_data="ew_val_custom"
-    )
-    builder.button(
-        text=_get("kb-delete-item", locale=locale), callback_data="ew_val_delete"
-    )
+    builder.button(text=_get("kb-weight-custom", locale=locale), callback_data="ew_val_custom")
+    builder.button(text=_get("kb-delete-item", locale=locale), callback_data="ew_val_delete")
     builder.button(text=_get("kb-cancel", locale=locale), callback_data="ew_cancel")
 
     builder.adjust(2, 2, 1, 1, 1)
@@ -138,9 +119,7 @@ def get_settings_keyboard(_get: Translator) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text=f"👤 {_get('kb-profile')}", callback_data="settings_profile")
     builder.button(text=f"🌐 {_get('kb-language')}", callback_data="settings_language")
-    builder.button(
-        text=f"🔔 {_get('kb-notifications')}", callback_data="settings_notifications"
-    )
+    builder.button(text=f"🔔 {_get('kb-notifications')}", callback_data="settings_notifications")
     builder.button(text=f"💎 {_get('kb-premium')}", callback_data="settings_premium")
     builder.adjust(1)  # One button per row
     return builder.as_markup()
@@ -160,15 +139,9 @@ def get_dashboard_keyboard(
         )
 
     # Build period tabs, marking the active one
-    day_text = ("✅ " if current_period == "day" else "") + _get(
-        "kb-stat-day", locale=locale
-    )
-    week_text = ("✅ " if current_period == "week" else "") + _get(
-        "kb-stat-week", locale=locale
-    )
-    month_text = ("✅ " if current_period == "month" else "") + _get(
-        "kb-stat-month", locale=locale
-    )
+    day_text = ("✅ " if current_period == "day" else "") + _get("kb-stat-day", locale=locale)
+    week_text = ("✅ " if current_period == "week" else "") + _get("kb-stat-week", locale=locale)
+    month_text = ("✅ " if current_period == "month" else "") + _get("kb-stat-month", locale=locale)
 
     builder.button(text=day_text, callback_data="dash_period_day")
     builder.button(text=week_text, callback_data="dash_period_week")
@@ -206,7 +179,5 @@ def get_start_goal_keyboard(
 ) -> InlineKeyboardMarkup:
     """Build a quick set-goal button for the onboarding flow."""
     builder = InlineKeyboardBuilder()
-    builder.button(
-        text=_get("kb-set-goal", locale=locale), callback_data="start_set_goal"
-    )
+    builder.button(text=_get("kb-set-goal", locale=locale), callback_data="start_set_goal")
     return builder.as_markup()

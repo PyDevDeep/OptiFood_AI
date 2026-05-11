@@ -1,6 +1,7 @@
 import logging
-from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timezone
+from typing import Any
 
 from aiogram import BaseMiddleware
 from aiogram.types import (
@@ -30,9 +31,9 @@ class AntiSpamMiddleware(BaseMiddleware):
 
     async def __call__(
         self,
-        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
         event: TelegramObject,
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> Any:
         if not isinstance(event, Message):
             return await handler(event, data)
@@ -62,9 +63,9 @@ class QuotaMiddleware(BaseMiddleware):
 
     async def __call__(
         self,
-        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
         event: TelegramObject,
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> Any:
         if not isinstance(event, Message) or not event.from_user:
             return await handler(event, data)
@@ -78,7 +79,7 @@ class QuotaMiddleware(BaseMiddleware):
         if db_user and getattr(db_user, "is_premium", False):
             return await handler(event, data)
 
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
 
         if event.photo:
             content_type = "photo"
@@ -104,9 +105,7 @@ class QuotaMiddleware(BaseMiddleware):
             btn_text = i18n.get("kb-buy-premium")
 
             premium_kb = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [InlineKeyboardButton(text=btn_text, url=settings.PREMIUM_URL)]
-                ]
+                inline_keyboard=[[InlineKeyboardButton(text=btn_text, url=settings.PREMIUM_URL)]]
             )
 
             photo_path = "app/assets/images/premium_upsell.jpg"

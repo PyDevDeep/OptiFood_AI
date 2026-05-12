@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from types import TracebackType
-from typing import TYPE_CHECKING
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 if TYPE_CHECKING:
     from app.infrastructure.database.repositories.meal_repository import MealRepository
@@ -26,9 +25,9 @@ class IUnitOfWork(ABC):
 
     # Repositories declared as attributes for IDE autocomplete support.
     # Concrete types are specified under TYPE_CHECKING to avoid circular imports at runtime.
-    meals: "MealRepository"
-    users: "UserRepository"
-    products: "ProductRepository"
+    meals: MealRepository
+    users: UserRepository
+    products: ProductRepository
 
     @abstractmethod
     async def __aenter__(self) -> Self:

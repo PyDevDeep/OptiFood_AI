@@ -38,12 +38,12 @@ class IProductProvider(ABC):
     """
 
     @abstractmethod
-    async def get_by_id(self, product_id: int) -> Optional[object]:
+    async def get_by_id(self, product_id: int) -> object | None:
         """Fetch a product by its primary key."""
         ...
 
     @abstractmethod
-    async def get_by_barcode(self, barcode: str) -> Optional[object]:
+    async def get_by_barcode(self, barcode: str) -> object | None:
         """Fetch a product by barcode string."""
         ...
 
@@ -68,8 +68,6 @@ class IExternalFoodClient(ABC):
     """Abstract client for fetching product data from an external source."""
 
     @abstractmethod
-    async def fetch_product(
-        self, barcode: str, locale: str = "en"
-    ) -> FoodItemDTO | None:
+    async def fetch_product(self, barcode: str, locale: str = "en") -> FoodItemDTO | None:
         """Fetch product data by barcode; return None if not found."""
         ...

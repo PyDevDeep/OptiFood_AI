@@ -6,7 +6,7 @@ class IEmbeddingCache(ABC):
     """Abstract contract for caching vector embeddings."""
 
     @abstractmethod
-    async def get_embedding(self, key: str) -> Optional[str]:
+    async def get_embedding(self, key: str) -> str | None:
         """Return a cached embedding string, or None if not present."""
         pass
 

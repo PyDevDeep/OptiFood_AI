@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
-from typing import Any, AsyncGenerator
+from collections.abc import AsyncGenerator
+from typing import Any
 
 
 class ITaskQueue(ABC):
@@ -64,6 +65,6 @@ class IPubSubSubscriber(ABC):
     """Abstract port for listening to domain events published by the worker."""
 
     @abstractmethod
-    async def subscribe(self, channel: str) -> AsyncGenerator[dict[str, Any], None]:
+    async def subscribe(self, channel: str) -> AsyncGenerator[dict[str, Any]]:
         """Subscribe to a channel and yield parsed payload dicts asynchronously."""
         yield {}  # yield instead of pass so Pylance recognises this as a generator

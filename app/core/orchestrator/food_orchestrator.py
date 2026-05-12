@@ -28,7 +28,5 @@ class FoodOrchestrator:
         items = await self.text_pipeline.execute(text, user_language)
         return OrchestratorResult(items=items)
 
-    async def process_image_log(
-        self, image_bytes: bytes, user_language: str
-    ) -> OrchestratorResult:
+    async def process_image_log(self, image_bytes: bytes, user_language: str) -> OrchestratorResult:
         return await self.image_pipeline.execute(image_bytes, user_language)

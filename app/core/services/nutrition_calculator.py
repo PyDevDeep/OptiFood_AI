@@ -101,9 +101,7 @@ class NutritionCalculator:
         }
 
     @staticmethod
-    def calculate_custom_weight(
-        product: FoodItemDTO, weight: float
-    ) -> dict[str, float]:
+    def calculate_custom_weight(product: FoodItemDTO, weight: float) -> dict[str, float]:
         """Calculate macros for an arbitrary weight (grams) of the given product."""
         multiplier = weight / 100.0
         return {
@@ -134,22 +132,18 @@ class NutritionCalculator:
             fiber = item.fiber_per_100g
             alcohol = item.alcohol_per_100g
 
-        calculated = NutritionCalculator.recalculate_calories(
-            prot, fat, carbs, fiber, alcohol
-        )
+        calculated = NutritionCalculator.recalculate_calories(prot, fat, carbs, fiber, alcohol)
 
         if cal > 50 and calculated == 0:
             return False
         if cal > 0 and abs(cal - calculated) / cal > 0.30:
             return False
-        if any(v < 0 for v in [cal, prot, fat, carbs, fiber, alcohol]):
-            return False
-        return True
+        return all(v >= 0 for v in [cal, prot, fat, carbs, fiber, alcohol])
 
     @staticmethod
     def sanitize_dto(
         dto: FoodItemDTO, vowels: str = "", min_name_length: int = 2
-    ) -> Optional[FoodItemDTO]:
+    ) -> FoodItemDTO | None:
         """Validate and sanitize a FoodItemDTO; return None if it fails any check."""
         name = dto.name.lower()
 
@@ -164,15 +158,9 @@ class NutritionCalculator:
                 return None
 
         total_macros = (
-            dto.protein_per_100g
-            + dto.fat_per_100g
-            + dto.carbs_per_100g
-            + dto.alcohol_per_100g
+            dto.protein_per_100g + dto.fat_per_100g + dto.carbs_per_100g + dto.alcohol_per_100g
         )
-        if (
-            total_macros > MAX_MACROS_SUM_PER_100G
-            or dto.calories_per_100g > MAX_CALORIES_PER_100G
-        ):
+        if total_macros > MAX_MACROS_SUM_PER_100G or dto.calories_per_100g > MAX_CALORIES_PER_100G:
             return None
 
         dto.calories_per_100g = NutritionCalculator.recalculate_calories(

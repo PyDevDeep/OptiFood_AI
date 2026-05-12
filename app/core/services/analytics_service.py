@@ -45,9 +45,7 @@ class AnalyticsService:
             date_str = now_local.strftime("%d.%m.%Y")
             title_key = "stats-title-day"
 
-        end_local = datetime.combine(
-            now_local.date(), time.min, tzinfo=user_tz
-        ) + timedelta(days=1)
+        end_local = datetime.combine(now_local.date(), time.min, tzinfo=user_tz) + timedelta(days=1)
 
         start_utc = start_local.astimezone(ZoneInfo("UTC"))
         end_utc = end_local.astimezone(ZoneInfo("UTC"))
@@ -56,9 +54,7 @@ class AnalyticsService:
 
         # Divide only by days that have records, not the full period length
         if period in ("week", "month"):
-            active_days = await self.uow.meals.count_active_days(
-                user.id, start_utc, end_utc
-            )
+            active_days = await self.uow.meals.count_active_days(user.id, start_utc, end_utc)
             divisor = active_days if active_days > 0 else 1
         else:
             divisor = 1

@@ -1,7 +1,9 @@
 import logging
 import os
 from logging.handlers import RotatingFileHandler
-from app.config import settings 
+
+from app.config import settings
+
 
 def configure_logging(process_type: str = "api"):
     """Configure root logger for the given process type ('api' or 'worker')."""
@@ -13,9 +15,7 @@ def configure_logging(process_type: str = "api"):
     log_filename = f"{log_dir}/optifood.log" if process_type == "api" else f"{log_dir}/worker.log"
     log_level = getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO)
 
-    log_formatter = logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    )
+    log_formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
     file_handler = RotatingFileHandler(
         log_filename,

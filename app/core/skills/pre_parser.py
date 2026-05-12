@@ -1,5 +1,5 @@
 import re
-from typing import Any, Optional
+from typing import Any
 
 from app.core.exceptions import DomainError
 from app.core.skills.text_normalizer import normalizer
@@ -9,7 +9,7 @@ class FoodParserPipeline:
     """Multi-level text parsing pipeline for food input. Locale-agnostic."""
 
     @classmethod
-    def preprocess(cls, text: str) -> Optional[str]:
+    def preprocess(cls, text: str) -> str | None:
         if not text:
             return None
 
@@ -21,7 +21,7 @@ class FoodParserPipeline:
         return text
 
     @classmethod
-    def regex_parse(cls, text: str, locale: str, rules: dict[str, Any]) -> Optional[dict[str, Any]]:
+    def regex_parse(cls, text: str, locale: str, rules: dict[str, Any]) -> dict[str, Any] | None:
         if len(re.findall(r"\b\d+(?:\.\d+)?\b", text)) > 1 or any(
             w in text for w in rules["complex_words"]
         ):
@@ -61,10 +61,7 @@ class FoodParserPipeline:
                 unit = cls.unit_inference(amount, raw_unit, locale, rules)
                 normalized_food = normalizer.normalize(clean_food, locale=locale)
 
-                if (
-                    raw_unit
-                    and raw_unit.lower() in rules["conversion_to_standard_units"]
-                ):
+                if raw_unit and raw_unit.lower() in rules["conversion_to_standard_units"]:
                     amount *= 1000.0
 
                 return {
@@ -79,7 +76,7 @@ class FoodParserPipeline:
 
     @classmethod
     def unit_inference(
-        cls, amount: float, raw_unit: Optional[str], locale: str, rules: dict[str, Any]
+        cls, amount: float, raw_unit: str | None, locale: str, rules: dict[str, Any]
     ) -> str:
         if not raw_unit:
             return "шт" if amount <= 15 else "г"
@@ -98,7 +95,9 @@ class FoodParserPipeline:
         return "г"
 
     @classmethod
-    def parse_simple_query(cls, text: str, locale: str, rules: dict[str, Any]) -> Optional[dict[str, Any]]:
+    def parse_simple_query(
+        cls, text: str, locale: str, rules: dict[str, Any]
+    ) -> dict[str, Any] | None:
         from app.core.constants import (
             FRACTION_EDGE_CASE_PATTERN,
             SMART_DEFAULT_PIECES_LIMIT,
@@ -111,9 +110,7 @@ class FoodParserPipeline:
         if not processed_text:
             return None
 
-        clean_text = re.sub(
-            rules["garbage_prefixes_pattern"], "", processed_text
-        ).strip()
+        clean_text = re.sub(rules["garbage_prefixes_pattern"], "", processed_text).strip()
 
         if any(fw in clean_text for fw in rules["fallback_keywords"]):
             return None
@@ -129,9 +126,10 @@ class FoodParserPipeline:
 
         match = re.search(pattern, clean_text, re.IGNORECASE)
 
-        if not match or cls.is_complex_query(clean_text, locale, rules=rules):
-            if bool(re.search(r"\d", clean_text)) or not match:
-                return None
+        if (not match or cls.is_complex_query(clean_text, locale, rules=rules)) and (
+            bool(re.search(r"\d", clean_text)) or not match
+        ):
+            return None
 
         amount = float(match.group("amount").replace(",", "."))
         raw_unit = match.group("unit")
@@ -158,9 +156,7 @@ class FoodParserPipeline:
             if amount <= SMART_DEFAULT_PIECES_LIMIT:
                 unit = "шт"
 
-        food_name = re.sub(
-            pattern, "", clean_text, count=1, flags=re.IGNORECASE
-        ).strip()
+        food_name = re.sub(pattern, "", clean_text, count=1, flags=re.IGNORECASE).strip()
         food_name = re.sub(r"^[,\s]+|[,\s]+$", "", food_name)
 
         if not food_name or len(food_name) < 2:

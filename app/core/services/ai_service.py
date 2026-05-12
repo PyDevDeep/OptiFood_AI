@@ -26,9 +26,7 @@ class AIService:
         if cls._client is None:
             if not settings.OPENAI_API_KEY:
                 raise RuntimeError("OPENAI_API_KEY is not configured.")
-            cls._client = AsyncOpenAI(
-                api_key=settings.OPENAI_API_KEY.get_secret_value()
-            )
+            cls._client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY.get_secret_value())
         return cls._client
 
     @classmethod
@@ -37,9 +35,7 @@ class AIService:
         cls._cache = cache_adapter
 
     @classmethod
-    async def analyze_text(
-        cls, prompt: str, temperature: float = 0.1
-    ) -> dict[str, Any] | None:
+    async def analyze_text(cls, prompt: str, temperature: float = 0.1) -> dict[str, Any] | None:
         client = cls._get_client()
         try:
             response = await client.chat.completions.create(
@@ -62,7 +58,7 @@ class AIService:
 
     @classmethod
     async def generate_embedding(cls, text: str) -> list[float] | None:
-        text_hash = hashlib.md5(text.encode("utf-8")).hexdigest()
+        text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
         cache_key = f"emb:{text_hash}"
 
         if cls._cache:

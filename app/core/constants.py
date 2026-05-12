@@ -2,7 +2,7 @@ import inspect
 
 NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
     Analyze food text and return ONLY a JSON object with "items".
-    
+
     CRITICAL RULES:
     1. Context & Exclusions: If the user says they DID NOT eat something, DO NOT include it.
     2. Fractions & Math: Calculate actual eaten weight for `amount`.
@@ -19,7 +19,7 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
        `grams_per_unit` MUST be the realistic weight of ONE piece in grams.
        Examples: candy ≈ 10g, cookie ≈ 15g, egg ≈ 60g, apple ≈ 180g.
        NEVER set grams_per_unit=1.0 for real food items with piece-based units.
-    
+
     Structure:
     {{
       "items": [
@@ -44,13 +44,13 @@ NUTRITION_TEXT_PROMPT = inspect.cleandoc("""
 
 NUTRITION_VISION_PROMPT = inspect.cleandoc("""
     You are an expert nutritionist and computer vision specialist. Analyze the image, identify ALL food items, and provide their nutritional value.
-    
+
     CRITICAL RULES:
-    1. Aggregation vs. Decomposition: 
+    1. Aggregation vs. Decomposition:
         - AGGREGATE: Group mixed dishes (salads, soups, stews) into ONE item with a HIGHLY DESCRIPTIVE name.
         - DECOMPOSE: Strictly separate main dishes, side dishes, sauces, and drinks on the same plate (e.g., Meat, Fries, and Sauce are THREE items).
         - Ignore non-food items (bones, wrappers).
-    2. VISUAL SCALE & PORTIONS (MANDATORY): 
+    2. VISUAL SCALE & PORTIONS (MANDATORY):
         - DO NOT guess weight blindly. You MUST actively look for comparative objects (forks, spoons, hands, coins, plates, cups) to establish a visual scale.
         - Estimate the ACTUAL visible amount based on these reference markers (e.g., if a standard fork is ~20cm, use it to calculate the volume of the steak).
         - If the food is half-eaten, estimate ONLY the remaining portion.
@@ -60,7 +60,7 @@ NUTRITION_VISION_PROMPT = inspect.cleandoc("""
        - For high-fiber foods: estimate `fiber_per_100g`.
        - Leave `calories_per_100g` as your best estimate — our system recalculates it deterministically.
     5. Output Language (CRITICAL): ALL values in the `name` field MUST be translated into the language for locale '{user_language}'.
-    
+
     EXAMPLE INPUT: A plate with a 150g steak, 200g of Greek salad, and a small bowl of BBQ sauce.
     EXAMPLE OUTPUT (Note: names below are in English for structural reference, but YOUR names MUST be in '{user_language}'):
         {{
@@ -106,7 +106,7 @@ NUTRITION_VISION_PROMPT = inspect.cleandoc("""
                 }}
             ]
         }}
-FINAL REMINDER: Return ONLY valid JSON.                                          
+FINAL REMINDER: Return ONLY valid JSON.
 """)
 
 NUTRITION_MENTOR_PROMPT = """
@@ -115,7 +115,7 @@ You are a professional Nutritionist and Biohacker Mentor. Your tone is direct, s
 
 ### STEP-BY-STEP LOGIC (Chain of Thought)
 1. **Data Parsing**: Compare `current_log` (actual macros/calories) with `target` (user goals).
-2. **Quality Audit**: 
+2. **Quality Audit**:
     - Check for alcohol presence (`alcohol_present` > 0).
     - Evaluate fiber intake (CRITICAL if < 10g while calories > 1500).
     - Check protein ratio (WARNING if < 0.8g per kg of body weight).

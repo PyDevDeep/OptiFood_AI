@@ -1,6 +1,5 @@
 import io
 import logging
-from typing import Optional
 
 import zxingcpp
 from PIL import Image
@@ -8,7 +7,7 @@ from PIL import Image
 logger = logging.getLogger(__name__)
 
 
-def detect_barcode(image_bytes: bytes) -> Optional[str]:
+def detect_barcode(image_bytes: bytes) -> str | None:
     """Detect a barcode in the image bytes using zxing-cpp and return its text value."""
     try:
         with Image.open(io.BytesIO(image_bytes)) as image:

@@ -20,6 +20,8 @@ from app.core.skills.pre_parser import FoodParserPipeline
 from app.core.skills.text_normalizer import normalizer
 from app.schemas.food import FoodItemDTO, OrchestratorResult
 
+_background_tasks = set()
+
 
 class ProductIndexer:
     """Isolated L5 service responsible for background caching and vectorization of new products."""
@@ -29,7 +31,7 @@ class ProductIndexer:
         self.vector_store = vector_store
 
     async def index_items(
-        self, items: list[FoodItemDTO], fallback_embedding: Optional[list[float]] = None
+        self, items: list[FoodItemDTO], fallback_embedding: list[float] | None = None
     ) -> None:
         """Cache and vectorize each item; run all items concurrently."""
 
@@ -38,24 +40,20 @@ class ProductIndexer:
             if not clean_name:
                 return
 
-            canonical_amount = (
-                100.0 if item_data.unit.lower() in STANDARD_METRIC_UNITS else 1.0
-            )
+            canonical_amount = 100.0 if item_data.unit.lower() in STANDARD_METRIC_UNITS else 1.0
             base_for_cache = item_data.model_copy(update={"amount": canonical_amount})
 
             await self.cache.set_cached_food(clean_name, [base_for_cache])
 
             # Reuse the fallback embedding for single-item results; generate otherwise
-            item_emb: Optional[list[float]] = (
+            item_emb: list[float] | None = (
                 fallback_embedding
                 if fallback_embedding and len(items) == 1
                 else await AIService.generate_embedding(clean_name)
             )
 
             if item_emb:
-                await self.vector_store.save_food_from_dto(
-                    clean_name, item_emb, base_for_cache
-                )
+                await self.vector_store.save_food_from_dto(clean_name, item_emb, base_for_cache)
 
         await asyncio.gather(*(process_single_item(item) for item in items))
 
@@ -91,7 +89,7 @@ class TextRecognitionPipeline:
             )
         except DomainError as e:
             if str(e) == "not_food":
-                raise RecognitionFailedError("recognition-failed")
+                raise RecognitionFailedError("recognition-failed") from e
             raise e
 
         search_query = (
@@ -99,11 +97,9 @@ class TextRecognitionPipeline:
             if parsed_data
             else normalizer.normalize(text, locale=user_language)
         )
-        is_complex = FoodParserPipeline.is_complex_query(
-            text, user_language, rules=rules
-        )
-        items: Optional[list[FoodItemDTO]] = None
-        embedding: Optional[list[float]] = None
+        is_complex = FoodParserPipeline.is_complex_query(text, user_language, rules=rules)
+        items: list[FoodItemDTO] | None = None
+        embedding: list[float] | None = None
 
         if not is_complex:
             # L1 — Redis Cache
@@ -119,14 +115,8 @@ class TextRecognitionPipeline:
             if fuzzy_match_id:
                 db_product = await self.product_provider.get_by_id(fuzzy_match_id)
                 if db_product:
-                    items = [
-                        FoodItemMapper.convert_db_product_to_item(
-                            db_product, parsed_data
-                        )
-                    ]
-                    base_item = FoodItemMapper.convert_db_product_to_item(
-                        db_product, None
-                    )
+                    items = [FoodItemMapper.convert_db_product_to_item(db_product, parsed_data)]
+                    base_item = FoodItemMapper.convert_db_product_to_item(db_product, None)
                     await self.cache.set_cached_food(search_query, [base_item])
                     return items
 
@@ -154,7 +144,9 @@ class TextRecognitionPipeline:
         FoodItemMapper.apply_parsed_amounts(items, parsed_data)
 
         # Fire-and-forget: pipeline does not wait for Pinecone indexing
-        asyncio.create_task(self.indexer.index_items(items, embedding))
+        task = asyncio.create_task(self.indexer.index_items(items, embedding))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
         return items
 
@@ -182,7 +174,7 @@ class ImageRecognitionPipeline:
         min_len: int = rules.get("min_food_name_length", 2)
 
         raw_barcode = await asyncio.to_thread(detect_barcode, image_bytes)
-        barcode: Optional[str] = raw_barcode.strip() if raw_barcode else None
+        barcode: str | None = raw_barcode.strip() if raw_barcode else None
 
         if barcode:
             local_product = await self.product_provider.get_by_barcode(barcode)
@@ -191,9 +183,7 @@ class ImageRecognitionPipeline:
                 item_dto = FoodItemMapper.convert_db_product_to_item(
                     local_product, None, source="ai"
                 )
-                return OrchestratorResult(
-                    barcode_found=True, barcode=barcode, product=item_dto
-                )
+                return OrchestratorResult(barcode_found=True, barcode=barcode, product=item_dto)
 
             clean_product_dto = await self.external_client.fetch_product(barcode)
             if clean_product_dto:
@@ -213,6 +203,8 @@ class ImageRecognitionPipeline:
                 raise RecognitionFailedError("barcode_not_found")
             raise RecognitionFailedError("vision-recognition-failed")
 
-        asyncio.create_task(self.indexer.index_items(items))
+        task = asyncio.create_task(self.indexer.index_items(items))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
         return OrchestratorResult(barcode_found=False, barcode=barcode, items=items)

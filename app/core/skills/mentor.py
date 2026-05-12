@@ -1,11 +1,12 @@
 import json
-from typing import Optional
 
 from app.core.constants import NUTRITION_MENTOR_PROMPT
 from app.core.services.ai_service import AIService
 
 
-async def get_mentor_verdict(stats_payload: dict[str, object], locale: str) -> Optional[dict[str, object]]:
+async def get_mentor_verdict(
+    stats_payload: dict[str, object], locale: str
+) -> dict[str, object] | None:
     """AI mentor skill — pure domain logic: accepts raw stats, returns an insight dict."""
     if not stats_payload or not stats_payload.get("has_meals"):
         return None

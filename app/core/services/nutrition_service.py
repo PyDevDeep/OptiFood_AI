@@ -152,7 +152,7 @@ class MealService:
 
             key = f"bc_{item.barcode}" if item.barcode else f"nm_{item.name}"
             db_product = products_map.get(key)
-            product_id: Optional[int] = db_product.id if db_product else None
+            product_id: int | None = db_product.id if db_product else None
 
             meal_dto.items.append(
                 MealItemDTO(
@@ -203,9 +203,7 @@ class MealService:
 
         return self._map_meal_to_dto(meal_orm)
 
-    async def delete_item(
-        self, telegram_id: int, item_id: int
-    ) -> Optional[MealResponseDTO]:
+    async def delete_item(self, telegram_id: int, item_id: int) -> MealResponseDTO | None:
         """
         Delete an item from a meal.
 
@@ -246,13 +244,9 @@ class MealService:
         calc: dict[str, float] = NutritionCalculator.calculate_custom_weight(product_dto, weight)
 
         products_map = await self.uow.products.get_or_create_bulk([product_dto])
-        key = (
-            f"bc_{product_dto.barcode}"
-            if product_dto.barcode
-            else f"nm_{product_dto.name}"
-        )
+        key = f"bc_{product_dto.barcode}" if product_dto.barcode else f"nm_{product_dto.name}"
         db_product = products_map.get(key)
-        product_id: Optional[int] = db_product.id if db_product else None
+        product_id: int | None = db_product.id if db_product else None
 
         meal_dto = MealCreateDTO(
             user_id=user.id,
@@ -297,7 +291,7 @@ class MealService:
             else f"nm_{new_product_dto.name}"
         )
         db_product = products_map.get(key)
-        new_product_id: Optional[int] = db_product.id if db_product else None
+        new_product_id: int | None = db_product.id if db_product else None
 
         replace_ctx = ItemUpdateContextDTO(
             meal_id=item_ctx.meal_id,
@@ -340,9 +334,9 @@ class MealService:
         user_tz = self._get_user_timezone(user)
 
         now_local = datetime.now(user_tz)
-        start_utc = datetime.combine(
-            now_local.date(), time.min, tzinfo=user_tz
-        ).astimezone(ZoneInfo("UTC"))
+        start_utc = datetime.combine(now_local.date(), time.min, tzinfo=user_tz).astimezone(
+            ZoneInfo("UTC")
+        )
         end_utc = start_utc + timedelta(days=1)
 
         items = await self.uow.meals.get_daily_items(user.id, start_utc, end_utc)

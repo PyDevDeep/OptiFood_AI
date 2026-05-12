@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any
 
 from app.schemas.food import FoodItemDTO, FoodSourceType
 
@@ -7,9 +7,7 @@ class FoodItemMapper:
     """Mapper for transforming external data into typed FoodItemDTO objects."""
 
     @staticmethod
-    def apply_parsed_amounts(
-        items: list[FoodItemDTO], parsed_data: dict[str, Any] | None
-    ) -> None:
+    def apply_parsed_amounts(items: list[FoodItemDTO], parsed_data: dict[str, Any] | None) -> None:
         """Update amount and unit fields in-place on each DTO."""
         if not parsed_data:
             return
@@ -22,7 +20,7 @@ class FoodItemMapper:
     def convert_db_product_to_item(
         cls,
         db_product: Any,
-        parsed_data: Optional[dict[str, Any]] = None,
+        parsed_data: dict[str, Any] | None = None,
         source: FoodSourceType = "rapidfuzz_db",
     ) -> FoodItemDTO:
         """Convert a DB product model to a FoodItemDTO, optionally applying parsed amounts."""

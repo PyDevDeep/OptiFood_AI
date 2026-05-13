@@ -46,15 +46,15 @@ history-no-meals = 🍽 <b>You haven't recorded anything today.</b>
     Send me a food description or photo!
 history-stats =
     { $title }
-    
+
     🔥 Calories: { $total_cal } / { $goal } kcal
     📈 Progress: [{ $progress }] { $percent }%
-    
+
     🥩 Protein: { $total_prot }g
     🧈 Fat: { $total_fat }g
     🍞 Carbs (Net): { $net_carb }g
        └ Fiber: { $fiber }g (accounted for 🌿)
-    
+
     🍷 Alcohol: { $alcohol } kcal
     (listed separately, not included in macros)
 history-user-not-found = ❌ I couldn't find you in the database. Please press /start.
@@ -107,7 +107,7 @@ menu-settings = Settings
 menu-weight = Weight
 
 premium-promo = 💎 <b>OptiFood Premium</b>
-    
+
     Remove all limits and get the most:
     • Unlimited photo recognition
     • Unlimited voice messages
@@ -160,11 +160,11 @@ weight-prompt = ✍️ <b>Enter weight in grams (e.g., 150):</b>
 mentor-analyzing = 🧠 Analyzing your day. Waiting for the diagnosis...
 mentor-error = ❌ The mentor is temporarily unavailable or failed to analyze the data. Try again later.
 
-mentor-result = 
+mentor-result =
     🧠 <b>VERDICT:</b> { $verdict }
-    
+
     🧊 <b>THE COLD TRUTH:</b> { $cold_truth }
-    
+
     ⚡ <b>NEXT STEP:</b> { $next_step }
 error-access_denied = ❌ You don't have access to this record
 error-item_not_found = ❌ Record not found

@@ -46,15 +46,15 @@ history-no-meals = 🍽 <b>Dzisiaj jeszcze nic nie zapisałeś.</b>
     Wyślij mi opis posiłku lub zdjęcie!
 history-stats =
     { $title }
-    
+
     🔥 Kalorie: { $total_cal } / { $goal } kcal
     📈 Postęp: [{ $progress }] { $percent }%
-    
+
     🥩 Białko: { $total_prot }g
     🧈 Tłuszcze: { $total_fat }g
     🍞 Węglowodany (Netto): { $net_carb }g
        └ Błonnik: { $fiber }g (uwzględniono 🌿)
-    
+
     🍷 Alkohol: { $alcohol } kcal
     (wymienione osobno, nie wlicza się do makroskładników)
 history-user-not-found = ❌ Nie znaleziono Cię w bazie. Naciśnij /start.
@@ -107,7 +107,7 @@ menu-settings = Ustawienia
 menu-weight = Waga
 
 premium-promo = 💎 <b>OptiFood Premium</b>
-    
+
     Zdejmij wszystkie limity:
     • Nielimitowane rozpoznawanie zdjęć
     • Nielimitowane wiadomości głosowe
@@ -160,11 +160,11 @@ weight-prompt = ✍️ <b>Wpisz wagę w gramach (np. 150):</b>
 mentor-analyzing = 🧠 Analizuję twój dzień. Czekam na diagnozę...
 mentor-error = ❌ Mentor jest tymczasowo niedostępny lub nie mógł przeanalizować danych. Spróbuj ponownie później.
 
-mentor-result = 
+mentor-result =
     🧠 <b>WERDYKT:</b> { $verdict }
-    
+
     🧊 <b>GORZKA PRAWDA:</b> { $cold_truth }
-    
+
     ⚡ <b>NASTĘPNY KROK:</b> { $next_step }
 meal-deleted = Posiłek został pomyślnie usunięty
 weight-updated = Waga została pomyślnie zaktualizowana

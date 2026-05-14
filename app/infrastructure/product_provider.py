@@ -18,11 +18,11 @@ class AsyncProductProvider(IProductProvider):
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]):
         self._session_factory = session_factory
 
-    async def get_by_id(self, product_id: int) -> Optional[Product]:
+    async def get_by_id(self, product_id: int) -> Product | None:
         async with self._session_factory() as session:
             return await session.get(Product, product_id)
 
-    async def get_by_barcode(self, barcode: str) -> Optional[Product]:
+    async def get_by_barcode(self, barcode: str) -> Product | None:
         async with self._session_factory() as session:
             stmt = select(Product).where(Product.barcode == barcode).limit(1)
             return (await session.execute(stmt)).scalar_one_or_none()

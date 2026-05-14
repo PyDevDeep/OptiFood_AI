@@ -23,9 +23,7 @@ class ProductRepository:
     async def get_product_by_id(self, product_id: int) -> Product | None:
         return await self.session.get(Product, product_id)
 
-    async def get_top_products_for_cache(
-        self, limit: int = 10000
-    ) -> list[tuple[int, str]]:
+    async def get_top_products_for_cache(self, limit: int = 10000) -> list[tuple[int, str]]:
         stmt = (
             select(Product.id, Product.name)
             .outerjoin(MealItem, Product.id == MealItem.product_id)
@@ -36,9 +34,7 @@ class ProductRepository:
         result = await self.session.execute(stmt)
         return [(row.id, row.name) for row in result.all()]
 
-    async def get_or_create_bulk(
-        self, items_data: list[FoodItemDTO]
-    ) -> dict[str, Product]:
+    async def get_or_create_bulk(self, items_data: list[FoodItemDTO]) -> dict[str, Product]:
         """Find existing products or create new ones from the given DTOs."""
         if not items_data:
             return {}

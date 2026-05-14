@@ -16,9 +16,7 @@ class UserRepository:
 
     async def get_by_username(self, username: str) -> UserModel | None:
         # Case-insensitive lookup: @OptiFood and @optifood are treated as the same user
-        stmt = select(UserModel).where(
-            func.lower(UserModel.username) == username.lower()
-        )
+        stmt = select(UserModel).where(func.lower(UserModel.username) == username.lower())
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def create(

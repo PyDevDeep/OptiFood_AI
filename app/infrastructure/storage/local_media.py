@@ -1,5 +1,6 @@
 import logging
 import os
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -11,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 # Shared directory between api and worker processes via Docker volume /tmp/optifood_media.
 # Switching to S3 only requires replacing this class and its binding in the composition root.
-_MEDIA_DIR = Path("/tmp/optifood_media")
+_MEDIA_DIR = Path(tempfile.gettempdir()) / "optifood_media"
 _MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 

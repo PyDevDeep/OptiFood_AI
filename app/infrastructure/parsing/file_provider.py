@@ -22,7 +22,7 @@ class FileParsingRuleProvider(IParsingRuleProvider):
         if not path.exists():
             path = self.base_path / "en" / "parsing_rules.json"
 
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             self._cache[locale] = json.load(f)
 
         return self._cache[locale]

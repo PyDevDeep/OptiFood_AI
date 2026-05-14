@@ -1,5 +1,6 @@
 import json
-from typing import Any, AsyncGenerator, cast
+from collections.abc import AsyncGenerator
+from typing import Any, cast
 
 from redis.asyncio import Redis
 
@@ -33,11 +34,7 @@ class FoodCache(IFoodCache):
         self, text: str, items: list[FoodItemDTO], is_negative: bool = False
     ) -> None:
         key = self._build_key(text)
-        ttl = (
-            CACHE_TTL_NEGATIVE_SEC
-            if is_negative or not items
-            else CACHE_TTL_SUCCESS_SEC
-        )
+        ttl = CACHE_TTL_NEGATIVE_SEC if is_negative or not items else CACHE_TTL_SUCCESS_SEC
         serialized_items = [item.model_dump() for item in items]
         await self.redis.setex(key, ttl, json.dumps(serialized_items))
 
@@ -93,7 +90,7 @@ class RedisPubSubSubscriber(IPubSubSubscriber):
     def __init__(self, redis_client: Redis) -> None:
         self.redis = redis_client
 
-    async def subscribe(self, channel: str) -> AsyncGenerator[dict[str, Any], None]:
+    async def subscribe(self, channel: str) -> AsyncGenerator[dict[str, Any]]:
         pubsub = self.redis.pubsub()  # type: ignore[no-untyped-call]
         await pubsub.subscribe(channel)  # type: ignore[misc]
         try:

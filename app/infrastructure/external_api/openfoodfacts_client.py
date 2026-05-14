@@ -18,9 +18,7 @@ class OpenFoodFactsClient(IExternalFoodClient):
     def __init__(self, session: aiohttp.ClientSession):
         self.session = session
 
-    async def fetch_product(
-        self, barcode: str, locale: str = "en"
-    ) -> FoodItemDTO | None:
+    async def fetch_product(self, barcode: str, locale: str = "en") -> FoodItemDTO | None:
         url = f"{self.BASE_URL}/{barcode}.json"
         try:
             async with self.session.get(url) as response:
@@ -69,7 +67,7 @@ class OpenFoodFactsClient(IExternalFoodClient):
 
                 return sanitized
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning(f"OFF: timeout for barcode={barcode}, falling back to AI Vision.")
             return None
         except Exception as e:

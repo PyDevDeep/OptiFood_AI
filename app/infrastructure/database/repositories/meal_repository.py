@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,9 +14,7 @@ class MealRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def get_item_and_product_data(
-        self, item_id: int
-    ) -> ItemUpdateContextDTO | None:
+    async def get_item_and_product_data(self, item_id: int) -> ItemUpdateContextDTO | None:
         """Load MealItem context including user_id (via Meal JOIN) for ownership checks."""
         stmt = (
             select(MealItem, Product, Meal.user_id)
@@ -113,7 +111,7 @@ class MealRepository:
 
         new_meal = Meal(
             user_id=meal_dto.user_id,
-            date=datetime.now(timezone.utc),
+            date=datetime.now(UTC),
             total_calories=meal_dto.total_calories,
             total_protein=meal_dto.total_protein,
             total_fat=meal_dto.total_fat,
@@ -152,9 +150,7 @@ class MealRepository:
         stmt = select(Meal).options(selectinload(Meal.items)).where(Meal.id == meal_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def remove_item(
-        self, item_id: int, meal_id: int, deltas: MacrosDeltaDTO
-    ) -> None:
+    async def remove_item(self, item_id: int, meal_id: int, deltas: MacrosDeltaDTO) -> None:
         await self.session.execute(delete(MealItem).where(MealItem.id == item_id))
 
         await self.session.execute(

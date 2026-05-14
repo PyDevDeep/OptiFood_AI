@@ -21,7 +21,7 @@ class PineconeVectorStore(IVectorStore):
         self, search_query: str, embedding: list[float], item: FoodItemDTO
     ) -> bool:
         clean_query = search_query.strip().lower()
-        vector_id = f"vec_{hashlib.md5(clean_query.encode()).hexdigest()}"
+        vector_id = f"vec_{hashlib.sha256(clean_query.encode()).hexdigest()}"
 
         metadata: dict[str, object] = {
             "name": item.name or clean_query,
@@ -37,15 +37,17 @@ class PineconeVectorStore(IVectorStore):
         }
         return await self._upsert_food(vector_id, embedding, metadata)
 
-    async def search_food(
-        self, query_embedding: list[float], top_k: int = 1
-    ) -> FoodItemDTO | None:
+    async def search_food(self, query_embedding: list[float], top_k: int = 1) -> FoodItemDTO | None:
         if not self.api_key:
             return None
 
         url = f"https://{self.index_host}/query"
         headers = {"Api-Key": self.api_key}
-        payload: dict[str, object] = {"vector": query_embedding, "topK": top_k, "includeMetadata": True}
+        payload: dict[str, object] = {
+            "vector": query_embedding,
+            "topK": top_k,
+            "includeMetadata": True,
+        }
 
         try:
             response = await self.client.post(url, headers=headers, json=payload)
@@ -73,9 +75,7 @@ class PineconeVectorStore(IVectorStore):
             if e.response.status_code == 429:
                 logger.error("Pinecone rate limit (429): search quota exceeded.")
             else:
-                logger.error(
-                    f"Pinecone HTTP Status Error: {e.response.status_code} - {e}"
-                )
+                logger.error(f"Pinecone HTTP Status Error: {e.response.status_code} - {e}")
         except Exception as e:
             logger.error(f"Pinecone HTTP Search Error: {e}")
 
@@ -96,9 +96,7 @@ class PineconeVectorStore(IVectorStore):
             if v is not None
         }
         payload: dict[str, object] = {
-            "vectors": [
-                {"id": vector_id, "values": embedding, "metadata": clean_metadata}
-            ]
+            "vectors": [{"id": vector_id, "values": embedding, "metadata": clean_metadata}]
         }
 
         try:
@@ -110,18 +108,14 @@ class PineconeVectorStore(IVectorStore):
                 logger.debug(f"Pinecone upsert success: id={vector_id}")
                 return True
 
-            logger.warning(
-                f"Pinecone upsert returned upsertedCount=0 for id={vector_id}"
-            )
+            logger.warning(f"Pinecone upsert returned upsertedCount=0 for id={vector_id}")
             return False
 
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 429:
                 logger.error("Pinecone rate limit (429): upsert quota exceeded.")
             else:
-                logger.error(
-                    f"Pinecone Upsert HTTP Status Error: {e.response.status_code} - {e}"
-                )
+                logger.error(f"Pinecone Upsert HTTP Status Error: {e.response.status_code} - {e}")
         except Exception as e:
             logger.error(f"Pinecone Upsert Error: {e}")
 

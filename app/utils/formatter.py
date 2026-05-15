@@ -1,6 +1,6 @@
 import html
 import logging
-from typing import Callable
+from collections.abc import Callable
 
 from aiogram.types import InlineKeyboardMarkup
 
@@ -17,22 +17,22 @@ class TelegramFormatter:
 
     @staticmethod
     def _build_meal_text(
-        result: MealResponseDTO, 
-        _get: Translator, 
-        locale: str, 
-        single_header_key: str, 
-        multi_header_key: str
+        result: MealResponseDTO,
+        _get: Translator,
+        locale: str,
+        single_header_key: str,
+        multi_header_key: str,
     ) -> str:
         """Build the meal message text, dispatching to single-item or multi-item layout."""
         is_single = len(result.items) == 1
-        
+
         if is_single:
             item = result.items[0]
             header = _get(single_header_key, locale=locale)
-            
+
             alc = getattr(item, "alcohol", 0.0)
             alc_str = f"\n    🍷 Alcohol: {alc} kcal" if alc > 0 else ""
-            
+
             body = _get(
                 "meal-item-detailed",
                 locale=locale,
@@ -43,13 +43,13 @@ class TelegramFormatter:
                 fat=item.fat,
                 carb=item.carb,
                 fiber=getattr(item, "fiber", 0.0),
-                alcohol_str=alc_str
+                alcohol_str=alc_str,
             )
             return f"{header}\n\n{body}"
 
         header = _get(multi_header_key, locale=locale)
         response_lines = [header, ""]
-        
+
         total_fiber = 0.0
         total_alcohol = 0.0
 
@@ -60,13 +60,15 @@ class TelegramFormatter:
                     locale=locale,
                     name=html.escape(item.name),
                     weight=item.weight,
-                    cal=item.cal
+                    cal=item.cal,
                 )
             )
             total_fiber += getattr(item, "fiber", 0.0)
             total_alcohol += getattr(item, "alcohol", 0.0)
 
-        alc_str = f"\n    🍷 Alcohol: {total_alcohol} kcal (empty calories)" if total_alcohol > 0 else ""
+        alc_str = (
+            f"\n    🍷 Alcohol: {total_alcohol} kcal (empty calories)" if total_alcohol > 0 else ""
+        )
 
         footer = _get(
             "total-per-meal-detailed",
@@ -76,19 +78,15 @@ class TelegramFormatter:
             fat=result.total_fat,
             carb=result.total_carbs,
             fiber=total_fiber,
-            alcohol_str=alc_str
+            alcohol_str=alc_str,
         )
         response_lines.extend(["-------------------------", footer])
 
         return "\n".join(response_lines)
 
     @classmethod
-    def format_meal_response(
-        cls, result: MealResponseDTO, _get: Translator, locale: str
-    ) -> str:
-        return cls._build_meal_text(
-            result, _get, locale, "meal-saved-single", "meal-saved-multi"
-        )
+    def format_meal_response(cls, result: MealResponseDTO, _get: Translator, locale: str) -> str:
+        return cls._build_meal_text(result, _get, locale, "meal-saved-single", "meal-saved-multi")
 
     @classmethod
     def format_updated_meal_response(
@@ -107,12 +105,12 @@ class TelegramFormatter:
     def format_daily_log(items: list[MealItemResponseDTO], _get: Translator, locale: str) -> str:
         if not items:
             return _get("history-no-meals", locale=locale)
-            
+
         lines = [_get("daily-log-header", locale=locale), ""]
-        
+
         for idx, item in enumerate(items, 1):
             lines.append(f"{idx}. {html.escape(item.name)} ({item.weight}g) — {item.cal} kcal")
-            
+
         return "\n".join(lines)
 
 

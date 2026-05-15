@@ -23,8 +23,8 @@ class MacrosDeltaDTO(BaseModel):
 
 class FoodItemDTO(BaseModel):
     name: str = Field(..., max_length=250)
-    brand: Optional[str] = Field(None, max_length=95)
-    barcode: Optional[str] = None
+    brand: str | None = Field(None, max_length=95)
+    barcode: str | None = None
 
     calories_per_100g: float = Field(default=0.0, ge=0)
     protein_per_100g: float = Field(default=0.0, ge=0)
@@ -47,7 +47,7 @@ class FoodItemDTO(BaseModel):
 
     @field_validator("brand")
     @classmethod
-    def sanitize_brand(cls, v: Optional[str]) -> Optional[str]:
+    def sanitize_brand(cls, v: str | None) -> str | None:
         if v is not None:
             return v.strip() or None
         return v
@@ -98,8 +98,8 @@ class MealCreateDTO(BaseModel):
 
 class OrchestratorResult(BaseModel):
     barcode_found: bool = False
-    barcode: Optional[str] = None
-    product: Optional[FoodItemDTO] = None
+    barcode: str | None = None
+    product: FoodItemDTO | None = None
     items: list[FoodItemDTO] = Field(default_factory=lambda: [])
 
     model_config = {"frozen": True}

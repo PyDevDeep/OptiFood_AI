@@ -1,6 +1,7 @@
 import json
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import aiohttp
 import httpx
@@ -117,9 +118,7 @@ class TaskNotifier:
             **kwargs,
         }
         logger.debug(f"Emitting event '{event}' to Pub/Sub for user {self.telegram_id}")
-        await self.publisher.publish(
-            "task_results", json.dumps(payload, default=pydantic_encoder)
-        )
+        await self.publisher.publish("task_results", json.dumps(payload, default=pydantic_encoder))
 
 
 class FoodTaskCoordinator:
@@ -135,9 +134,7 @@ class FoodTaskCoordinator:
 
         meal_service = MealService(uow)
 
-        result = await meal_service.process_and_save_meal(
-            telegram_id=telegram_id, raw_items=items
-        )
+        result = await meal_service.process_and_save_meal(telegram_id=telegram_id, raw_items=items)
 
         await notifier.emit("meal_saved", result=result)
 
@@ -155,13 +152,7 @@ class FoodTaskCoordinator:
 # ==========================================
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)
 async def worker_startup_event(state: Any) -> None:
-    global \
-        _http_client, \
-        _aiohttp_session, \
-        _orchestrator, \
-        _media_service, \
-        _uow_factory, \
-        _redis
+    global _http_client, _aiohttp_session, _orchestrator, _media_service, _uow_factory, _redis
 
     logger.info("Initializing worker resources (Composition Root)...")
 
@@ -180,9 +171,7 @@ async def worker_startup_event(state: Any) -> None:
 
     # Redis client constructed at startup, not at import time.
     # decode_responses=True: worker reads/writes strings (FoodCache, Pub/Sub).
-    _redis = Redis(
-        host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True
-    )
+    _redis = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True)
 
     # 2. Infrastructure adapters
     cache = FoodCache(_get_redis())
@@ -247,17 +236,13 @@ async def worker_startup_event(state: Any) -> None:
 async def process_food_text_task(
     text: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(
-        _get_redis(), telegram_id, chat_id, message_id, user_language
-    )
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
 
     try:
         res = await _get_orchestrator().process_text_log(text, user_language)
 
         async with _get_uow_factory()() as uow:
-            await FoodTaskCoordinator.save_and_notify(
-                uow, notifier, telegram_id, res.items
-            )
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
     except Exception as e:
@@ -269,9 +254,7 @@ async def process_food_text_task(
 async def process_food_voice_task(
     file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(
-        _get_redis(), telegram_id, chat_id, message_id, user_language
-    )
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
     try:
         voice_bytes = await _get_media_service().get_file_bytes(file_path)
 
@@ -282,14 +265,10 @@ async def process_food_voice_task(
 
         await notifier.emit("voice_transcribed", text=transcribed_text)
 
-        res = await _get_orchestrator().process_text_log(
-            transcribed_text, user_language
-        )
+        res = await _get_orchestrator().process_text_log(transcribed_text, user_language)
 
         async with _get_uow_factory()() as uow:
-            await FoodTaskCoordinator.save_and_notify(
-                uow, notifier, telegram_id, res.items
-            )
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
 
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -304,9 +283,7 @@ async def process_food_voice_task(
 async def process_food_image_task(
     file_path: str, telegram_id: int, user_language: str, chat_id: int, message_id: int
 ) -> None:
-    notifier = TaskNotifier(
-        _get_redis(), telegram_id, chat_id, message_id, user_language
-    )
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
     try:
         img_bytes = await _get_media_service().get_file_bytes(file_path)
 
@@ -317,17 +294,13 @@ async def process_food_image_task(
         res = await _orchestrator.process_image_log(img_bytes, user_language)
 
         if res.barcode_found:
-            logger.info(
-                f"Barcode processing success for user {telegram_id}, barcode={res.barcode}"
-            )
+            logger.info(f"Barcode processing success for user {telegram_id}, barcode={res.barcode}")
             await notifier.emit("barcode_found", product=res.product)
             return
 
         # Phase 2: short write transaction
         async with _get_uow_factory()() as uow:
-            await FoodTaskCoordinator.save_and_notify(
-                uow, notifier, telegram_id, res.items
-            )
+            await FoodTaskCoordinator.save_and_notify(uow, notifier, telegram_id, res.items)
 
     except DomainError as e:
         await notifier.emit("error", error_code=str(e))
@@ -355,9 +328,7 @@ async def process_replace_item_task(
       Phase 2 [No UoW]         — network calls via the orchestrator.
       Phase 3 [UoW: write]     — short write transaction.
     """
-    notifier = TaskNotifier(
-        _get_redis(), telegram_id, chat_id, message_id, user_language
-    )
+    notifier = TaskNotifier(_get_redis(), telegram_id, chat_id, message_id, user_language)
 
     # Phase 1: prefetch original state (short read-only transaction)
     original_meal_dto = None
@@ -366,17 +337,13 @@ async def process_replace_item_task(
             item_ctx = await uow.meals.get_item_and_product_data(item_id)
             if item_ctx:
                 meal_service = MealService(uow)
-                original_meal_dto = await meal_service.get_meal(
-                    telegram_id, item_ctx.meal_id
-                )
+                original_meal_dto = await meal_service.get_meal(telegram_id, item_ctx.meal_id)
     except Exception as e:
         logger.warning(f"Could not prefetch original meal for item {item_id}: {e}")
 
     # Phase 2: network calls — no open DB transaction
     try:
-        res = await _get_orchestrator().process_text_log(
-            new_product_text, user_language
-        )
+        res = await _get_orchestrator().process_text_log(new_product_text, user_language)
 
         if not res.items:
             raise DomainError("recognition-failed")

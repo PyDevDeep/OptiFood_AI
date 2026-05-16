@@ -57,12 +57,8 @@ class SentryMiddleware(TaskiqMiddleware):
 
 redis_url = f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/0"
 
-result_backend: RedisAsyncResultBackend[Any] = RedisAsyncResultBackend(
-    redis_url=redis_url
-)
-broker = ListQueueBroker(url=redis_url, queue_name="optiAItask").with_result_backend(
-    result_backend
-)
+result_backend: RedisAsyncResultBackend[Any] = RedisAsyncResultBackend(redis_url=redis_url)
+broker = ListQueueBroker(url=redis_url, queue_name="optiAItask").with_result_backend(result_backend)
 
 # 3. Register middleware with the broker
 broker.add_middlewares(SentryMiddleware())

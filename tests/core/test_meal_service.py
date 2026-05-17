@@ -5,6 +5,7 @@ import pytest
 
 from app.core.exceptions import (
     AccessDeniedError,
+    DomainError,
     ItemNotFoundError,
     MealNotFoundError,
     RecognitionFailedError,
@@ -150,14 +151,14 @@ class TestGetMeal:
         uow = make_uow()
         uow.meals.get_full_meal.return_value = None
         svc = MealService(uow)
-        with pytest.raises(MealNotFoundError):
+        with pytest.raises(DomainError, match="meal_not_found"):
             await svc.get_meal(12345, meal_id=999)
 
     @pytest.mark.asyncio
     async def test_raises_access_denied_for_wrong_owner(self):
         uow = make_uow(meal=make_meal_orm(user_id=99))
         svc = MealService(uow)
-        with pytest.raises(AccessDeniedError):
+        with pytest.raises(DomainError, match="access_denied"):
             await svc.get_meal(12345, meal_id=1)
 
 

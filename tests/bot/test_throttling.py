@@ -84,9 +84,7 @@ class TestAntiSpamMiddleware:
 
 class TestQuotaMiddleware:
     @pytest.mark.asyncio
-    async def test_quota_premium_bypass(
-        self, mock_quota_tracker, mock_handler, mock_message
-    ):
+    async def test_quota_premium_bypass(self, mock_quota_tracker, mock_handler, mock_message):
         """Перевіряє, що Premium-користувачі проходять без інкременту квоти."""
         middleware = QuotaMiddleware(quota_tracker=mock_quota_tracker)
         user_mock = MagicMock()
@@ -98,9 +96,7 @@ class TestQuotaMiddleware:
         mock_quota_tracker.increment.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_quota_free_within_limits(
-        self, mock_quota_tracker, mock_handler, mock_message
-    ):
+    async def test_quota_free_within_limits(self, mock_quota_tracker, mock_handler, mock_message):
         """Перевіряє, що безкоштовний юзер в межах лімітів проходить далі."""
         # Імітуємо, що після цього запиту лічильник дорівнює 5
         mock_quota_tracker.increment.return_value = 5
@@ -116,9 +112,7 @@ class TestQuotaMiddleware:
         mock_handler.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_quota_free_exceeds_limits(
-        self, mock_quota_tracker, mock_handler, mock_message
-    ):
+    async def test_quota_free_exceeds_limits(self, mock_quota_tracker, mock_handler, mock_message):
         """Перевіряє блокування безкоштовного юзера, коли він перевищив квоту."""
         limit = FREE_TIER_QUOTAS["text"]
         # Імітуємо повернення лічильника, що перевищує ліміт
@@ -140,7 +134,4 @@ class TestQuotaMiddleware:
         mock_handler.assert_not_called()
 
         # І повинен обов'язково відправити повідомлення з пропозицією купити преміум
-        assert (
-            mock_message.answer.call_count == 1
-            or mock_message.answer_photo.call_count == 1
-        )
+        assert mock_message.answer.call_count == 1 or mock_message.answer_photo.call_count == 1

@@ -122,7 +122,7 @@ class TestRegexParse:
 
 class TestFoodParserPipeline:
     @pytest.mark.parametrize(
-        "query, expected_name, expected_amount, expected_unit",
+        ("query", "expected_name", "expected_amount", "expected_unit"),
         [
             ("курка 200", "курко", 200.0, "г"),
             ("яйце 2 шт", "яйце", 2.0, "шт"),
@@ -132,9 +132,7 @@ class TestFoodParserPipeline:
             ("250г сир", "сир", 250.0, "г"),
         ],
     )
-    def test_regex_parse_valid_cases(
-        self, query, expected_name, expected_amount, expected_unit
-    ):
+    def test_regex_parse_valid_cases(self, query, expected_name, expected_amount, expected_unit):
         rules = rule_provider.get_rules("uk")
         result = FoodParserPipeline.parse_simple_query(query, "uk", rules=rules)
         assert result is not None, f"Query '{query}' failed to parse."
@@ -144,17 +142,11 @@ class TestFoodParserPipeline:
 
     def test_is_complex_query(self):
         rules = rule_provider.get_rules("uk")
-        assert (
-            FoodParserPipeline.is_complex_query("м'ясо з картоплею", "uk", rules=rules)
-            is True
-        )
-        assert (
-            FoodParserPipeline.is_complex_query("курка 100 г", "uk", rules=rules)
-            is False
-        )
+        assert FoodParserPipeline.is_complex_query("м'ясо з картоплею", "uk", rules=rules) is True
+        assert FoodParserPipeline.is_complex_query("курка 100 г", "uk", rules=rules) is False
 
     @pytest.mark.parametrize(
-        "text, locale, expected_amount, expected_unit, expected_name_part",
+        ("text", "locale", "expected_amount", "expected_unit", "expected_name_part"),
         [
             ("250г курка", "uk", 250.0, "г", "курк"),
             ("2 яйця", "uk", 2.0, "шт", "яйц"),
@@ -199,7 +191,7 @@ class TestFoodParserPipeline:
         assert result is None, f"Query '{query}' should have been rejected."
 
     @pytest.mark.parametrize(
-        "text, locale",
+        ("text", "locale"),
         [
             ("150г курки і 200г рису", "uk"),
             ("10g sugar + 20g salt", "en"),

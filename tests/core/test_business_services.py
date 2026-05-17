@@ -1,4 +1,4 @@
-from datetime import timezone
+from datetime import UTC, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -40,7 +40,7 @@ class TestAnalyticsService:
     @patch("app.core.services.analytics_service.ZoneInfo")
     async def test_get_statistics_day_success(self, mock_zoneinfo):
         """Перевіряє правильність математики розрахунку денного прогрес-бару."""
-        mock_zoneinfo.return_value = timezone.utc
+        mock_zoneinfo.return_value = UTC
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
@@ -68,7 +68,7 @@ class TestAnalyticsService:
     @patch("app.core.services.analytics_service.ZoneInfo")
     async def test_get_statistics_over_limit(self, mock_zoneinfo):
         """Перевіряє захист від від'ємних значень при перевищенні ліміту."""
-        mock_zoneinfo.return_value = timezone.utc
+        mock_zoneinfo.return_value = UTC
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
@@ -104,14 +104,19 @@ class TestAnalyticsService:
     @patch("app.core.services.analytics_service.ZoneInfo")
     async def test_invalid_timezone_falls_back_to_utc(self, mock_zoneinfo):
         from zoneinfo import ZoneInfoNotFoundError
+
         # Перший виклик (для tz юзера) кидає помилку, другий (UTC fallback) повертає utc
-        mock_zoneinfo.side_effect = [ZoneInfoNotFoundError("bad/tz")] + [timezone.utc] * 10
+        mock_zoneinfo.side_effect = [ZoneInfoNotFoundError("bad/tz")] + [UTC] * 10
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="bad/tz")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
         mock_uow.meals.get_period_totals.return_value = {
-            "cal": 0.0, "prot": 0.0, "fat": 0.0,
-            "carb": 0.0, "fiber": 0.0, "alcohol": 0.0,
+            "cal": 0.0,
+            "prot": 0.0,
+            "fat": 0.0,
+            "carb": 0.0,
+            "fiber": 0.0,
+            "alcohol": 0.0,
         }
 
         analytics_service = AnalyticsService(mock_uow)
@@ -121,13 +126,17 @@ class TestAnalyticsService:
     @pytest.mark.asyncio
     @patch("app.core.services.analytics_service.ZoneInfo")
     async def test_get_statistics_week(self, mock_zoneinfo):
-        mock_zoneinfo.return_value = timezone.utc
+        mock_zoneinfo.return_value = UTC
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
         mock_uow.meals.get_period_totals.return_value = {
-            "cal": 14000.0, "prot": 700.0, "fat": 350.0,
-            "carb": 1050.0, "fiber": 140.0, "alcohol": 0.0,
+            "cal": 14000.0,
+            "prot": 700.0,
+            "fat": 350.0,
+            "carb": 1050.0,
+            "fiber": 140.0,
+            "alcohol": 0.0,
         }
         mock_uow.meals.count_active_days.return_value = 7
 
@@ -141,13 +150,17 @@ class TestAnalyticsService:
     @pytest.mark.asyncio
     @patch("app.core.services.analytics_service.ZoneInfo")
     async def test_get_statistics_month(self, mock_zoneinfo):
-        mock_zoneinfo.return_value = timezone.utc
+        mock_zoneinfo.return_value = UTC
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
         mock_uow.meals.get_period_totals.return_value = {
-            "cal": 60000.0, "prot": 3000.0, "fat": 1500.0,
-            "carb": 4500.0, "fiber": 600.0, "alcohol": 0.0,
+            "cal": 60000.0,
+            "prot": 3000.0,
+            "fat": 1500.0,
+            "carb": 4500.0,
+            "fiber": 600.0,
+            "alcohol": 0.0,
         }
         mock_uow.meals.count_active_days.return_value = 30
 
@@ -162,13 +175,17 @@ class TestAnalyticsService:
     @patch("app.core.services.analytics_service.ZoneInfo")
     async def test_week_with_zero_active_days_uses_divisor_one(self, mock_zoneinfo):
         """Якщо активних днів 0 — ділимо на 1, щоб уникнути ZeroDivisionError."""
-        mock_zoneinfo.return_value = timezone.utc
+        mock_zoneinfo.return_value = UTC
         mock_uow = AsyncMock()
         mock_user = MagicMock(id=1, daily_calorie_goal=2000, timezone="UTC")
         mock_uow.users.get_by_telegram_id.return_value = mock_user
         mock_uow.meals.get_period_totals.return_value = {
-            "cal": 0.0, "prot": 0.0, "fat": 0.0,
-            "carb": 0.0, "fiber": 0.0, "alcohol": 0.0,
+            "cal": 0.0,
+            "prot": 0.0,
+            "fat": 0.0,
+            "carb": 0.0,
+            "fiber": 0.0,
+            "alcohol": 0.0,
         }
         mock_uow.meals.count_active_days.return_value = 0
 

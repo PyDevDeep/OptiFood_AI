@@ -68,7 +68,9 @@ class TestAnalyzeFoodImage:
     @patch("app.core.skills.ocr.AIService.analyze_image", new_callable=AsyncMock)
     async def test_discards_item_exceeding_macro_limits(self, mock_analyze):
         mock_analyze.return_value = {
-            "items": [make_vision_item(protein_per_100g=80.0, fat_per_100g=50.0, carbs_per_100g=40.0)]
+            "items": [
+                make_vision_item(protein_per_100g=80.0, fat_per_100g=50.0, carbs_per_100g=40.0)
+            ]
         }
         result = await analyze_food_image(b"img_bytes", user_language="uk")
         assert result is None

@@ -132,9 +132,7 @@ async def test_process_and_save_items_integration():
 
     # 4. Викликаємо сервіс
     meal_service = MealService(uow=mock_uow)
-    result = await meal_service.process_and_save_meal(
-        telegram_id=123456789, raw_items=[item]
-    )
+    result = await meal_service.process_and_save_meal(telegram_id=123456789, raw_items=[item])
 
     # 5. Перевіряємо атрибути повернутого DTO
     assert isinstance(result, MealResponseDTO)
@@ -226,8 +224,10 @@ class TestCalculateDeltas:
 
     def test_delta_with_fiber_and_alcohol(self):
         ctx = make_context(
-            old_fiber=2.0, old_alcohol=0.0,
-            product_fiber=5.0, product_alcohol=1.0,
+            old_fiber=2.0,
+            old_alcohol=0.0,
+            product_fiber=5.0,
+            product_alcohol=1.0,
         )
         new_macros, deltas = NutritionCalculator.calculate_deltas(ctx, new_weight=100.0)
         assert new_macros["fiber"] == 5.0
@@ -248,7 +248,7 @@ class TestRecalculateCalories:
             protein=10.0, fat=5.0, carbs=5.0, fiber=10.0
         )
         # net_carbs = max(0, 5-10) = 0
-        assert result == round(10 * 4 + 5 * 9 + 0 * 4 + 10 * 2, 1)
+        assert result == (10 * 4 + 5 * 9 + 0 * 4 + 10 * 2)
 
 
 class TestCalculateCustomWeight:
@@ -268,27 +268,43 @@ class TestValidateAtwater:
         assert NutritionCalculator.validate_atwater(item) is True
 
     def test_valid_dict(self):
-        d = {"calories_per_100g": 165.0, "protein_per_100g": 31.0, "fat_per_100g": 3.6, "carbs_per_100g": 0.0}
+        d = {
+            "calories_per_100g": 165.0,
+            "protein_per_100g": 31.0,
+            "fat_per_100g": 3.6,
+            "carbs_per_100g": 0.0,
+        }
         assert NutritionCalculator.validate_atwater(d) is True
 
     def test_negative_value_fails(self):
-        d = {"calories_per_100g": 165.0, "protein_per_100g": -1.0, "fat_per_100g": 3.6, "carbs_per_100g": 0.0}
+        d = {
+            "calories_per_100g": 165.0,
+            "protein_per_100g": -1.0,
+            "fat_per_100g": 3.6,
+            "carbs_per_100g": 0.0,
+        }
         assert NutritionCalculator.validate_atwater(d) is False
 
     def test_large_discrepancy_fails(self):
         # Заявлено 500 ккал, але макроси дають ~165 — різниця > 30%
-        item = make_item(calories_per_100g=500.0, protein_per_100g=31.0, fat_per_100g=3.6, carbs_per_100g=0.0)
+        item = make_item(
+            calories_per_100g=500.0, protein_per_100g=31.0, fat_per_100g=3.6, carbs_per_100g=0.0
+        )
         assert NutritionCalculator.validate_atwater(item) is False
 
     def test_zero_calculated_with_high_declared_fails(self):
         # Всі макроси 0, але заявлено 100 ккал
-        item = make_item(calories_per_100g=100.0, protein_per_100g=0.0, fat_per_100g=0.0, carbs_per_100g=0.0)
+        item = make_item(
+            calories_per_100g=100.0, protein_per_100g=0.0, fat_per_100g=0.0, carbs_per_100g=0.0
+        )
         assert NutritionCalculator.validate_atwater(item) is False
 
 
 class TestSanitizeDto:
     def test_valid_dto_passes(self):
-        item = make_item(calories_per_100g=500.0, protein_per_100g=31.0, fat_per_100g=3.6, carbs_per_100g=0.0)
+        item = make_item(
+            calories_per_100g=500.0, protein_per_100g=31.0, fat_per_100g=3.6, carbs_per_100g=0.0
+        )
         result = NutritionCalculator.sanitize_dto(item)
         assert result is not None
 

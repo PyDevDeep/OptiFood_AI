@@ -30,9 +30,7 @@ class TestFoodItemMapper:
 
     def test_apply_parsed_amounts_none(self):
         """Перевіряє, що функція не падає, якщо parsed_data порожній."""
-        items = [
-            FoodItemDTO(name="Яблуко", brand=None, source="ai", amount=150.0, unit="г")
-        ]
+        items = [FoodItemDTO(name="Яблуко", brand=None, source="ai", amount=150.0, unit="г")]
         FoodItemMapper.apply_parsed_amounts(items, None)
         assert items[0].amount == 150.0
 

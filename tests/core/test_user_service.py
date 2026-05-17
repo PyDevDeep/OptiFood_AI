@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -16,13 +16,13 @@ def make_uow(**kwargs) -> AsyncMock:
 
 
 def make_user(
-    id: int = 1,
+    user_id: int = 1,
     telegram_id: int = 12345,
     language_code: str = "uk",
     premium_until: datetime | None = None,
 ) -> MagicMock:
     user = MagicMock()
-    user.id = id
+    user.id = user_id
     user.telegram_id = telegram_id
     user.language_code = language_code
     user.premium_until = premium_until
@@ -33,7 +33,7 @@ def make_user(
 class TestGetOrCreateUser:
     @pytest.mark.asyncio
     async def test_returns_existing_user(self):
-        user = make_user(id=7, telegram_id=111)
+        user = make_user(user_id=7, telegram_id=111)
         uow = make_uow(user=user)
         svc = UserService(uow)
 
@@ -46,16 +46,18 @@ class TestGetOrCreateUser:
     async def test_creates_new_user_when_not_found(self):
         uow = make_uow()
         uow.users.get_by_telegram_id.return_value = None
-        new_user = make_user(id=99, telegram_id=222, language_code="en")
+        new_user = make_user(user_id=99, telegram_id=222, language_code="en")
         uow.users.create.return_value = new_user
         svc = UserService(uow)
 
-        result, created = await svc.get_or_create_user({
-            "id": 222,
-            "username": "testuser",
-            "first_name": "Test",
-            "language_code": "en",
-        })
+        result, created = await svc.get_or_create_user(
+            {
+                "id": 222,
+                "username": "testuser",
+                "first_name": "Test",
+                "language_code": "en",
+            }
+        )
         assert created is True
         assert result["telegram_id"] == 222
         assert result["language"] == "en"
@@ -70,10 +72,10 @@ class TestGetOrCreateUser:
     async def test_creates_user_with_none_optional_fields(self):
         uow = make_uow()
         uow.users.get_by_telegram_id.return_value = None
-        uow.users.create.return_value = make_user(id=5, telegram_id=333)
+        uow.users.create.return_value = make_user(user_id=5, telegram_id=333)
         svc = UserService(uow)
 
-        result, created = await svc.get_or_create_user({"id": 333})
+        _result, created = await svc.get_or_create_user({"id": 333})
         assert created is True
         uow.users.create.assert_called_once_with(
             telegram_id=333,
@@ -151,7 +153,7 @@ class TestGivePremium:
 
     @pytest.mark.asyncio
     async def test_stacks_on_existing_active_premium(self):
-        future = datetime.now(timezone.utc) + timedelta(days=10)
+        future = datetime.now(UTC) + timedelta(days=10)
         user = make_user(premium_until=future)
         uow = make_uow(user=user)
         svc = UserService(uow)
@@ -162,12 +164,12 @@ class TestGivePremium:
 
     @pytest.mark.asyncio
     async def test_starts_from_now_when_premium_expired(self):
-        past = datetime.now(timezone.utc) - timedelta(days=5)
+        past = datetime.now(UTC) - timedelta(days=5)
         user = make_user(premium_until=past)
         uow = make_uow(user=user)
         svc = UserService(uow)
 
-        before = datetime.now(timezone.utc)
+        before = datetime.now(UTC)
         result = await svc.give_premium(days=30, target_id=12345)
         expected_min = before + timedelta(days=30)
         assert result >= expected_min

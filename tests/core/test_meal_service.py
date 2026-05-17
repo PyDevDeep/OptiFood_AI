@@ -1,3 +1,4 @@
+from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -39,17 +40,17 @@ def make_food_item(
     )
 
 
-def make_user(id: int = 1, telegram_id: int = 12345) -> MagicMock:
+def make_user(user_id: int = 1, telegram_id: int = 12345) -> MagicMock:
     user = MagicMock()
-    user.id = id
+    user.id = user_id
     user.telegram_id = telegram_id
     user.timezone = "UTC"
     return user
 
 
-def make_meal_orm(id: int = 1, user_id: int = 1, items: list | None = None) -> MagicMock:
+def make_meal_orm(meal_id: int = 1, user_id: int = 1, items: list | None = None) -> MagicMock:
     meal = MagicMock()
-    meal.id = id
+    meal.id = meal_id
     meal.user_id = user_id
     meal.total_calories = 330.0
     meal.total_protein = 62.0
@@ -59,9 +60,9 @@ def make_meal_orm(id: int = 1, user_id: int = 1, items: list | None = None) -> M
     return meal
 
 
-def make_meal_item_orm(id: int = 10) -> MagicMock:
+def make_meal_item_orm(item_id: int = 10) -> MagicMock:
     item = MagicMock()
-    item.id = id
+    item.id = item_id
     item.food_name = "Курка"
     item.grams = 200.0
     item.calculated_calories = 330.0
@@ -101,6 +102,7 @@ def make_uow(user=None, meal=None, item_ctx=None, products_map=None) -> AsyncMoc
 
 # ── _resolve_user ──────────────────────────────────────────────────────────────
 
+
 class TestResolveUser:
     @pytest.mark.asyncio
     async def test_raises_user_not_found(self):
@@ -112,6 +114,7 @@ class TestResolveUser:
 
 
 # ── _verify_item_ownership ────────────────────────────────────────────────────
+
 
 class TestVerifyItemOwnership:
     @pytest.mark.asyncio
@@ -132,6 +135,7 @@ class TestVerifyItemOwnership:
 
 # ── get_meal ──────────────────────────────────────────────────────────────────
 
+
 class TestGetMeal:
     @pytest.mark.asyncio
     async def test_returns_meal_dto(self):
@@ -146,20 +150,19 @@ class TestGetMeal:
         uow = make_uow()
         uow.meals.get_full_meal.return_value = None
         svc = MealService(uow)
-        with pytest.raises(Exception) as exc:
+        with pytest.raises(MealNotFoundError):
             await svc.get_meal(12345, meal_id=999)
-        assert "meal_not_found" in str(exc.value)
 
     @pytest.mark.asyncio
     async def test_raises_access_denied_for_wrong_owner(self):
         uow = make_uow(meal=make_meal_orm(user_id=99))
         svc = MealService(uow)
-        with pytest.raises(Exception) as exc:
+        with pytest.raises(AccessDeniedError):
             await svc.get_meal(12345, meal_id=1)
-        assert "access_denied" in str(exc.value)
 
 
 # ── process_and_save_meal ─────────────────────────────────────────────────────
+
 
 class TestProcessAndSaveMeal:
     @pytest.mark.asyncio
@@ -207,6 +210,7 @@ class TestProcessAndSaveMeal:
 
 # ── update_item_weight ────────────────────────────────────────────────────────
 
+
 class TestUpdateItemWeight:
     @pytest.mark.asyncio
     async def test_updates_weight_and_returns_dto(self):
@@ -233,6 +237,7 @@ class TestUpdateItemWeight:
 
 
 # ── delete_item ───────────────────────────────────────────────────────────────
+
 
 class TestDeleteItem:
     @pytest.mark.asyncio
@@ -269,6 +274,7 @@ class TestDeleteItem:
 
 # ── save_custom_weight ────────────────────────────────────────────────────────
 
+
 class TestSaveCustomWeight:
     @pytest.mark.asyncio
     async def test_saves_with_name_key(self):
@@ -299,6 +305,7 @@ class TestSaveCustomWeight:
 
 # ── replace_item_product ──────────────────────────────────────────────────────
 
+
 class TestReplaceItemProduct:
     @pytest.mark.asyncio
     async def test_replaces_product_and_returns_dto(self):
@@ -328,11 +335,13 @@ class TestReplaceItemProduct:
 
 # ── get_daily_log ─────────────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def mock_zoneinfo(monkeypatch):
     from datetime import timezone
     from unittest.mock import MagicMock
-    mock = MagicMock(return_value=timezone.utc)
+
+    mock = MagicMock(return_value=UTC)
     monkeypatch.setattr("app.core.services.nutrition_service.ZoneInfo", mock)
     return mock
 

@@ -7,9 +7,7 @@ from app.core.skills.nutrition_calc import analyze_food_text
 
 class TestNutritionCalc:
     @pytest.mark.asyncio
-    @patch(
-        "app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock
-    )
+    @patch("app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock)
     async def test_analyze_food_text_valid_json(self, mock_analyze_text):
         """Перевіряє ідеальний сценарій: LLM повертає коректний масив продуктів."""
         # ВИПРАВЛЕНО: AIService повертає словник, а не рядок
@@ -39,12 +37,8 @@ class TestNutritionCalc:
         mock_analyze_text.assert_called_once()
 
     @pytest.mark.asyncio
-    @patch(
-        "app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock
-    )
-    async def test_analyze_food_text_hallucination_macros_exceed_100g(
-        self, mock_analyze_text
-    ):
+    @patch("app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock)
+    async def test_analyze_food_text_hallucination_macros_exceed_100g(self, mock_analyze_text):
         """
         Перевіряє захист від математичної маячні:
         Оскільки сума макронутрієнтів > 100г, парсер повинен відхилити цей продукт
@@ -71,9 +65,7 @@ class TestNutritionCalc:
         assert not result  # Перевіряє, що result дорівнює None або []
 
     @pytest.mark.asyncio
-    @patch(
-        "app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock
-    )
+    @patch("app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock)
     async def test_analyze_food_text_invalid_json(self, mock_analyze_text):
         """Перевіряє обробку сміттєвої відповіді."""
         # Якщо AIService не зміг розпарсити JSON, він повертає None або порожній словник
@@ -84,9 +76,7 @@ class TestNutritionCalc:
         assert result == [] or result is None
 
     @pytest.mark.asyncio
-    @patch(
-        "app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock
-    )
+    @patch("app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock)
     async def test_analyze_food_text_atwater_recalculation(self, mock_analyze_text):
         """Перевіряє перерахунок калорій за формулою Етвотера."""
         mock_response = {
@@ -114,9 +104,7 @@ class TestNutritionCalc:
         )
 
     @pytest.mark.asyncio
-    @patch(
-        "app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock
-    )
+    @patch("app.core.skills.nutrition_calc.AIService.analyze_text", new_callable=AsyncMock)
     async def test_analyze_food_text_discards_invalid_pydantic_item(self, mock_analyze_text):
         """Pydantic ValidationError у LLM-відповіді — item відкидається, решта повертається."""
         mock_analyze_text.return_value = {
@@ -137,6 +125,7 @@ class TestNutritionCalc:
         }
 
         from app.core.skills.nutrition_calc import analyze_food_text
+
         result = await analyze_food_text("яблуко", "uk")
 
         assert result is not None

@@ -172,7 +172,6 @@ class TestTextRecognitionPipeline:
         # а не старий прямий виклик кешу.
         # Оскільки indexer викликається через create_task, ми маємо дати event loop'у
         # один такт, щоб він встиг запустити таску.
-        import asyncio
 
         await asyncio.sleep(0)
         mock_indexer.index_items.assert_called_once()
@@ -180,9 +179,12 @@ class TestTextRecognitionPipeline:
 
 # ── ProductIndexer ─────────────────────────────────────────────────────────────
 
+
 class TestProductIndexer:
     @pytest.mark.asyncio
-    @patch("app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock)
+    @patch(
+        "app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock
+    )
     async def test_caches_and_vectorizes_item(self, mock_embedding):
         mock_embedding.return_value = [0.1, 0.2]
         cache = AsyncMock()
@@ -196,7 +198,9 @@ class TestProductIndexer:
         vector_store.save_food_from_dto.assert_called_once()
 
     @pytest.mark.asyncio
-    @patch("app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock)
+    @patch(
+        "app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock
+    )
     async def test_reuses_fallback_embedding_for_single_item(self, mock_embedding):
         cache = AsyncMock()
         vector_store = AsyncMock()
@@ -209,7 +213,9 @@ class TestProductIndexer:
         vector_store.save_food_from_dto.assert_called_once()
 
     @pytest.mark.asyncio
-    @patch("app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock)
+    @patch(
+        "app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock
+    )
     async def test_skips_vector_when_no_embedding(self, mock_embedding):
         mock_embedding.return_value = None
         cache = AsyncMock()
@@ -238,14 +244,18 @@ class TestProductIndexer:
         vector_store.save_food_from_dto.assert_not_called()
 
     @pytest.mark.asyncio
-    @patch("app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock)
+    @patch(
+        "app.core.services.recognition_service.AIService.generate_embedding", new_callable=AsyncMock
+    )
     async def test_uses_canonical_amount_for_piece_unit(self, mock_embedding):
         mock_embedding.return_value = [0.1]
         cache = AsyncMock()
         vector_store = AsyncMock()
         indexer = ProductIndexer(cache=cache, vector_store=vector_store)
 
-        item = FoodItemDTO(name="Яйце", brand=None, source="ai", amount=3.0, unit="шт", grams_per_unit=60.0)
+        item = FoodItemDTO(
+            name="Яйце", brand=None, source="ai", amount=3.0, unit="шт", grams_per_unit=60.0
+        )
         await indexer.index_items([item])
 
         cached_item = cache.set_cached_food.call_args[0][1][0]
@@ -253,6 +263,7 @@ class TestProductIndexer:
 
 
 # ── TextRecognitionPipeline (непокриті гілки) ──────────────────────────────────
+
 
 class TestTextRecognitionPipelineExtra:
     @pytest.fixture
@@ -268,7 +279,9 @@ class TestTextRecognitionPipelineExtra:
         return AsyncMock()
 
     @pytest.fixture
-    def text_pipeline(self, mock_cache, mock_fuzzy, mock_vector, mock_product_provider, mock_indexer):
+    def text_pipeline(
+        self, mock_cache, mock_fuzzy, mock_vector, mock_product_provider, mock_indexer
+    ):
         return TextRecognitionPipeline(
             cache=mock_cache,
             fuzzy_index=mock_fuzzy,
@@ -289,8 +302,14 @@ class TestTextRecognitionPipelineExtra:
 
     @pytest.mark.asyncio
     @patch("app.core.services.recognition_service.FoodParserPipeline")
-    async def test_empty_cache_result_raises_recognition_failed(self, mock_parser, text_pipeline, mock_cache):
-        mock_parser.parse_simple_query.return_value = {"food_name": "тест", "amount": 100.0, "unit": "г"}
+    async def test_empty_cache_result_raises_recognition_failed(
+        self, mock_parser, text_pipeline, mock_cache
+    ):
+        mock_parser.parse_simple_query.return_value = {
+            "food_name": "тест",
+            "amount": 100.0,
+            "unit": "г",
+        }
         mock_parser.is_complex_query.return_value = False
         mock_cache.get_cached_food.return_value = []
 
@@ -303,13 +322,19 @@ class TestTextRecognitionPipelineExtra:
     async def test_vector_hit_applies_parsed_amounts(
         self, mock_ai_service, mock_parser, text_pipeline, mock_cache, mock_fuzzy, mock_vector
     ):
-        mock_parser.parse_simple_query.return_value = {"food_name": "рис", "amount": 200.0, "unit": "г"}
+        mock_parser.parse_simple_query.return_value = {
+            "food_name": "рис",
+            "amount": 200.0,
+            "unit": "г",
+        }
         mock_parser.is_complex_query.return_value = False
         mock_cache.get_cached_food.return_value = None
         mock_fuzzy.search.return_value = None
         mock_ai_service.generate_embedding = AsyncMock(return_value=[0.1, 0.2])
 
-        vector_item = FoodItemDTO(name="рис", brand=None, source="vector_db", amount=100.0, unit="г")
+        vector_item = FoodItemDTO(
+            name="рис", brand=None, source="vector_db", amount=100.0, unit="г"
+        )
         mock_vector.search_food.return_value = vector_item
 
         result = await text_pipeline.execute("рис", "uk")
@@ -323,10 +348,20 @@ class TestTextRecognitionPipelineExtra:
     @patch("app.core.services.recognition_service.AIService")
     @patch("app.core.services.recognition_service.analyze_food_text")
     async def test_simple_query_sets_negative_cache_on_llm_miss(
-        self, mock_analyze_llm, mock_ai_service, mock_parser,
-        text_pipeline, mock_cache, mock_fuzzy, mock_vector
+        self,
+        mock_analyze_llm,
+        mock_ai_service,
+        mock_parser,
+        text_pipeline,
+        mock_cache,
+        mock_fuzzy,
+        mock_vector,
     ):
-        mock_parser.parse_simple_query.return_value = {"food_name": "тест", "amount": 100.0, "unit": "г"}
+        mock_parser.parse_simple_query.return_value = {
+            "food_name": "тест",
+            "amount": 100.0,
+            "unit": "г",
+        }
         mock_parser.is_complex_query.return_value = False
         mock_cache.get_cached_food.return_value = None
         mock_fuzzy.search.return_value = None
@@ -343,8 +378,7 @@ class TestTextRecognitionPipelineExtra:
     @patch("app.core.services.recognition_service.FoodParserPipeline")
     @patch("app.core.services.recognition_service.analyze_food_text")
     async def test_complex_query_skips_negative_cache(
-        self, mock_analyze_llm, mock_parser,
-        text_pipeline, mock_cache
+        self, mock_analyze_llm, mock_parser, text_pipeline, mock_cache
     ):
         mock_parser.parse_simple_query.return_value = None
         mock_parser.is_complex_query.return_value = True
@@ -357,6 +391,7 @@ class TestTextRecognitionPipelineExtra:
 
 
 # ── ImageRecognitionPipeline (непокриті гілки) ────────────────────────────────
+
 
 class TestImageRecognitionPipelineExtra:
     @pytest.fixture
@@ -376,8 +411,12 @@ class TestImageRecognitionPipelineExtra:
     @patch("app.core.services.recognition_service.asyncio.to_thread")
     @patch("app.core.services.recognition_service.analyze_food_image")
     async def test_barcode_found_but_vision_fails_raises_barcode_not_found(
-        self, mock_analyze_image, mock_to_thread,
-        image_pipeline, mock_product_provider, mock_external_client
+        self,
+        mock_analyze_image,
+        mock_to_thread,
+        image_pipeline,
+        mock_product_provider,
+        mock_external_client,
     ):
         mock_to_thread.return_value = "  1234567  "
         mock_product_provider.get_by_barcode.return_value = None
@@ -479,9 +518,7 @@ class TestImageRecognitionPipeline:
     ):
         mock_to_thread.return_value = None
 
-        vision_item = FoodItemDTO(
-            name="Салат", brand=None, source="openai_vision", amount=200.0
-        )
+        vision_item = FoodItemDTO(name="Салат", brand=None, source="openai_vision", amount=200.0)
         mock_analyze_image.return_value = [vision_item]
 
         result = await image_pipeline.execute(b"fake_bytes", "uk")
@@ -491,7 +528,6 @@ class TestImageRecognitionPipeline:
         assert result.items[0].name == "Салат"
 
         # ВИПРАВЛЕНО: Перевіряємо, що фонове індексування було відстріляне
-        import asyncio
 
         await asyncio.sleep(0)
         mock_indexer.index_items.assert_called_once()

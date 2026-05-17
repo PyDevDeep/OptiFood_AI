@@ -70,7 +70,7 @@ class TestOpenFoodFactsClient:
 
     @pytest.mark.asyncio
     async def test_fetch_product_timeout(self, mock_session):
-        mock_session.get.side_effect = asyncio.TimeoutError()
+        mock_session.get.side_effect = TimeoutError()
 
         client = OpenFoodFactsClient(session=mock_session)
         result = await client.fetch_product("123456789", locale="uk")

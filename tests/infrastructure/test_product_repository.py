@@ -58,18 +58,12 @@ class TestProductRepository:
         dto_list = [FoodItemDTO(**item) for item in items_data]
         result = await repo.get_or_create_bulk(dto_list)
         # 4. Жорсткі перевірки контракту
-        assert mock_session.add.call_count == 2, (
-            "Обидва нових продукти мали бути додані в сесію"
-        )
+        assert mock_session.add.call_count == 2, "Обидва нових продукти мали бути додані в сесію"
 
         # Перевіряємо, чи словник містить правильні ключі.
         # Якщо цей асерт впаде — баг з product_id=NULL повернувся.
-        assert "bc_123456789" in result, (
-            "Продукт зі штрихкодом зберігся під неправильним ключем!"
-        )
-        assert "nm_Яблуко" in result, (
-            "Продукт без штрихкоду зберігся під неправильним ключем!"
-        )
+        assert "bc_123456789" in result, "Продукт зі штрихкодом зберігся під неправильним ключем!"
+        assert "nm_Яблуко" in result, "Продукт без штрихкоду зберігся під неправильним ключем!"
 
         # Перевіряємо цілісність самих об'єктів
         assert isinstance(result["bc_123456789"], Product)

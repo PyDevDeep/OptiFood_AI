@@ -55,3 +55,4 @@ coverage.xml
 # MyPy cache
 .mypy_cache/.claude/
 .claude/
+.roo/

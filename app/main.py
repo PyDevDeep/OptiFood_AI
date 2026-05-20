@@ -3,8 +3,8 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from functools import partial
+
 import sentry_sdk
-from sentry_sdk.types import Event, Hint
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -13,6 +13,7 @@ from aiogram.types import Update
 from aiogram_i18n import I18nMiddleware
 from fastapi import FastAPI, HTTPException, Request
 from redis.asyncio import Redis
+from sentry_sdk.types import Event, Hint
 
 from app.bot.handlers.admin import admin_router
 from app.bot.handlers.common import router as common_router
@@ -71,9 +72,7 @@ redis_fsm = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0)
 # Used by: AntiSpamMiddleware, QuotaMiddleware, FoodCache,
 # RedisEmbeddingCache, listen_task_results (Pub/Sub).
 # Constructed here in the Composition Root, not at module import time.
-redis = Redis(
-    host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True
-)
+redis = Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, decode_responses=True)
 
 storage = RedisStorage(
     redis=redis_fsm,
@@ -164,9 +163,7 @@ async def lifespan(app: FastAPI):
 
     # 3. Start the Pub/Sub background listener
     pubsub_subscriber = RedisPubSubSubscriber(redis_client=redis)
-    listener_task = asyncio.create_task(
-        listen_task_results(bot, storage, pubsub_subscriber)
-    )
+    listener_task = asyncio.create_task(listen_task_results(bot, storage, pubsub_subscriber))
 
     def task_done_callback(t: asyncio.Task[None]) -> None:
         try:
@@ -193,9 +190,7 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             if attempt < 5:
                 wait = attempt * 2
-                logger.warning(
-                    f"Webhook attempt {attempt}/5 failed: {e}. Retrying in {wait}s..."
-                )
+                logger.warning(f"Webhook attempt {attempt}/5 failed: {e}. Retrying in {wait}s...")
                 await asyncio.sleep(wait)
             else:
                 logger.error("All 5 webhook attempts failed. Aborting startup.")

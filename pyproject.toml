@@ -1,9 +1,14 @@
-[tool.poetry]
+[project]
 name = "telegram-ai-bot"
 version = "0.1.0"
-description = "Project migrated to Poetry"
-authors = ["Your Name <your.email@example.com>"]
+description = "AI-powered Telegram bot for intelligent food logging with a 5-layer recognition pipeline and anti-hallucination validation."
 readme = "README.md"
+authors = [
+    { name = "PyDevDeep", email = "sergey23031995@gmail.com" }
+]
+dynamic = ["dependencies", "requires-python"]
+
+[tool.poetry]
 package-mode = false
 
 [tool.poetry.dependencies]

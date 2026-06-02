@@ -2,13 +2,13 @@
 
 > An AI-powered Telegram bot for intelligent food logging — text, voice, photo, and barcode — with a five-layer recognition pipeline, anti-hallucination validation, and an async-first architecture.
 
-![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python)
+![Python](https://img.shields.io/badge/Python-3.13.12-blue?logo=python)
 ![aiogram](https://img.shields.io/badge/aiogram-3.x-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-green?logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-blue?logo=postgresql)
 ![Redis](https://img.shields.io/badge/Redis-7-red?logo=redis)
 [![Tests](https://img.shields.io/badge/tests-248%20passed-brightgreen.svg)](https://github.com/PyDevDeep/OptiFood_AI/actions)
-[![Coverage](https://img.shields.io/codecov/c/github/PyDevDeep/OptiFood_AI/main.svg)](https://codecov.io/gh/PyDevDeep/OptiFood_AI)
+[![Coverage](https://codecov.io/gh/PyDevDeep/OptiFood_AI/branch/main/graph/badge.svg)](https://codecov.io/gh/PyDevDeep/OptiFood_AI)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 ---
@@ -201,7 +201,7 @@ OptiFood AI/
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/[INSERT_USERNAME]/optifood-ai.git
+git clone https://github.com/PyDevDeep/optifood-ai.git
 cd optifood-ai
 cp .env.example .env   # fill in all required values
 ```

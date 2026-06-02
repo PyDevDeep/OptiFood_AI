@@ -3,7 +3,7 @@
 # Installs system dependencies for compilation and builds Python packages.
 # build-essential and libpq-dev do NOT end up in the final image.
 # ══════════════════════════════════════════════════════════════════
-FROM python:3.11-slim AS builder
+FROM python:3.13.12-slim AS builder
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -41,7 +41,7 @@ RUN python -m nltk.downloader wordnet omw-1.4 -d /usr/local/share/nltk_data
 # Only installed packages and code are copied — no build artifacts.
 # Smaller image size → smaller attack surface in production.
 # ══════════════════════════════════════════════════════════════════
-FROM python:3.11-slim AS runtime
+FROM python:3.13.12-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -58,7 +58,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN groupadd -r appuser && useradd -r -g appuser appuser
 
 # Copy installed Python packages from builder stage
-COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
+COPY --from=builder /usr/local/lib/python3.13.12/site-packages /usr/local/lib/python3.13.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 COPY --from=builder /usr/local/share/nltk_data /usr/local/share/nltk_data
 

@@ -47,7 +47,7 @@ def configure_logging(process_type: str = "api"):
         target_logger.propagate = False  # Prevent double-logging via root
 
     # Suppress noisy third-party loggers
-    noisy_loggers = {
+    noisy_loggers: dict[str, int] = {
         "urllib3": logging.WARNING,
         "httpcore": logging.INFO,
         "httpx": logging.INFO,
@@ -55,6 +55,8 @@ def configure_logging(process_type: str = "api"):
         "aiogram": logging.INFO,
         "sentry_sdk": logging.WARNING,
         "taskiq.worker": logging.INFO,
+        "watchfiles": logging.WARNING,
+        "watchfiles.main": logging.WARNING,
     }
 
     for logger_name, level in noisy_loggers.items():

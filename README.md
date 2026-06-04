@@ -12,11 +12,6 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 ---
-<p align="center">
-  <img src="docs/assets/demo.gif" alt="OptiFood AI Demo" width="350"/>
-</p>
-
---
 
 ## 📋 Table of Contents
 
@@ -43,21 +38,21 @@ The backend runs as two independent Docker services: a **FastAPI + aiogram webho
 ---
 ---
 
-![OptiFood AI Demo](assets/demo.gif)
+![OptiFood AI Demo](docs/assets/demo.gif)
 
 ---
 
 ## ✨ Features
-![Text food logging](assets/screenshots/text_food.jpg)
+![Text food logging](docs/assets/screenshots/text_food.jpg)
 | Voice input | Photo recognition | Barcode scan |
 |---|---|---|
-| ![Voice](assets/screenshots/voice.jpg) | ![Photo](assets/screenshots/photo.jpg) | ![Barcode](assets/screenshots/barcode.jpg) |
+| ![Voice](docs/assets/screenshots/voice.jpg) | ![Photo](docs/assets/screenshots/photo.jpg) | ![Barcode](docs/assets/screenshots/barcode.jpg) |
 - **Five-layer AI recognition pipeline** (L1–L5) with explicit fallback conditions, from Redis cache to LLM
 - **Anti-hallucination validator** — dual-layer check via physical nutrient limits and the Atwater formula
 - **Intelligent AI Mentor** — daily macro analysis with contextual recommendations powered by GPT
-- ![Daily Statistics](assets/screenshots/stats.jpg)
+- ![Daily Statistics](docs/assets/screenshots/stats.jpg)
 - **Premium subscription** — paywall for analytics and photo-log, managed via `premium_until` field
-- ![Language & Settings](assets/screenshots/settings.jpg)
+- ![Language & Settings](docs/assets/screenshots/settings.jpg)
 - **Async-first** — PostgreSQL via asyncpg, Redis async client, aiogram 3.x, TaskIQ worker
 - **Strict layered architecture** — Port/Adapter (DIP), Unit of Work, Repository, Orchestrator Facade
 - **Full observability** — Sentry initialized independently in both `api` and `worker` processes; structured logging
@@ -66,7 +61,7 @@ The backend runs as two independent Docker services: a **FastAPI + aiogram webho
 
 ## 🏗 Architecture
 
-![Architecture Diagram](assets/architecture.png)
+![Architecture Diagram](docs/assets/architecture.png)
 
 ### Layer Rules
 

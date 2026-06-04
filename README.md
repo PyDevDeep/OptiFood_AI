@@ -41,16 +41,23 @@ OptiFood AI is a production-grade Telegram bot that lets users log meals by simp
 The backend runs as two independent Docker services: a **FastAPI + aiogram webhook API** and a **TaskIQ async worker**. Communication between them uses Redis Pub/Sub — no polling, no blocking the event loop.
 
 ---
+---
+
+![OptiFood AI Demo](assets/demo.gif)
+
+---
 
 ## ✨ Features
-
-- **Multi-modal food logging** — text, voice (Whisper transcription), photo (GPT-4o Vision), and barcode (zxing-cpp)
+![Text food logging](assets/screenshots/text_food.jpg)
+| Voice input | Photo recognition | Barcode scan |
+|---|---|---|
+| ![Voice](assets/screenshots/voice.jpg) | ![Photo](assets/screenshots/photo.jpg) | ![Barcode](assets/screenshots/barcode.jpg) |
 - **Five-layer AI recognition pipeline** (L1–L5) with explicit fallback conditions, from Redis cache to LLM
 - **Anti-hallucination validator** — dual-layer check via physical nutrient limits and the Atwater formula
 - **Intelligent AI Mentor** — daily macro analysis with contextual recommendations powered by GPT
-- **Daily dashboard** — calorie goal progress, macro breakdown, meal history with edit/delete
+- ![Daily Statistics](assets/screenshots/stats.jpg)
 - **Premium subscription** — paywall for analytics and photo-log, managed via `premium_until` field
-- **Fluent i18n** (Ukrainian + English) — all UI strings in `.ftl` files; hardcoding in handlers is a build violation
+- ![Language & Settings](assets/screenshots/settings.jpg)
 - **Async-first** — PostgreSQL via asyncpg, Redis async client, aiogram 3.x, TaskIQ worker
 - **Strict layered architecture** — Port/Adapter (DIP), Unit of Work, Repository, Orchestrator Facade
 - **Full observability** — Sentry initialized independently in both `api` and `worker` processes; structured logging
@@ -59,30 +66,7 @@ The backend runs as two independent Docker services: a **FastAPI + aiogram webho
 
 ## 🏗 Architecture
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    Telegram User                        │
-└────────────────────────┬────────────────────────────────┘
-                         │ webhook
-┌────────────────────────▼────────────────────────────────┐
-│   FastAPI + aiogram  (app/main.py)                      │
-│   Handlers → Middlewares → FSM (Redis)                  │
-│   ITaskQueue port → taskiq_queue.py                     │
-└──────┬──────────────────────────────────┬───────────────┘
-       │ submit task                      │ Redis Pub/Sub
-       │                                  │ (task_results)
-┌──────▼────────────────┐      ┌──────────▼───────────────┐
-│   TaskIQ Worker        │      │   pubsub.py listener     │
-│   FoodTaskCoordinator  │      │   → answer user async    │
-│   FoodOrchestrator     │      └──────────────────────────┘
-│   L1→L2→L3→L4→L5      │
-└──────┬────────────────┘
-       │
-┌──────▼──────────────────────────────────────────────────┐
-│  Infrastructure                                         │
-│  PostgreSQL 15 · Redis 7 · Pinecone · OpenFoodFacts     │
-└─────────────────────────────────────────────────────────┘
-```
+![Architecture Diagram](assets/architecture.png)
 
 ### Layer Rules
 

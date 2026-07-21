@@ -22,7 +22,7 @@ alembic = ">=1.13.1"
 asyncpg = ">=0.29.0"
 pinecone = ">=3.0.0"
 sqlalchemy = {extras = ["asyncio"], version = ">=2.0.29"}
-nltk = ">=3.8.1"
+nltk = ">=3.10.0"
 pymorphy3 = ">=2.0.1"
 pymorphy3-dicts-uk = ">=2.4.1.1"
 rapidfuzz = ">=3.14.3"
